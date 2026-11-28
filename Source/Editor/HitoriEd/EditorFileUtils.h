@@ -11,6 +11,8 @@ public:
 	static bool SaveScene(UWorld* World);
 	static bool SaveSceneAs(UWorld* World);
 	static bool LoadScene(UWorld* World);
+	// 대화상자 없이 경로의 씬을 연다 (콘텐츠 드로어 더블클릭)
+	static bool LoadSceneFromPath(UWorld* World, const FString& Path);
 	static void ImportFbx(EFbxImportMode Mode);
 
 	static FString CurrentScenePath;

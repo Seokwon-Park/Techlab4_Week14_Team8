@@ -314,6 +314,7 @@ void UEditorEngine::InitPanels()
 
 	// StaticMesh / SkeletalMesh Viewer 열기
 	ContentDrawerPanel->SetOpenMeshCallback([this](const FString& Path) { EditorManager->OpenEditor(Path); });
+	ContentDrawerPanel->SetOpenLevelCallback([this](const FString& Path) { OpenSceneFromPath(Path); });
 
 	// Content Browser 툴바의 Import / Save All
 	ContentDrawerPanel->SetImportCallback([](EFbxImportMode Mode) { FEditorFileUtils::ImportFbx(Mode); });
@@ -1438,6 +1439,24 @@ void UEditorEngine::OpenScene()
 	if (!FEditorFileUtils::LoadScene(EditorWorld))
 		return;
 
+	OnSceneOpened();
+}
+
+void UEditorEngine::OpenSceneFromPath(const FString& Path)
+{
+	if (IsPlaying())
+	{
+		HTR_LOG(Warning, "Cannot open a scene during PIE. Stop the play session first.");
+		return;
+	}
+	if (!FEditorFileUtils::LoadSceneFromPath(EditorWorld, Path))
+		return;
+
+	OnSceneOpened();
+}
+
+void UEditorEngine::OnSceneOpened()
+{
 	ResetSceneSelection();
 	LevelUndo.Reset(EditorWorld);
 	LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;

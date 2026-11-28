@@ -311,6 +311,9 @@ private:
 
 	void CreateNewScene();
 	void OpenScene();
+	void OpenSceneFromPath(const FString& Path);
+	// 씬을 연 뒤 선택·실행 취소 기록을 초기화하고 알린다
+	void OnSceneOpened();
 	void SaveCurrentScene();
 	void SaveSceneAs();
 	// 지금 레벨 뷰포트 화면을 프로젝트 썸네일(<프로젝트>/Saved/AutoScreenshot.png)로 저장한다.

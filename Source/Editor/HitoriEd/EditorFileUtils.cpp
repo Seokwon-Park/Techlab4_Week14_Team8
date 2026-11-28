@@ -117,13 +117,21 @@ bool FEditorFileUtils::LoadScene(UWorld* World)
 	if (!World)
 		return false;
 
-	FString FilePath = OpenLoadSceneDialog();
+	const FString FilePath = OpenLoadSceneDialog();
 
 	// 파일 선택 취소
 	if (FilePath.empty())
 		return false;
 
-	FilePath = std::filesystem::absolute(FilePath).lexically_normal().string();
+	return LoadSceneFromPath(World, FilePath);
+}
+
+bool FEditorFileUtils::LoadSceneFromPath(UWorld* World, const FString& Path)
+{
+	if (!World || Path.empty())
+		return false;
+
+	const FString FilePath = std::filesystem::absolute(Path).lexically_normal().string();
 
 	if (!FJsonArchive::LoadWorld(World, FilePath))
 		return false;
