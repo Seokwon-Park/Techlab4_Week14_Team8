@@ -115,7 +115,7 @@
                                 "TargetOffset": { "X": 0.0, "Y": 0.0, "Z": 0.0 },
                                 "Transform": {
                                     "Location": { "X": 0.0, "Y": 0.0, "Z": 0.0 },
-                                    "Rotation": { "Pitch": -55.0, "Roll": 0.0, "Yaw": 0.0 },
+                                    "Rotation": { "Pitch": 55.0, "Roll": 0.0, "Yaw": 0.0 },
                                     "Scale": { "X": 1.0, "Y": 1.0, "Z": 1.0 }
                                 },
                                 "bAutoActivate": true,
@@ -127,8 +127,8 @@
                                 "bHiddenInGame": false,
                                 "bInheritPitch": false,
                                 "bInheritRoll": false,
-                                "bInheritYaw": false,
-                                "bUsePawnControlRotation": false,
+                                "bInheritYaw": true,
+                                "bUsePawnControlRotation": true,
                                 "bVisible": true
                             }
                         },

@@ -12,6 +12,8 @@
 #include "Input/InputAction.h"
 #include "Input/InputMappingContext.h"
 #include "Input/InputAssetLibrary.h"
+#include "Input/InputActionValue.h"
+#include "Input/KeyCode.h"
 
 namespace
 {
@@ -21,6 +23,7 @@ namespace
 ATopDownPlayerController::ATopDownPlayerController()
 {
 	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>("PathFollowingComponent");
+	bShowMouseCursor = true;
 }
 
 void ATopDownPlayerController::SetupInputComponent()
@@ -35,6 +38,16 @@ void ATopDownPlayerController::SetupInputComponent()
 
 	GetEnhancedInputSubsystem().AddMappingContext(ClickMoveMappingContext, 50);
 	Input->BindAction(SetDestinationAction, ETriggerEvent::Started, this, &ATopDownPlayerController::OnSetDestination);
+
+	// 이 매핑이 마우스 축을 먼저 소비하므로 폰의 IA_Look(시점·몸 회전)은 받지 않는다
+	if (const UInputAction* CameraRotateAction = FInputAssetLibrary::LoadInputAction(CameraRotateActionPath))
+		Input->BindAction(CameraRotateAction, ETriggerEvent::Triggered, this, &ATopDownPlayerController::OnCameraRotate);
+}
+
+void ATopDownPlayerController::OnCameraRotate(const FInputActionValue& Value)
+{
+	if (IsKeyDown(static_cast<int32>(EKeyCode::MButton)))
+		AddYawInput(Value.Get<FVector2>().X);
 }
 
 bool ATopDownPlayerController::GetHitResultUnderCursor(FHitResult& OutHit) const
