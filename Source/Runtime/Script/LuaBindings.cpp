@@ -11,6 +11,8 @@
 #include "Engine/GameInstance.h"
 #include "UI/UserWidget.h"
 #include "UI/Button.h"
+#include "UI/CheckBox.h"
+#include "UI/Slider.h"
 #include "UI/TextBlock.h"
 #include "Asset/AssetManager.h"
 #include "Engine/Classes/Sound/SoundWave.h"
@@ -108,6 +110,10 @@ namespace LuaBindingsDetail
 			"RemoveFromViewport", [](const FLuaWidgetRef& R) { DerefWidget<UUserWidget>(R).RemoveFromViewport(); },
 			"Destroy", [](const FLuaWidgetRef& R) { DerefWidget<UUserWidget>(R).Destroy(); },
 			"SetText", [](const FLuaWidgetRef& R, const std::string& T) { DerefWidget<UTextBlock>(R).SetText(T); },
+			"IsChecked", [](const FLuaWidgetRef& R) { return DerefWidget<UCheckBox>(R).IsChecked(); },
+			"SetChecked", [](const FLuaWidgetRef& R, bool b) { DerefWidget<UCheckBox>(R).SetIsChecked(b); },
+			"GetValue", [](const FLuaWidgetRef& R) { return DerefWidget<USlider>(R).GetValue(); },
+			"SetValue", [](const FLuaWidgetRef& R, float V) { DerefWidget<USlider>(R).SetValue(V); },
 			"BindClick", [](sol::this_environment Env, const FLuaWidgetRef& R, sol::protected_function Fn)
 			{
 				AActor* Owner = OwnerFromEnv(Env);

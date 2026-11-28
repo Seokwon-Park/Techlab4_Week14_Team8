@@ -5,11 +5,14 @@
 #include "Editor/EditorUI/EditorIcons.h"
 #include "UI/UserWidget.h"
 #include "UObject/UObjectHash.h"
+#include "Core/Misc/Paths.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 
 namespace
 {
@@ -43,8 +46,15 @@ namespace
 	}
 
 	// 팔레트·계층에서 쓰는 위젯 종류 표시 정보
-	enum EPaletteCategory { Category_Common, Category_Panel, Category_Misc, Category_Count };
-	const char* CategoryNames[] = { "COMMON", "PANEL", "MISC" };
+	enum EPaletteCategory { Category_Common, Category_Panel, Category_Primitive, Category_UserCreated, Category_Misc, Category_Count };
+	const char* CategoryNames[] = { "COMMON", "PANEL", "PRIMITIVE", "USER CREATED", "MISC" };
+
+	// 팔레트에서 끌 때 넘기는 값. User Created 항목은 .widget 경로도 함께 넘긴다.
+	struct FPalettePayloadData
+	{
+		UClass* Class = nullptr;
+		char AssetPath[260] = {};
+	};
 
 	struct FWidgetTypeInfo
 	{
@@ -57,12 +67,19 @@ namespace
 	{
 		struct FKnown { const char* ClassName; const char* Label; EEditorIcon Icon; EPaletteCategory Category; };
 		static const FKnown Known[] = {
-			{ "UButton",      "Button",       EEditorIcon::WidgetButton,      Category_Common },
-			{ "UImage",       "Image",        EEditorIcon::WidgetImage,       Category_Common },
-			{ "UProgressBar", "Progress Bar", EEditorIcon::WidgetProgressBar, Category_Common },
-			{ "UTextBlock",   "Text",         EEditorIcon::WidgetText,        Category_Common },
-			{ "UCanvasPanel", "Canvas Panel", EEditorIcon::WidgetCanvasPanel, Category_Panel },
-			{ "UVerticalBox", "Vertical Box", EEditorIcon::WidgetVerticalBox, Category_Panel },
+			{ "UBorder",        "Border",         EEditorIcon::WidgetBorder,        Category_Common },
+			{ "UButton",        "Button",         EEditorIcon::WidgetButton,        Category_Common },
+			{ "UCheckBox",      "Check Box",      EEditorIcon::WidgetCheckBox,      Category_Common },
+			{ "UImage",         "Image",          EEditorIcon::WidgetImage,         Category_Common },
+			{ "UProgressBar",   "Progress Bar",   EEditorIcon::WidgetProgressBar,   Category_Common },
+			{ "USlider",        "Slider",         EEditorIcon::WidgetSlider,        Category_Common },
+			{ "UTextBlock",     "Text",           EEditorIcon::WidgetText,          Category_Common },
+			{ "UCanvasPanel",   "Canvas Panel",   EEditorIcon::WidgetCanvasPanel,   Category_Panel },
+			{ "UHorizontalBox", "Horizontal Box", EEditorIcon::WidgetHorizontalBox, Category_Panel },
+			{ "UOverlay",       "Overlay",        EEditorIcon::WidgetOverlay,       Category_Panel },
+			{ "UVerticalBox",   "Vertical Box",   EEditorIcon::WidgetVerticalBox,   Category_Panel },
+			{ "USpacer",        "Spacer",         EEditorIcon::WidgetSpacer,        Category_Primitive },
+			{ "UUserWidget",    "User Widget",    EEditorIcon::WidgetUser,          Category_UserCreated },
 		};
 		FWidgetTypeInfo Info;
 		if (!Class) return Info;
@@ -85,14 +102,17 @@ namespace
 				Info.Label += ' ';
 			Info.Label += Name[I];
 		}
-		Info.Category = Class->IsChildOf(UPanelWidget::StaticClass()) ? Category_Panel : Category_Misc;
-		if (Info.Category == Category_Panel) Info.Icon = EEditorIcon::WidgetCanvasPanel;
+		if (Class->IsChildOf(UUserWidget::StaticClass()))
+		{
+			Info.Category = Category_UserCreated;
+			Info.Icon = EEditorIcon::WidgetUser;
+		}
+		else if (Class->IsChildOf(UPanelWidget::StaticClass()))
+		{
+			Info.Category = Category_Panel;
+			Info.Icon = EEditorIcon::WidgetCanvasPanel;
+		}
 		return Info;
-	}
-
-	FString GetWidgetDisplayName(const UWidget* Widget)
-	{
-		return Widget->WidgetName.empty() ? GetWidgetTypeInfo(Widget->GetClass()).Label : Widget->WidgetName;
 	}
 
 	// 파일 경로에서 확장자 없는 이름 (Content/UI/GameOver.widget -> GameOver)
@@ -102,6 +122,53 @@ namespace
 		FString Name = Slash == FString::npos ? Path : Path.substr(Slash + 1);
 		const size_t Dot = Name.find_last_of('.');
 		return Dot == FString::npos ? Name : Name.substr(0, Dot);
+	}
+
+	FString GetWidgetDisplayName(const UWidget* Widget)
+	{
+		if (!Widget->WidgetName.empty()) return Widget->WidgetName;
+		// 다른 .widget을 넣은 User Widget은 그 에셋 이름으로 보여 준다 (UE와 같음)
+		if (const UUserWidget* User = Cast<UUserWidget>(Widget))
+			if (!User->AssetPath.empty()) return GetAssetName(User->AssetPath);
+		return GetWidgetTypeInfo(Widget->GetClass()).Label;
+	}
+
+	bool IsSameFile(const FString& A, const FString& B)
+	{
+		std::error_code Ec;
+		return std::filesystem::equivalent(FPaths::FromUtf8(A), FPaths::FromUtf8(B), Ec);
+	}
+
+	// 팔레트 항목으로 위젯을 만든다. AssetPath가 있으면 그 .widget을 품은 User Widget이 된다.
+	UWidget* CreatePaletteWidget(FUIEditor& Editor, UClass* Class, const FString& AssetPath)
+	{
+		UWidget* Added = Editor.AddWidget(Class);
+		if (UUserWidget* User = Cast<UUserWidget>(Added); User && !AssetPath.empty())
+		{
+			User->AssetPath = AssetPath;
+			User->RebuildFromAsset();
+		}
+		return Added;
+	}
+
+	// Content/UI 아래 .widget 파일 (User Created 항목). 2초마다 다시 훑는다.
+	const TArray<FString>& GetWidgetAssets()
+	{
+		static TArray<FString> Assets;
+		static double LastScan = -1000.0;
+		const double Now = ImGui::GetTime();
+		if (Now - LastScan < 2.0) return Assets;
+		LastScan = Now;
+		Assets.Empty();
+		std::error_code Ec;
+		for (std::filesystem::recursive_directory_iterator It(FPaths::FromUtf8(FPaths::ProjectContentPath("UI")), Ec), End;
+			!Ec && It != End; It.increment(Ec))
+		{
+			if (It->is_regular_file(Ec) && It->path().extension() == L".widget")
+				Assets.Add(FPaths::ToUtf8(It->path()));
+		}
+		std::sort(Assets.begin(), Assets.end());
+		return Assets;
 	}
 
 	// 앵커 미리보기: 부모 사각형 안에 앵커 점(작은 사각형) 또는 늘어나는 영역(막대)을 그린다
@@ -155,20 +222,35 @@ void FUIPalettePanel::DrawContent()
 	EditorIcons::SearchBox("##PaletteSearch", Search, sizeof(Search), "Search Palette");
 	ImGui::Dummy(ImVec2(0.0f, 2.0f * S));
 
-	struct FEntry { UClass* Class; FWidgetTypeInfo Info; };
+	struct FEntry { UClass* Class; FWidgetTypeInfo Info; FString AssetPath; };
 	TArray<FEntry> Entries;
 	TArray<UClass*> Classes;
 	GetDerivedClasses(UWidget::StaticClass(), Classes);
+	if (std::find(Classes.begin(), Classes.end(), UUserWidget::StaticClass()) == Classes.end())
+		Classes.Add(UUserWidget::StaticClass());
 	for (UClass* Class : Classes)
 	{
-		// 생성할 수 없는 클래스, 베이스 패널, UUserWidget 계열은 뺀다.
-		if (!Class->Constructor || Class == UPanelWidget::StaticClass() || Class->IsChildOf(UUserWidget::StaticClass()))
+		// 생성할 수 없는 클래스와 베이스 패널은 뺀다. UUserWidget과 그 자손(C++ 위젯 클래스)은 User Created에 보인다.
+		if (!Class->Constructor || Class == UPanelWidget::StaticClass())
 			continue;
-		FEntry Entry{ Class, GetWidgetTypeInfo(Class) };
+		FEntry Entry{ Class, GetWidgetTypeInfo(Class), {} };
 		if (EditorIcons::MatchesFilter(Entry.Info.Label.c_str(), Search) || EditorIcons::MatchesFilter(Class->Name.c_str(), Search))
 			Entries.Add(Entry);
 	}
-	std::sort(Entries.begin(), Entries.end(), [](const FEntry& A, const FEntry& B) { return A.Info.Label < B.Info.Label; });
+	// 다른 .widget 에셋 (UE의 User Created). 지금 편집 중인 에셋은 자기 안에 넣을 수 없으니 뺀다.
+	for (const FString& Asset : GetWidgetAssets())
+	{
+		if (IsSameFile(Asset, Editor.GetFilePath())) continue;
+		FEntry Entry{ UUserWidget::StaticClass(), { GetAssetName(Asset), EEditorIcon::WidgetUser, Category_UserCreated }, Asset };
+		if (EditorIcons::MatchesFilter(Entry.Info.Label.c_str(), Search))
+			Entries.Add(Entry);
+	}
+	std::sort(Entries.begin(), Entries.end(), [](const FEntry& A, const FEntry& B)
+	{
+		// User Created는 빈 User Widget(클래스)을 위에, 에셋은 아래에 이름순
+		if (A.AssetPath.empty() != B.AssetPath.empty()) return A.AssetPath.empty();
+		return A.Info.Label < B.Info.Label;
+	});
 
 	ImGui::BeginChild("##PaletteList", ImVec2(0.0f, 0.0f));
 	ImDrawList* DL = ImGui::GetWindowDrawList();
@@ -199,20 +281,26 @@ void FUIPalettePanel::DrawContent()
 		{
 			if (Entry.Info.Category != Category) continue;
 			ImGui::PushID(Entry.Class);
+			ImGui::PushID(Entry.AssetPath.c_str());
 			const ImVec2 Min = ImGui::GetCursorScreenPos();
-			if (ImGui::InvisibleButton("##Item", ImVec2(Width, RowH))) Editor.AddWidget(Entry.Class);
+			if (ImGui::InvisibleButton("##Item", ImVec2(Width, RowH))) CreatePaletteWidget(Editor, Entry.Class, Entry.AssetPath);
 			if (ImGui::IsItemHovered()) DL->AddRectFilled(Min, { Min.x + Width, Min.y + RowH }, IM_COL32(255, 255, 255, 14));
-			ItemTooltip((Entry.Class->Name + "\nClick to add under the selected panel, or drag onto a panel in the Hierarchy.").c_str());
+			const FString Tip = (Entry.AssetPath.empty() ? Entry.Class->Name : Entry.AssetPath)
+				+ "\nClick to add under the selected panel, or drag onto a panel in the Hierarchy.";
+			ItemTooltip(Tip.c_str());
 			if (ImGui::BeginDragDropSource())
 			{
-				UClass* Class = Entry.Class;
-				ImGui::SetDragDropPayload(PalettePayload, &Class, sizeof(UClass*));
+				FPalettePayloadData Data;
+				Data.Class = Entry.Class;
+				std::snprintf(Data.AssetPath, sizeof(Data.AssetPath), "%s", Entry.AssetPath.c_str());
+				ImGui::SetDragDropPayload(PalettePayload, &Data, sizeof(Data));
 				ImGui::TextUnformatted(Entry.Info.Label.c_str());
 				ImGui::EndDragDropSource();
 			}
 			EditorIcons::Draw(DL, Entry.Info.Icon, { Min.x + 34.0f * S, Min.y + RowH * 0.5f }, 14.0f * S, IconGray());
 			DL->AddText({ Min.x + 48.0f * S, Min.y + (RowH - ImGui::GetFontSize()) * 0.5f },
 				ImGui::GetColorU32(ImGuiCol_Text), Entry.Info.Label.c_str());
+			ImGui::PopID();
 			ImGui::PopID();
 		}
 	}
@@ -304,8 +392,8 @@ void FUIHierarchyPanel::DrawNode(UWidget* Widget, int32 Depth)
 		// 팔레트에서 끌어 온 위젯은 이 패널 아래에 만든다
 		if (const ImGuiPayload* Payload = ImGui::AcceptDragDropPayload(PalettePayload))
 		{
-			UClass* Class = *static_cast<UClass* const*>(Payload->Data);
-			if (UWidget* Added = Editor.AddWidget(Class))
+			const FPalettePayloadData* Data = static_cast<const FPalettePayloadData*>(Payload->Data);
+			if (UWidget* Added = CreatePaletteWidget(Editor, Data->Class, Data->AssetPath))
 				if (Added->GetParent() != Panel) Editor.RequestReparent(Added, Panel);
 		}
 		ImGui::EndDragDropTarget();

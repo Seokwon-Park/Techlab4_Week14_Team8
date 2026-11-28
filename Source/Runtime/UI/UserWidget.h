@@ -40,7 +40,15 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual UWidget* HitTest(float X, float Y) override;
 
-	FString AssetPath;   // 2단계: 어떤 .widget에서 만들어졌는지
+	// 다른 .widget 안에 놓인 UUserWidget이 불러온 직후 / AssetPath를 고친 직후 트리를 다시 만든다
+	virtual void OnLoaded() override;
+	virtual void PostEditChangeProperty(const FProperty& Property) override;
+	// AssetPath의 .widget에서 루트 트리를 새로 만든다. 순환 참조는 깊이 제한으로 막는다.
+	void RebuildFromAsset();
+
+	// 어떤 .widget에서 만들어졌는지. 다른 위젯 트리 안에 넣은 UUserWidget(UE의 User Created 위젯)은 이 값으로 다시 만든다.
+	UPROPERTY(EditAnywhere)
+	FString AssetPath;
 
 protected:
 	// 처음 AddToViewport될 때 한 번. 여기서 GetWidget으로 멤버를 묶는다.

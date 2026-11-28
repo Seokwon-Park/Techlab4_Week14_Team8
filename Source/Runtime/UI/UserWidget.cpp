@@ -3,6 +3,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "UI/WidgetSerializer.h"
 
 UUserWidget::UUserWidget()
 {
@@ -99,3 +100,43 @@ UWidget* UUserWidget::HitTest(float X, float Y)
 {
 	return (IsHitTestable() && RootWidget) ? RootWidget->HitTest(X, Y) : nullptr;
 }
+
+void UUserWidget::OnLoaded()
+{
+	if (!RootWidget && !AssetPath.empty())
+		RebuildFromAsset();
+}
+
+void UUserWidget::PostEditChangeProperty(const FProperty& Property)
+{
+	if (Property.Name == "AssetPath")
+		RebuildFromAsset();
+}
+
+void UUserWidget::RebuildFromAsset()
+{
+	// A 안에 B, B 안에 A처럼 서로 넣으면 끝없이 불러오므로 깊이를 제한한다
+	static int32 Depth = 0;
+	constexpr int32 MaxDepth = 8;
+	if (Depth >= MaxDepth)
+	{
+		HTR_LOG(Warning, "User widget nesting too deep (circular reference?): {}", AssetPath);
+		SetRootWidget(nullptr);
+		return;
+	}
+
+	UPanelWidget* NewRoot = nullptr;
+	if (!AssetPath.empty())
+	{
+		if (const TArray<uint8>* Bytes = FWidgetAssetCache::Find(AssetPath))
+		{
+			++Depth;
+			FWidgetAssetData Asset;
+			if (FWidgetSerializer::LoadAssetFromBytes(*Bytes, Asset))
+				NewRoot = Asset.Root;
+			--Depth;
+		}
+	}
+	SetRootWidget(NewRoot);
+}
+

@@ -142,3 +142,54 @@ FVector2 UVerticalBox::GetDesiredSize() const
 	if (Count > 1) Size.Y += Spacing * (Count - 1);
 	return Size;
 }
+
+void UHorizontalBox::SetGeometry(const FUIRect& InRect, float InScale)
+{
+	UWidget::SetGeometry(InRect, InScale);   // 캔버스식 앵커 배치는 건너뛴다
+
+	float X = CachedRect.X;
+	for (UWidget* Child : Children)
+	{
+		if (Child->IsCollapsed()) continue;
+		const float W = Child->GetDesiredSize().X * InScale;
+		Child->SetGeometry(FUIRect{ X, CachedRect.Y, W, CachedRect.H }, InScale);
+		X += W + Spacing * InScale;
+	}
+}
+
+FVector2 UHorizontalBox::GetDesiredSize() const
+{
+	FVector2 Size(0.0f, 0.0f);
+	int32 Count = 0;
+	for (const UWidget* Child : Children)
+	{
+		if (Child->IsCollapsed()) continue;
+		const FVector2 ChildSize = Child->GetDesiredSize();
+		Size.X += ChildSize.X;
+		Size.Y = std::max(Size.Y, ChildSize.Y);
+		++Count;
+	}
+	if (Count > 1) Size.X += Spacing * (Count - 1);
+	return Size;
+}
+
+void UOverlay::SetGeometry(const FUIRect& InRect, float InScale)
+{
+	UWidget::SetGeometry(InRect, InScale);
+	for (UWidget* Child : Children)
+		if (!Child->IsCollapsed())
+			Child->SetGeometry(CachedRect, InScale);
+}
+
+FVector2 UOverlay::GetDesiredSize() const
+{
+	FVector2 Size(0.0f, 0.0f);
+	for (const UWidget* Child : Children)
+	{
+		if (Child->IsCollapsed()) continue;
+		const FVector2 ChildSize = Child->GetDesiredSize();
+		Size.X = std::max(Size.X, ChildSize.X);
+		Size.Y = std::max(Size.Y, ChildSize.Y);
+	}
+	return Size;
+}

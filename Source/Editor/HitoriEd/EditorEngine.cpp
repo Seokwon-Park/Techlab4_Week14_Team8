@@ -101,6 +101,10 @@ namespace
 #include "Debug/DrawDebugHelpers.h"
 #include "Editor/Viewports/LevelEditorViewport.h"
 #include "Render/ShowFlags.h"
+#include "UI/Image.h"
+#include "UI/Border.h"
+#include "UI/TextBlock.h"
+#include "UI/UserWidget.h"
 
 // 에디터 엔진을 가리키는 전역 포인터. UE의 GEditor와 같다. Init에서 채우고 PreExit에서 비운다.
 UEditorEngine* GEditor = nullptr;
@@ -288,6 +292,15 @@ void UEditorEngine::InitPanels()
 
 	// 지형 하이트맵 경로는 Content 아래 16bit 하이트맵 파일 중에서 고른다
 	FPropertyEditor::RegisterFilePicker(ATerrain::StaticClass(), "HeightmapPath", { ".r16", ".raw", ".png" }, "Terrain");
+
+	// UI 위젯의 텍스처·폰트·위젯 에셋 경로는 파일 콤보로 고른다 (UI 에디터 Details)
+	{
+		const std::vector<std::string> ImageExtensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".dds" };
+		FPropertyEditor::RegisterFilePicker(UImage::StaticClass(), "TexturePath", ImageExtensions);
+		FPropertyEditor::RegisterFilePicker(UBorder::StaticClass(), "TexturePath", ImageExtensions);
+		FPropertyEditor::RegisterFilePicker(UTextBlock::StaticClass(), "FontPath", { ".json" }, "Fonts", "Fonts");
+		FPropertyEditor::RegisterFilePicker(UUserWidget::StaticClass(), "AssetPath", { ".widget" }, "UI");
+	}
 
 	EditorControlsPanel = LevelEditorTab->AddPanel<FEditorControlsPanel>();
 	ViewportsPanel = LevelEditorTab->AddPanel<FViewportsPanel>();

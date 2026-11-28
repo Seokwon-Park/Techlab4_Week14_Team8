@@ -1118,6 +1118,7 @@ namespace
 	{
 		std::vector<FString> Extensions;
 		FString RootFolder;   // "Content" 또는 "Content/Terrain"
+		FString EngineFolder; // 비어 있지 않으면 엔진 리소스의 이 폴더도 "Engine/..." 경로로 보여 준다 (예: "Fonts")
 	};
 
 	std::unordered_map<const FProperty*, FFilePickerInfo>& GetFilePickers()
@@ -1131,21 +1132,38 @@ namespace
 	{
 		const std::vector<FString>& Extensions = Info.Extensions;
 		std::vector<FString> Result;
-		std::error_code Ec;
-		for (std::filesystem::recursive_directory_iterator It(FPaths::FromUtf8(Info.RootFolder), Ec), End;
-			!Ec && It != End; It.increment(Ec))
+		// Root 아래에서 확장자가 맞는 파일을 모은다. Prefix가 있으면 Root 기준 상대 경로 앞에 붙인다.
+		auto Collect = [&](const std::filesystem::path& Root, const FString* Prefix)
 		{
-			if (!It->is_regular_file(Ec))
-				continue;
+			std::error_code Ec;
+			for (std::filesystem::recursive_directory_iterator It(Root, Ec), End; !Ec && It != End; It.increment(Ec))
+			{
+				if (!It->is_regular_file(Ec))
+					continue;
 
-			FString Ext = FPaths::ToUtf8(It->path().extension());
-			for (char& Ch : Ext)
-				Ch = static_cast<char>(std::tolower(static_cast<unsigned char>(Ch)));
+				FString Ext = FPaths::ToUtf8(It->path().extension());
+				for (char& Ch : Ext)
+					Ch = static_cast<char>(std::tolower(static_cast<unsigned char>(Ch)));
+				if (std::find(Extensions.begin(), Extensions.end(), Ext) == Extensions.end())
+					continue;
 
-			if (std::find(Extensions.begin(), Extensions.end(), Ext) != Extensions.end())
-				Result.push_back(FPaths::ToUtf8(It->path()));   // generic 형식이라 '/' 구분자
-		}
+				if (Prefix)
+					Result.push_back(*Prefix + FPaths::ToUtf8(std::filesystem::relative(It->path(), Root, Ec).generic_wstring()));
+				else
+					Result.push_back(FPaths::ToUtf8(It->path()));   // generic 형식이라 '/' 구분자
+			}
+		};
+
+		Collect(FPaths::FromUtf8(Info.RootFolder), nullptr);
 		std::sort(Result.begin(), Result.end());
+		if (!Info.EngineFolder.empty())
+		{
+			// 엔진 파일은 프로젝트 파일 뒤에 "Engine/<폴더>/..." 형식으로 (UAssetManager가 이 접두사를 엔진 폴더로 바꾼다)
+			const size_t ProjectCount = Result.size();
+			const FString Prefix = FString(FPaths::EngineResourcePrefix) + Info.EngineFolder + "/";
+			Collect(FPaths::EngineResourcesDir() / FPaths::FromUtf8(Info.EngineFolder), &Prefix);
+			std::sort(Result.begin() + ProjectCount, Result.end());
+		}
 		return Result;
 	}
 
@@ -1156,7 +1174,7 @@ namespace
 
 		FString Preview = InOutPath.empty() ? FString("None") : InOutPath;
 		std::error_code Ec;
-		if (!InOutPath.empty() && !std::filesystem::exists(FPaths::FromUtf8(InOutPath), Ec))
+		if (!InOutPath.empty() && !std::filesystem::exists(FPaths::FromUtf8(FPaths::ResolveEngineResourcePath(InOutPath)), Ec))
 			Preview += " (Missing)";
 
 		bool bChanged = false;
@@ -2224,7 +2242,8 @@ namespace FPropertyEditor
 		GetClassPickers()[Property] = BaseClass;
 	}
 
-	void RegisterFilePicker(UClass* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder)
+	void RegisterFilePicker(UClass* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder,
+		const std::string& EngineSubFolder)
 	{
 		const FProperty* Property = OwnerClass ? OwnerClass->FindPropertyByName(PropertyName) : nullptr;
 		if (!Property || !CastField<FStrProperty>(Property))
@@ -2232,7 +2251,7 @@ namespace FPropertyEditor
 			HTR_LOG(Warning, "RegisterFilePicker: {}.{} is not a string property", OwnerClass ? OwnerClass->Name : FString("?"), PropertyName);
 			return;
 		}
-		GetFilePickers()[Property] = { std::move(Extensions), FPaths::ProjectContentPath(SubFolder) };
+		GetFilePickers()[Property] = { std::move(Extensions), FPaths::ProjectContentPath(SubFolder), EngineSubFolder };
 	}
 }
 
