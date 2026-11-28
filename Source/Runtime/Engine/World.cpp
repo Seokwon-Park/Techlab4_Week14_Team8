@@ -1044,6 +1044,16 @@ void UWorld::BeginPlay()
 	if (!PlayerPawn)
 	{
 		FTransform Transform = MainCamera ? MainCamera->GetActorTransform() : FTransform::Identity;
+		// [B] 레벨에 Player Start가 있으면 그 자리에서 시작한다 (UE의 GameMode가 Player Start를 고르는 것과 같은 자리).
+		// 레벨 전환으로 들어온 경우 이전 레벨 카메라 위치가 아니라 새 레벨이 정한 입구에 서야 하기 때문이다.
+		for (AActor* Actor : PersistentLevel->GetActors())
+		{
+			if (APlayerStart* Start = Cast<APlayerStart>(Actor))
+			{
+				Transform = Start->GetActorTransform();
+				break;
+			}
+		}
 		// 놓인 Pawn이 없으면 GameMode의 Default Pawn Class로 만든다.
 		// Default Pawn Class가 None이면 메시 없는 관전 Pawn을 만들어 에디터처럼 자유 시점으로 날아다닌다.
 		UClass* PawnClass = ADefaultPawn::StaticClass();
