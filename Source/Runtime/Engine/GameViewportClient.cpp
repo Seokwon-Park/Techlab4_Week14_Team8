@@ -442,6 +442,10 @@ bool FGameViewportClient::HandleUIMouseMove(int32 X, int32 Y)
 	UIMouseX = X;
 	UIMouseY = Y;
 
+	// 버튼을 잡은 위젯(슬라이더 등)에 끌기를 알린다
+	if (PressedWidget)
+		PressedWidget->OnMouseDrag(static_cast<float>(X), static_cast<float>(Y));
+
 	UWidget* Hit = HitTestUI(static_cast<float>(X), static_cast<float>(Y));
 	if (Hit != HoveredWidget)
 	{
@@ -461,7 +465,7 @@ bool FGameViewportClient::HandleUIKey(int32 Key, bool bDown)
 	if (bDown)
 	{
 		UWidget* Hit = HitTestUI(X, Y);
-		if (Hit && Hit->OnMouseButtonDown())
+		if (Hit && Hit->OnMouseButtonDownAt(X, Y))
 		{
 			PressedWidget = Hit;
 			return true;    // 버튼을 눌렀으면 게임으로 넘기지 않는다
