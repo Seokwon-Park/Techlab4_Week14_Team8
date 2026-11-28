@@ -1716,6 +1716,10 @@ void FContentDrawerPanel::DrawAssetGrid()
 			{
 				OnOpenWidget(Entry.PathString);
 			}
+			else if (Entry.Category == EAssetCategory::Level && OnOpenLevel)
+			{
+				OnOpenLevel(Entry.PathString);
+			}
 			else if ((Entry.Path.extension() == ".obj" || FFbxMeshBake::IsBakedPath(Entry.PathString)
 				|| MaterialFile::IsMaterialPath(Entry.PathString) || PhysicalMaterialFile::IsPhysicalMaterialPath(Entry.PathString)
 				|| Entry.Category == EAssetCategory::Animation || Entry.Category == EAssetCategory::BlendSpace

@@ -1,0 +1,5 @@
+{
+    "Mappings": [
+        { "Action": "Content/Input/IA_SetDestination.inputaction", "Key": "RightMouseButton" }
+    ]
+}
