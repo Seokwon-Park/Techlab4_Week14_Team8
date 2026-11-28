@@ -37,7 +37,7 @@ void ALevelTransitionTrigger::NotifyActorBeginOverlap(AActor* OtherActor)
 		return;
 
 	bTransitionRequested = true;
-	HTR_LOG(Info, "LevelTransitionTrigger '{}': {} entered -> OpenLevel('{}')", GetName());
+	HTR_LOG(Info, "LevelTransitionTrigger '{}': {} entered -> OpenLevel('{}')", GetName(), OtherActor->GetName(), TargetLevel);
 	// 요청만 기록된다(SetClientTravel). 실제 전환은 다음 Tick 시작의 TickWorldTravel → LoadMap에서 일어난다.
 	UGameplayStatics::OpenLevel(World, TargetLevel);
 }
