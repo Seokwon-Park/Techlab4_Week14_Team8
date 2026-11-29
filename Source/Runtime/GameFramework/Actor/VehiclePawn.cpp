@@ -75,8 +75,24 @@ namespace
 		if (ShapeFilter.word3 & (VehicleChassisQueryBit | QueryOnlyShapeQueryBit))
 			return PxQueryHitType::eNONE;
 
-		return PxQueryHitType::eBLOCK;
+	return PxQueryHitType::eBLOCK;
 	}
+
+	struct FGroundResetFilter : PxQueryFilterCallback
+	{
+		PxQueryHitType::Enum preFilter(const PxFilterData&, const PxShape* Shape, const PxRigidActor*, PxHitFlags&) override
+		{
+			if (!Shape) return PxQueryHitType::eNONE;
+			const PxFilterData FD = Shape->getQueryFilterData();
+			if (FD.word3 & (VehicleChassisQueryBit | QueryOnlyShapeQueryBit))
+				return PxQueryHitType::eNONE;
+			return PxQueryHitType::eBLOCK;
+		}
+		PxQueryHitType::Enum postFilter(const PxFilterData&, const PxQueryHit&) override
+		{
+			return PxQueryHitType::eBLOCK;
+		}
+	};
 }
 
 struct AVehiclePawn::FVehiclePhysics
@@ -91,6 +107,7 @@ struct AVehiclePawn::FVehiclePhysics
 	PxWheelQueryResult WheelResults[WheelCount]{};
 	PxRigidDynamic* ChassisBody = nullptr;
 	bool bAvanteN = false;
+	bool bHondaNSX = false;
 	float OriginalMass = 0.0f;
 	PxTransform OriginalCenterOfMass{PxIdentity};
 	PxVec3 OriginalInertiaTensor{0.0f};
@@ -115,6 +132,23 @@ struct AVehiclePawn::FVehiclePhysics
 	};
 	FPose PreviousPose;
 	FPose CurrentPose;
+	FVehicleHudTelemetry RawTelemetry;
+	FVehicleHudTelemetry SmoothedTelemetry;
+	float HudTime = 0.0f;
+
+	// Camera mode cycling ('C') & vehicle reset ('R') state
+	int32 CameraMode = 0;
+	bool bPrevCKeyDown = false;
+	bool bPrevRKeyDown = false;
+	bool bSavedDefaultArm = false;
+	float DefaultArmLength = 6.5f;
+	FVector DefaultTargetOffset{0.0f, 0.0f, 1.3f};
+	FVector DefaultSocketOffset{0.0f, 0.0f, 0.0f};
+	FRotator DefaultArmRotation{25.0f, 0.0f, 0.0f};
+	bool bDefaultUsePawnControlRot = true;
+	bool bDefaultInheritPitch = true;
+	bool bDefaultEnableLag = true;
+	bool bDefaultDoCollisionTest = true;
 
 	void ApplyCorneringAssist(float ForwardSpeed, const PxVec3& GroundNormal) const
 	{
@@ -253,8 +287,11 @@ void AVehiclePawn::BeginPlay()
 
 	const UStaticMesh* ChassisMesh = Chassis->GetStaticMesh();
 	const bool bAvanteN = ChassisMesh && ChassisMesh->GetPath().ends_with("/AvanteN_Body_Static.fbx.bin");
-	State->bAvanteN = bAvanteN;
-	if (bAvanteN || bRacingOpponent)
+	const bool bHondaNSX = ChassisMesh && ChassisMesh->GetPath().ends_with("/HondaNSX_Body_Static.fbx.bin");
+	const bool bTunedCar = bAvanteN || bHondaNSX;
+	State->bAvanteN = bTunedCar;
+	State->bHondaNSX = bHondaNSX;
+	if (bTunedCar || bRacingOpponent)
 		State->Friction->setTypePairFriction(0, 0, 1.45f);
 	State->ChassisBody = Body;
 	State->ChassisShape = Shape;
@@ -277,33 +314,33 @@ void AVehiclePawn::BeginPlay()
 		Shape->setLocalPose(RaisedPose);
 		State->bRaisedChassis = true;
 	}
-	if ((bAvanteN || bRacingOpponent) && !PxRigidBodyExt::setMassAndUpdateInertia(*Body, bAvanteN ? 1450.0f : 2200.0f))
+	if ((bTunedCar || bRacingOpponent) && !PxRigidBodyExt::setMassAndUpdateInertia(*Body, bTunedCar ? 1450.0f : 2200.0f))
 		return;
 
 	PxVehicleWheelsSimData* Wheels = PxVehicleWheelsSimData::allocate(WheelCount);
 	Wheels->setChassisMass(Body->getMass());
 
 	PxVehicleWheelData Wheel;
-	Wheel.mRadius = WheelRadius;
-	Wheel.mWidth = bAvanteN ? 0.23f : WheelWidth;
+	Wheel.mRadius = bHondaNSX ? 0.3293f : WheelRadius;
+	Wheel.mWidth = bHondaNSX ? 0.2896f : (bAvanteN ? 0.23f : WheelWidth);
 	Wheel.mMOI = 0.5f * Wheel.mMass * Wheel.mRadius * Wheel.mRadius;
 
-	const float X = bAvanteN ? 1.38677f : Box.halfExtents.x * 0.8f;
-	const float Y = bAvanteN ? 0.80915f : Box.halfExtents.y * (bUseIntegratedWheelMesh ? 0.84f : 1.0f) +
-		(bUseIntegratedWheelMesh ? 0.0f : Wheel.mWidth * 0.5f);
-	const float Z = bAvanteN ? -0.39166f : -Box.halfExtents.z + (bUseIntegratedWheelMesh ? WheelRadius : 0.0f);
+	const float X = bHondaNSX ? 1.31715f : (bAvanteN ? 1.38677f : Box.halfExtents.x * 0.8f);
+	const float Y = bHondaNSX ? 0.79531f : (bAvanteN ? 0.80915f : Box.halfExtents.y * (bUseIntegratedWheelMesh ? 0.84f : 1.0f) +
+		(bUseIntegratedWheelMesh ? 0.0f : Wheel.mWidth * 0.5f));
+	const float Z = bHondaNSX ? -0.26090f : (bAvanteN ? -0.39166f : -Box.halfExtents.z + (bUseIntegratedWheelMesh ? WheelRadius : 0.0f));
 	const PxVec3 WheelPositions[] = {
 		{ X, -Y, Z}, { X, Y, Z}, // 앞 왼쪽, 앞 오른쪽
 		{-X, -Y, Z}, {-X, Y, Z}  // 뒤 왼쪽, 뒤 오른쪽
 	};
 
-	const PxVec3 WheelOrigin = bAvanteN ? PxVec3(0.0f) : ShapeCenter;
+	const PxVec3 WheelOrigin = bTunedCar ? PxVec3(0.0f) : ShapeCenter;
 	PxTransform CenterOfMass = Body->getCMassLocalPose();
 	CenterOfMass.p.z = ShapeCenter.z - Box.halfExtents.z * 0.7f;
 	Body->setCMassLocalPose(CenterOfMass);
 
 	float SprungMasses[WheelCount]{};
-	if (bAvanteN || bRacingOpponent)
+	if (bTunedCar || bRacingOpponent)
 	{
 		PxVehicleComputeSprungMasses(WheelCount, WheelPositions, CenterOfMass.p - WheelOrigin, Body->getMass(), 2, SprungMasses);
 		Wheels->setSubStepCount(5.0f, 4, 3);
@@ -324,7 +361,7 @@ void AVehiclePawn::BeginPlay()
 		Wheel.mMaxHandBrakeTorque = bFrontWheel ? 0.0f : 3000.0f;
 		Wheels->setWheelData(Index, Wheel);
 		Wheels->setTireData(Index, PxVehicleTireData{});
-		if (bAvanteN || bRacingOpponent)
+		if (bTunedCar || bRacingOpponent)
 		{
 			PxVehicleSuspensionData Suspension = Wheels->getSuspensionData(Index);
 			Suspension.mSprungMass = SprungMasses[Index];
@@ -350,7 +387,7 @@ void AVehiclePawn::BeginPlay()
 	PxVehicleEngineData Engine;
 	PxVehicleGearsData Gears;
 	PxVehicleAutoBoxData AutoBox;
-	if (bAvanteN || bRacingOpponent)
+	if (bTunedCar || bRacingOpponent)
 	{
 		// 데모용 레이스 튜닝: 저단의 구동력을 높이고 변속 중 가속이 끊기는 시간을 줄인다.
 		Engine.mPeakTorque = 720.0f;
@@ -402,6 +439,22 @@ void AVehiclePawn::BeginPlay()
 			State->ContactHandle = Chassis->OnComponentContact.AddDynamic(this, &AVehiclePawn::HandleChassisContact);
 			if (!bRacingOpponent)
 				GetWorld()->GetScene().TireMarkTexture = UAssetManager::GetAssetByPath<UTexture2D>("Models/RacingDemo/TireMark.png");
+		}
+		for (UActorComponent* Comp : GetComponents())
+		{
+			if (USpringArmComponent* Arm = Cast<USpringArmComponent>(Comp))
+			{
+				State->bSavedDefaultArm = true;
+				State->DefaultArmLength = Arm->TargetArmLength;
+				State->DefaultTargetOffset = Arm->TargetOffset;
+				State->DefaultSocketOffset = Arm->SocketOffset;
+				State->DefaultArmRotation = Arm->GetRelativeRotation();
+				State->bDefaultUsePawnControlRot = Arm->bUsePawnControlRotation;
+				State->bDefaultInheritPitch = Arm->bInheritPitch;
+				State->bDefaultEnableLag = Arm->bEnableCameraLag;
+				State->bDefaultDoCollisionTest = Arm->bDoCollisionTest;
+				break;
+			}
 		}
 		VehiclePhysics = std::move(State);
 	}
@@ -617,6 +670,24 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 		State.LastGroundedWheels = GroundedWheels;
 		HTR_LOG(Info, "Vehicle grounded wheels: {}/4", GroundedWheels);
 	}
+
+	// Update thread-safe HUD telemetry snapshot inside physics lock
+	const float LiveSpeedKmh = PxAbs(State.Drive->computeForwardSpeed()) * 3.6f;
+	const float MaxOmega = PxMax(State.Drive->mDriveSimData.getEngineData().mMaxOmega, 1.0f);
+	const float EngineOmega = State.Drive->mDriveDynData.getEngineRotationSpeed();
+	const float NormRpm = PxClamp(EngineOmega / MaxOmega, 0.09f, 1.0f);
+	const PxU32 CurGear = State.Drive->mDriveDynData.getCurrentGear();
+	int32 DisplayGear = 1;
+	if (CurGear == PxVehicleGearsData::eREVERSE) DisplayGear = -1;
+	else if (CurGear == PxVehicleGearsData::eNEUTRAL) DisplayGear = 0;
+	else DisplayGear = static_cast<int32>(CurGear) - static_cast<int32>(PxVehicleGearsData::eFIRST) + 1;
+
+	State.RawTelemetry.SpeedKmh = LiveSpeedKmh;
+	State.RawTelemetry.RpmRatio = NormRpm;
+	State.RawTelemetry.Gear = DisplayGear;
+	State.RawTelemetry.bBoosting = bBoost && bAccelerate && !bReverse;
+	State.RawTelemetry.bBraking = bServiceBrake;
+	State.RawTelemetry.bHandbraking = bHandbrake;
 }
 
 void AVehiclePawn::SyncWheelMeshes(float)
@@ -628,10 +699,13 @@ void AVehiclePawn::SyncWheelMeshes(float)
 
 	const float ChassisScale = GetRootComponent()->GetWorldScale3D().X;
 	const bool bAvanteN = State.bAvanteN;
+	const bool bHondaNSX = State.bHondaNSX;
 	const PxQuat MeshBasis = bAvanteN ? PxQuat(PxIdentity) : PxQuat(-PxHalfPi, PxVec3(1.0f, 0.0f, 0.0f));
-	const FVector MeshScale = bAvanteN
-		? FVector(AvanteNMeshScale, AvanteNMeshScale, AvanteNMeshScale)
-		: FVector(WheelRadius, WheelRadius, WheelWidth);
+	const FVector MeshScale = bHondaNSX
+		? FVector(1.0f, 1.0f, 1.0f)
+		: (bAvanteN
+			? FVector(AvanteNMeshScale, AvanteNMeshScale, AvanteNMeshScale)
+			: FVector(WheelRadius, WheelRadius, WheelWidth));
 
 	for (PxU32 Index = 0; Index < WheelCount; ++Index)
 	{
@@ -712,18 +786,43 @@ void AVehiclePawn::Tick(float DeltaTime)
 			State.bMeshDentDirty = false;
 		}
 	}
-	if (bRacingDemo && !bRacingOpponent)
+	const APlayerController* Controller = GetController();
+	if (Controller && !bRacingOpponent)
 	{
-		const APlayerController* Controller = GetController();
-		if (APlayerCameraManager* Camera = Controller ? Controller->GetCameraManager() : nullptr)
+		const bool bCDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::C));
+		if (bCDown && !State.bPrevCKeyDown)
 		{
-			const bool bShow = Camera->GetViewTarget().Target == this && Controller->IsKeyDown(static_cast<int32>(EKeyCode::Shift));
-			if (bShow || State.bBoostVignetteApplied)
-				Camera->VignetteIntensity = bShow ? 0.72f : 0.0f;
-			State.bBoostVignetteApplied = bShow;
+			State.CameraMode = (State.CameraMode + 1) % 4;
+			ApplyCameraMode(State.CameraMode);
 		}
+		State.bPrevCKeyDown = bCDown;
+
+		const bool bRDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::R));
+		if (bRDown && !State.bPrevRKeyDown)
+		{
+			ResetVehicleAboveGround();
+		}
+		State.bPrevRKeyDown = bRDown;
 	}
+
 	const float Alpha = State.Scene->GetInterpolationAlpha();
+	State.HudTime += DeltaTime;
+	const float RpmLerp = 1.0f - std::exp(-18.0f * DeltaTime);
+	const float SpeedLerp = 1.0f - std::exp(-14.0f * DeltaTime);
+	float TargetRpm = State.RawTelemetry.RpmRatio;
+	// Subtle lively engine idle hum + energetic redline limiter bounce so the needle feels alive!
+	if (TargetRpm > 0.90f)
+		TargetRpm = PxClamp(TargetRpm + 0.022f * std::sin(State.HudTime * 48.0f), 0.0f, 1.0f);
+	else if (TargetRpm < 0.14f)
+		TargetRpm = PxClamp(TargetRpm + 0.008f * std::sin(State.HudTime * 11.0f), 0.06f, 0.20f);
+	State.SmoothedTelemetry.RpmRatio += (TargetRpm - State.SmoothedTelemetry.RpmRatio) * RpmLerp;
+	State.SmoothedTelemetry.SpeedKmh += (State.RawTelemetry.SpeedKmh - State.SmoothedTelemetry.SpeedKmh) * SpeedLerp;
+	State.SmoothedTelemetry.Gear = State.RawTelemetry.Gear;
+	State.SmoothedTelemetry.CameraMode = State.CameraMode;
+	State.SmoothedTelemetry.bBoosting = State.RawTelemetry.bBoosting;
+	State.SmoothedTelemetry.bBraking = State.RawTelemetry.bBraking;
+	State.SmoothedTelemetry.bHandbraking = State.RawTelemetry.bHandbraking;
+
 	const FTransform Chassis = InterpolatePose(State.PreviousPose.Chassis, State.CurrentPose.Chassis, Alpha);
 	ChassisComponent->SetRenderTransformOverride(Chassis);
 	if (bUseIntegratedWheelMesh) return;
@@ -745,12 +844,6 @@ void AVehiclePawn::EndPlay()
 		Chassis->SetRenderMeshOverride(nullptr);
 		if (VehiclePhysics->ContactHandle)
 			Chassis->OnComponentContact.Remove(VehiclePhysics->ContactHandle);
-		if (VehiclePhysics->bBoostVignetteApplied)
-		{
-			const APlayerController* Controller = GetController();
-			if (APlayerCameraManager* Camera = Controller ? Controller->GetCameraManager() : nullptr)
-				Camera->VignetteIntensity = 0.0f;
-		}
 		for (UVehicleWheelMeshComponent* Wheel : WheelMeshes)
 			Wheel->ClearRenderTransformOverride();
 		FPhysicsScene& Scene = *VehiclePhysics->Scene;
@@ -761,4 +854,136 @@ void AVehiclePawn::EndPlay()
 	}
 
 	Super::EndPlay();
+}
+
+FVehicleHudTelemetry AVehiclePawn::GetHudTelemetry() const
+{
+	return VehiclePhysics ? VehiclePhysics->SmoothedTelemetry : FVehicleHudTelemetry{};
+}
+
+void AVehiclePawn::ResetVehicleAboveGround()
+{
+	if (!VehiclePhysics || !VehiclePhysics->Scene || !VehiclePhysics->Scene->GetPxScene() ||
+		!VehiclePhysics->ChassisBody || !VehiclePhysics->Drive)
+		return;
+
+	FVehiclePhysics& State = *VehiclePhysics;
+	PxScene& PxScn = *State.Scene->GetPxScene();
+	PxTransform NewPose{PxIdentity};
+	{
+		SCOPED_SCENE_WRITE_LOCK(&PxScn);
+
+		const PxTransform CurPose = State.ChassisBody->getGlobalPose();
+		// Shoot downward raycast from 20m above current (X, Y) to find the exact ground surface below
+		const PxVec3 RayOrigin(CurPose.p.x, CurPose.p.y, CurPose.p.z + 20.0f);
+		const PxVec3 RayDir(0.0f, 0.0f, -1.0f);
+		PxRaycastBuffer Hit;
+		FGroundResetFilter FilterCb;
+		PxQueryFilterData FilterData(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER);
+
+		constexpr float SpawnHeightAboveGround = 1.25f;
+		float SpawnZ = CurPose.p.z + 2.0f;
+		if (PxScn.raycast(RayOrigin, RayDir, 120.0f, Hit, PxHitFlag::ePOSITION, FilterData, &FilterCb) && Hit.hasBlock)
+		{
+			SpawnZ = Hit.block.position.z + SpawnHeightAboveGround;
+		}
+
+		// Preserve current horizontal heading (Yaw) while leveling Pitch & Roll to 0
+		const PxVec3 Fwd = CurPose.q.getBasisVector0();
+		const float Yaw = (Fwd.x * Fwd.x + Fwd.y * Fwd.y > 1e-4f) ? std::atan2(Fwd.y, Fwd.x) : 0.0f;
+		const PxQuat UprightRot(Yaw, PxVec3(0.0f, 0.0f, 1.0f));
+		NewPose = PxTransform(PxVec3(CurPose.p.x, CurPose.p.y, SpawnZ), UprightRot);
+
+		State.ChassisBody->setGlobalPose(NewPose);
+		State.ChassisBody->setLinearVelocity(PxVec3(0.0f));
+		State.ChassisBody->setAngularVelocity(PxVec3(0.0f));
+		State.ChassisBody->wakeUp();
+
+		State.Drive->setToRestState();
+		State.Drive->mDriveDynData.forceGearChange(PxVehicleGearsData::eFIRST);
+		for (uint32 i = 0; i < WheelCount; ++i)
+			State.bHasTirePoint[i] = false;
+	}
+
+	// Sync actor & render interpolation immediately so there is no 1-frame visual smear
+	const FTransform ResetTransform(P2UQuat(NewPose.q), P2UVector(NewPose.p), GetActorScale3D());
+	if (USceneComponent* Root = GetRootComponent())
+		Root->SetTransform(ResetTransform);
+	State.PreviousPose.Chassis = ResetTransform;
+	State.CurrentPose.Chassis = ResetTransform;
+	State.RawTelemetry.SpeedKmh = 0.0f;
+	State.RawTelemetry.RpmRatio = 0.09f;
+	State.RawTelemetry.Gear = 1;
+	State.SmoothedTelemetry = State.RawTelemetry;
+	State.SmoothedTelemetry.CameraMode = State.CameraMode;
+
+	for (UActorComponent* Comp : GetComponents())
+	{
+		if (USpringArmComponent* Arm = Cast<USpringArmComponent>(Comp))
+		{
+			Arm->ResetCameraLag();
+			break;
+		}
+	}
+	HTR_LOG(Info, "Vehicle reset above ground at ({:.2f}, {:.2f}, {:.2f})", NewPose.p.x, NewPose.p.y, NewPose.p.z);
+}
+
+void AVehiclePawn::ApplyCameraMode(int32 Mode)
+{
+	if (!VehiclePhysics) return;
+	FVehiclePhysics& State = *VehiclePhysics;
+	USpringArmComponent* Arm = nullptr;
+	for (UActorComponent* Comp : GetComponents())
+	{
+		if ((Arm = Cast<USpringArmComponent>(Comp)) != nullptr)
+			break;
+	}
+	if (!Arm) return;
+
+	switch (Mode)
+	{
+	case 0: // Default Chase (mouse orbit enabled)
+		Arm->TargetArmLength = State.bSavedDefaultArm ? State.DefaultArmLength : 6.5f;
+		Arm->TargetOffset = State.bSavedDefaultArm ? State.DefaultTargetOffset : FVector(0.0f, 0.0f, 1.3f);
+		Arm->SocketOffset = State.bSavedDefaultArm ? State.DefaultSocketOffset : FVector(0.0f, 0.0f, 0.0f);
+		Arm->SetRelativeRotation(State.bSavedDefaultArm ? State.DefaultArmRotation : FRotator(25.0f, 0.0f, 0.0f));
+		Arm->bUsePawnControlRotation = State.bSavedDefaultArm ? State.bDefaultUsePawnControlRot : true;
+		Arm->bInheritPitch = State.bSavedDefaultArm ? State.bDefaultInheritPitch : true;
+		Arm->bEnableCameraLag = State.bSavedDefaultArm ? State.bDefaultEnableLag : true;
+		Arm->bDoCollisionTest = State.bSavedDefaultArm ? State.bDefaultDoCollisionTest : true;
+		break;
+	case 1: // Far Wide Chase (mouse orbit enabled)
+		Arm->TargetArmLength = 9.0f;
+		Arm->TargetOffset = FVector(0.0f, 0.0f, 1.95f);
+		Arm->SocketOffset = FVector(0.0f, 0.0f, 0.0f);
+		Arm->SetRelativeRotation(FRotator(22.0f, 0.0f, 0.0f));
+		Arm->bUsePawnControlRotation = true;
+		Arm->bInheritPitch = true;
+		Arm->bEnableCameraLag = true;
+		Arm->bDoCollisionTest = true;
+		break;
+	case 2: // Hood / Bonnet Cam (locked forward over Bocchi hood)
+		Arm->TargetArmLength = 0.0f;
+		Arm->TargetOffset = FVector(0.35f, 0.0f, 0.72f);
+		Arm->SocketOffset = FVector(0.0f, 0.0f, 0.0f);
+		Arm->SetRelativeRotation(FRotator(-4.0f, 0.0f, 0.0f));
+		Arm->bUsePawnControlRotation = false;
+		Arm->bInheritPitch = true;
+		Arm->bEnableCameraLag = false;
+		Arm->bDoCollisionTest = false;
+		break;
+	case 3: // Low Side Wheel Action Cam
+		Arm->TargetArmLength = 3.1f;
+		Arm->TargetOffset = FVector(0.20f, -1.65f, 0.10f);
+		Arm->SocketOffset = FVector(0.0f, 0.0f, 0.0f);
+		Arm->SetRelativeRotation(FRotator(2.0f, 15.0f, 0.0f));
+		Arm->bUsePawnControlRotation = false;
+		Arm->bInheritPitch = false;
+		Arm->bEnableCameraLag = true;
+		Arm->bDoCollisionTest = false;
+		break;
+	default:
+		break;
+	}
+	Arm->ResetCameraLag();
 }
