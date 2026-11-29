@@ -5,11 +5,24 @@
 #include "Asset/AssetManager.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/ParticleSystemComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EngineLog.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Particles/Color/ParticleModuleColorOverLife.h"
+#include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/ParticleEmitter.h"
+#include "Particles/ParticleLODLevel.h"
+#include "Particles/ParticleModuleRequired.h"
+#include "Particles/ParticleSystem.h"
+#include "Particles/Size/ParticleModuleSize.h"
+#include "Particles/Size/ParticleModuleSizeByLife.h"
+#include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
 #include "Physics/BodyInstance.h"
 #include "Physics/PhysicsScene.h"
 #include "Physics/PhysXConversion.h"
@@ -136,10 +149,17 @@ struct AVehiclePawn::FVehiclePhysics
 	FVehicleHudTelemetry SmoothedTelemetry;
 	float HudTime = 0.0f;
 
-	// Camera mode cycling ('C') & vehicle reset ('R') state
+	// Camera mode cycling ('C'), vehicle reset ('R'), and lights/ribbons ('L') state
 	int32 CameraMode = 0;
 	bool bPrevCKeyDown = false;
 	bool bPrevRKeyDown = false;
+	bool bPrevLKeyDown = false;
+	bool bLightsOn = true;
+	bool bRibbonsEmitting = false;
+	USpotLightComponent* Headlights[2]{};
+	USpotLightComponent* Taillights[2]{};
+	UParticleSystemComponent* TailRibbons[2]{};
+	UParticleSystem* TailRibbonTemplate = nullptr;
 	bool bSavedDefaultArm = false;
 	float DefaultArmLength = 6.5f;
 	FVector DefaultTargetOffset{0.0f, 0.0f, 1.3f};
@@ -457,6 +477,7 @@ void AVehiclePawn::BeginPlay()
 			}
 		}
 		VehiclePhysics = std::move(State);
+		SetupVehicleLightsAndTrails();
 	}
 }
 
@@ -803,6 +824,36 @@ void AVehiclePawn::Tick(float DeltaTime)
 			ResetVehicleAboveGround();
 		}
 		State.bPrevRKeyDown = bRDown;
+
+		const bool bLDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::L));
+		if (bLDown && !State.bPrevLKeyDown)
+		{
+			State.bLightsOn = !State.bLightsOn;
+			ApplyVehicleLightState();
+		}
+		State.bPrevLKeyDown = bLDown;
+	}
+
+	// Keep taillight brightness responsive to braking & activate red ribbon trails when moving with lights ON
+	if (State.bLightsOn)
+	{
+		const bool bBrakeGlow = State.RawTelemetry.bBraking || State.RawTelemetry.bHandbraking;
+		const float TailIntensity = bBrakeGlow ? 4.8f : 1.8f;
+		for (USpotLightComponent* Tail : State.Taillights)
+		{
+			if (Tail) Tail->SetIntensity(TailIntensity);
+		}
+		const bool bShouldEmit = State.RawTelemetry.SpeedKmh > 5.0f;
+		if (bShouldEmit != State.bRibbonsEmitting)
+		{
+			State.bRibbonsEmitting = bShouldEmit;
+			for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+			{
+				if (!Ribbon) continue;
+				if (bShouldEmit) Ribbon->Activate(false);
+				else Ribbon->Deactivate();
+			}
+		}
 	}
 
 	const float Alpha = State.Scene->GetInterpolationAlpha();
@@ -819,6 +870,7 @@ void AVehiclePawn::Tick(float DeltaTime)
 	State.SmoothedTelemetry.SpeedKmh += (State.RawTelemetry.SpeedKmh - State.SmoothedTelemetry.SpeedKmh) * SpeedLerp;
 	State.SmoothedTelemetry.Gear = State.RawTelemetry.Gear;
 	State.SmoothedTelemetry.CameraMode = State.CameraMode;
+	State.SmoothedTelemetry.bLightsOn = State.bLightsOn;
 	State.SmoothedTelemetry.bBoosting = State.RawTelemetry.bBoosting;
 	State.SmoothedTelemetry.bBraking = State.RawTelemetry.bBraking;
 	State.SmoothedTelemetry.bHandbraking = State.RawTelemetry.bHandbraking;
@@ -846,6 +898,23 @@ void AVehiclePawn::EndPlay()
 			Chassis->OnComponentContact.Remove(VehiclePhysics->ContactHandle);
 		for (UVehicleWheelMeshComponent* Wheel : WheelMeshes)
 			Wheel->ClearRenderTransformOverride();
+		for (USpotLightComponent*& Head : VehiclePhysics->Headlights)
+		{
+			if (Head) { DestroyComponent(Head); Head = nullptr; }
+		}
+		for (USpotLightComponent*& Tail : VehiclePhysics->Taillights)
+		{
+			if (Tail) { DestroyComponent(Tail); Tail = nullptr; }
+		}
+		for (UParticleSystemComponent*& Ribbon : VehiclePhysics->TailRibbons)
+		{
+			if (Ribbon) { Ribbon->ResetParticles(); DestroyComponent(Ribbon); Ribbon = nullptr; }
+		}
+		if (VehiclePhysics->TailRibbonTemplate)
+		{
+			VehiclePhysics->TailRibbonTemplate->DeleteEmitters();
+			VehiclePhysics->TailRibbonTemplate = nullptr;
+		}
 		FPhysicsScene& Scene = *VehiclePhysics->Scene;
 		Scene.OnPreStep.Remove(VehiclePhysics->PreStepHandle);
 		Scene.OnPostStep.Remove(VehiclePhysics->PostStepHandle);
@@ -917,6 +986,11 @@ void AVehiclePawn::ResetVehicleAboveGround()
 	State.SmoothedTelemetry = State.RawTelemetry;
 	State.SmoothedTelemetry.CameraMode = State.CameraMode;
 
+	for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+	{
+		if (Ribbon) Ribbon->ResetParticles();
+	}
+	State.bRibbonsEmitting = false;
 	for (UActorComponent* Comp : GetComponents())
 	{
 		if (USpringArmComponent* Arm = Cast<USpringArmComponent>(Comp))
@@ -986,4 +1060,234 @@ void AVehiclePawn::ApplyCameraMode(int32 Mode)
 		break;
 	}
 	Arm->ResetCameraLag();
+}
+
+void AVehiclePawn::SetupVehicleLightsAndTrails()
+{
+	if (!VehiclePhysics || bRacingOpponent) return;
+	FVehiclePhysics& State = *VehiclePhysics;
+
+	// 1) Front Headlights: 2x crisp bright white SpotLights pointing forward-down onto the road
+	const FVector HeadPos[2] = { FVector(2.14f, -0.70f, 0.02f), FVector(2.14f, 0.70f, 0.02f) };
+	const FRotator HeadRot[2] = { FRotator(-6.0f, -2.0f, 0.0f), FRotator(-6.0f, 2.0f, 0.0f) };
+	const char* HeadNames[2] = { "VehicleHeadlightL", "VehicleHeadlightR" };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (auto* Spot = Cast<USpotLightComponent>(AddComponent(USpotLightComponent::StaticClass(), FName(HeadNames[i]))))
+		{
+			Spot->SetRelativeLocationAndRotation(HeadPos[i], HeadRot[i]);
+			Spot->SetLightColor(FColor(242, 248, 255, 255));
+			Spot->SetIntensity(18.0f);
+			Spot->SetAttenuationRadius(38.0f);
+			Spot->SetInnerConeAngle(14.0f);
+			Spot->SetOuterConeAngle(36.0f);
+			Spot->SetFalloff(1.4f);
+			Spot->SetCastShadows(false);
+			State.Headlights[i] = Spot;
+		}
+	}
+
+	// 2) Rear Taillights: compute exact L/R positions from the chassis mesh's rear_taillight_led geometry
+	FVector TailPos[2] = { FVector(-2.22f, -0.68f, 0.16f), FVector(-2.22f, 0.68f, 0.16f) };
+	FVector RibbonPos[2] = { FVector(-2.16f, -0.74f, 0.17f), FVector(-2.16f, 0.74f, 0.17f) };
+	float RibbonWidth = 0.16f;
+
+	if (UStaticMeshComponent* Chassis = Cast<UStaticMeshComponent>(GetRootComponent()))
+	{
+		if (const UStaticMesh* Mesh = Chassis->GetStaticMesh())
+		{
+			const FStaticMeshData& MeshData = Mesh->GetMeshData();
+			int32 TailSlotIndex = -1;
+			for (int32 s = 0; s < MeshData.MaterialSlots.Num(); ++s)
+			{
+				if (MeshData.MaterialSlots[s].Name == "rear_taillight_led")
+				{
+					TailSlotIndex = s;
+					break;
+				}
+			}
+
+			if (TailSlotIndex >= 0)
+			{
+				const FVector ActorScale = GetActorScale3D();
+				const float ScaleX = std::max(0.01f, std::abs(ActorScale.X));
+				const float ScaleY = std::max(0.01f, std::abs(ActorScale.Y));
+				const float ScaleZ = std::max(0.01f, std::abs(ActorScale.Z));
+
+				FVector SideMin[2] = { FVector(1e9f, 1e9f, 1e9f), FVector(1e9f, 1e9f, 1e9f) };
+				FVector SideMax[2] = { FVector(-1e9f, -1e9f, -1e9f), FVector(-1e9f, -1e9f, -1e9f) };
+				bool bSideValid[2] = { false, false };
+
+				for (const FStaticMeshSection& Section : MeshData.Sections)
+				{
+					if (static_cast<int32>(Section.MaterialSlotIndex) != TailSlotIndex) continue;
+					const uint32 EndIdx = std::min<uint32>(Section.StartIndex + Section.IndexCount, static_cast<uint32>(MeshData.Indices.Num()));
+					for (uint32 k = Section.StartIndex; k < EndIdx; ++k)
+					{
+						const uint32 VIdx = MeshData.Indices[k];
+						if (VIdx >= static_cast<uint32>(MeshData.Vertices.Num())) continue;
+						const FVector& P = MeshData.Vertices[VIdx].Position;
+						// Exclude center high-mount stop lamp (|Y_world| < 0.30m) so we only anchor to the outer L/R taillights
+						if (std::abs(P.Y) * ScaleY < 0.30f) continue;
+						const int32 Side = (P.Y < 0.0f) ? 0 : 1;
+						SideMin[Side].X = std::min(SideMin[Side].X, P.X);
+						SideMin[Side].Y = std::min(SideMin[Side].Y, P.Y);
+						SideMin[Side].Z = std::min(SideMin[Side].Z, P.Z);
+						SideMax[Side].X = std::max(SideMax[Side].X, P.X);
+						SideMax[Side].Y = std::max(SideMax[Side].Y, P.Y);
+						SideMax[Side].Z = std::max(SideMax[Side].Z, P.Z);
+						bSideValid[Side] = true;
+					}
+				}
+
+				if (bSideValid[0] && bSideValid[1])
+				{
+					float AvgHeight = 0.0f;
+					for (int32 i = 0; i < 2; ++i)
+					{
+						const FVector Center = (SideMin[i] + SideMax[i]) * 0.5f;
+						// Anchor ribbon right at the glowing LED center (slightly inset into the housing so there's no floating gap)
+						RibbonPos[i] = FVector(Center.X + 0.02f / ScaleX, Center.Y, Center.Z);
+						// Place rear spotlight just behind the taillight lens
+						TailPos[i] = FVector(SideMin[i].X - 0.04f / ScaleX, Center.Y, Center.Z);
+						AvgHeight += (SideMax[i].Z - SideMin[i].Z);
+					}
+					AvgHeight *= 0.5f;
+					RibbonWidth = PxClamp(AvgHeight * ScaleZ * 2.1f, 0.13f, 0.19f);
+				}
+			}
+		}
+	}
+
+	const FRotator TailRot[2] = { FRotator(-6.0f, 180.0f, 0.0f), FRotator(-6.0f, 180.0f, 0.0f) };
+	const char* TailNames[2] = { "VehicleTaillightL", "VehicleTaillightR" };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (auto* Spot = Cast<USpotLightComponent>(AddComponent(USpotLightComponent::StaticClass(), FName(TailNames[i]))))
+		{
+			Spot->SetRelativeLocationAndRotation(TailPos[i], TailRot[i]);
+			Spot->SetLightColor(FColor(255, 22, 42, 255));
+			Spot->SetIntensity(1.8f);
+			Spot->SetAttenuationRadius(3.2f);
+			Spot->SetInnerConeAngle(18.0f);
+			Spot->SetOuterConeAngle(48.0f);
+			Spot->SetFalloff(2.6f);
+			Spot->SetCastShadows(false);
+			State.Taillights[i] = Spot;
+		}
+	}
+
+	// 3) Rear Taillight Smooth Glowing Crimson Light-Band Ribbon Trail Template
+	UParticleSystem* RibbonSys = NewObject<UParticleSystem>();
+	UParticleEmitter* Emitter = NewObject<UParticleEmitter>();
+	UParticleLODLevel* LOD = NewObject<UParticleLODLevel>();
+
+	auto* Req = NewObject<UParticleModuleRequired>();
+	Req->Texture = UAssetManager::GetAssetByPath<UTexture2D>("VehicleTailRibbonTexture");
+	Req->bAdditive = false;                        // AlphaBlend + HDR crimson: stays vivid crimson even on bright floors
+	Req->bUseLocalSpace = false;                   // World space so the light band streams smoothly along the driving path
+	Req->EmitterDuration = 1.0f;
+	Req->EmitterLoops = 0;
+	LOD->RequiredModule = Req;
+
+	auto* RibbonType = NewObject<UParticleModuleTypeDataRibbon>();
+	RibbonType->bConnectToSource = true;
+	RibbonType->TilingDistance = 0.0f;
+	LOD->TypeDataModule = RibbonType;
+
+	auto* SpawnMod = NewObject<UParticleModuleSpawn>();
+	SpawnMod->Rate = 120.0f;
+	LOD->Modules.Add(SpawnMod);
+
+	auto* LifeMod = NewObject<UParticleModuleLifetime>();
+	LifeMod->Lifetime = FRawDistributionFloat::MakeConstant(0.55f);
+	LOD->Modules.Add(LifeMod);
+
+	auto* SizeMod = NewObject<UParticleModuleSize>();
+	SizeMod->StartSize = FRawDistributionVector::MakeConstant(FVector(RibbonWidth, RibbonWidth, RibbonWidth));
+	LOD->Modules.Add(SizeMod);
+
+	auto* SizeByLifeMod = NewObject<UParticleModuleSizeByLife>();
+	SizeByLifeMod->LifeMultiplier = FRawDistributionVector::MakeConstantCurve(
+		FVector(1.0f, 1.0f, 1.0f), FVector(0.60f, 0.60f, 0.60f));
+	LOD->Modules.Add(SizeByLifeMod);
+
+	auto* ColorMod = NewObject<UParticleModuleColorOverLife>();
+	ColorMod->ColorOverLife = FRawDistributionVector::MakeConstantCurve(
+		FVector(1.0f, 1.0f, 1.0f), FVector(0.75f, 0.50f, 0.70f));
+	ColorMod->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(0.92f, 0.0f);
+	LOD->Modules.Add(ColorMod);
+
+	Emitter->LODLevels.Add(LOD);
+	RibbonSys->Emitters.Add(Emitter);
+	RibbonSys->PostEditStructure();
+	State.TailRibbonTemplate = RibbonSys;
+
+	const char* RibbonNames[2] = { "VehicleTailRibbonL", "VehicleTailRibbonR" };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (auto* PSC = Cast<UParticleSystemComponent>(AddComponent(UParticleSystemComponent::StaticClass(), FName(RibbonNames[i]))))
+		{
+			PSC->SetRelativeLocation(RibbonPos[i]);
+			PSC->SetAutoActivate(false);
+			PSC->SetTemplate(RibbonSys);
+			PSC->Deactivate();
+			State.TailRibbons[i] = PSC;
+		}
+	}
+
+	RegisterAllActorTickFunctions(true);
+	State.bLightsOn = true;
+	State.bRibbonsEmitting = false;
+	ApplyVehicleLightState();
+}
+
+void AVehiclePawn::ApplyVehicleLightState()
+{
+	if (!VehiclePhysics) return;
+	FVehiclePhysics& State = *VehiclePhysics;
+	const bool bOn = State.bLightsOn;
+
+	for (USpotLightComponent* Spot : State.Headlights)
+	{
+		if (Spot) Spot->SetIntensity(bOn ? 18.0f : 0.0f);
+	}
+	for (USpotLightComponent* Tail : State.Taillights)
+	{
+		if (Tail) Tail->SetIntensity(bOn ? 1.8f : 0.0f);
+	}
+	if (!bOn)
+	{
+		State.bRibbonsEmitting = false;
+		for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+		{
+			if (Ribbon)
+			{
+				Ribbon->Deactivate();
+				Ribbon->ResetParticles();
+			}
+		}
+	}
+
+	// Also toggle 3D mesh LED emissive intensity on front_headlight_jewel_led & rear_taillight_led slots!
+	if (UStaticMeshComponent* Chassis = Cast<UStaticMeshComponent>(GetRootComponent()))
+	{
+		if (UStaticMesh* Mesh = Chassis->GetStaticMesh())
+		{
+			const TArray<FStaticMaterialSlot>& Slots = Mesh->GetMeshData().MaterialSlots;
+			for (int32 i = 0; i < Slots.Num(); ++i)
+			{
+				if (Slots[i].Name == "front_headlight_jewel_led")
+				{
+					if (UMaterial* Mat = Mesh->GetMaterial(i))
+						Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
+				}
+				else if (Slots[i].Name == "rear_taillight_led")
+				{
+					if (UMaterial* Mat = Mesh->GetMaterial(i))
+						Mat->EmissiveIntensity = bOn ? 2.6f : 0.0f;
+				}
+			}
+		}
+	}
 }

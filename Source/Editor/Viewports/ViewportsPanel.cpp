@@ -225,11 +225,11 @@ void DrawVehicleSpeedometerHUD(ImDrawList* DrawList, const ImVec2& ViewMin, cons
 	DrawList->AddText(Font, SpeedFontSize, {SpeedPos.x + 2.5f * S, SpeedPos.y + 2.5f * S}, IM_COL32(0, 0, 0, 195), SpeedBuf);
 	DrawList->AddText(Font, SpeedFontSize, SpeedPos, IM_COL32(255, 255, 255, 255), SpeedBuf);
 
-	// Subtle bottom-right camera/reset indicator ([C] CHASE | [R] RESET)
+	// Subtle bottom-right camera/light/reset indicator
 	static constexpr const char* CamLabels[4] = { "CHASE", "FAR", "HOOD", "WHEEL" };
 	const char* CamName = CamLabels[std::clamp(T.CameraMode, 0, 3)];
-	char HintBuf[48];
-	std::snprintf(HintBuf, sizeof(HintBuf), "[C] %s   [R] RESET", CamName);
+	char HintBuf[64];
+	std::snprintf(HintBuf, sizeof(HintBuf), "[C] %s  [L] %s  [R] RESET", CamName, T.bLightsOn ? "LIGHT ON" : "LIGHT OFF");
 	const float HintFontSize = 11.5f * S;
 	const ImVec2 HintSz = Font->CalcTextSizeA(HintFontSize, FLT_MAX, 0.0f, HintBuf);
 	const ImVec2 HintPos(RightAnchorX - HintSz.x, SpeedPos.y + SpeedSz.y + 4.0f * S);

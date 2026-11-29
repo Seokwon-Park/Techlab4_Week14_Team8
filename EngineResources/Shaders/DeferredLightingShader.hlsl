@@ -21,10 +21,13 @@ cbuffer DeferredLightConstants : register(b0)
     // 1: SingleLightIndex 광원 하나만 ScreenShadowMask를 곱해 가산 블렌드로 더한다 (언리얼 RenderLights)
     uint bSingleLightPass;
     uint SingleLightIndex;
-    uint2 LightPassPadding;
+    uint bHasEnvironmentCube;
+    uint LightPassPadding;
 };
 
 StructuredBuffer<FLightRenderParameters> SceneLights : register(t4);
+TextureCube<float4> EnvironmentCube : register(t5);
+SamplerState EnvSampler : register(s0);
 
 struct FPSInput
 {
@@ -59,7 +62,67 @@ void AccumulateLocalLight(inout float3 Diffuse, inout float3 Specular,
     Specular += F0 * Radiance * pow(saturate(dot(N, H)), Shininess) * NdotL;
 }
 
-// 광원 하나의 기여 (그림자 제외). Directional은 확산광만 쓴다.
+// Cook-Torrance GGX 정반사 + 광택 표면(자동차 클리어코트) 2차 하이라이트
+float3 EvaluateGGXSpecular(float3 Albedo, float Metallic, float Roughness, float3 N, float3 V, float3 L)
+{
+    const float PI = 3.14159265359f;
+    float NoL = saturate(dot(N, L));
+    float NoV = max(saturate(dot(N, V)), 1.0e-4f);
+    if (NoL <= 0.0f) return 0.0f;
+
+    float3 H = L + V;
+    float HLenSq = dot(H, H);
+    if (HLenSq <= 1.0e-8f) return 0.0f;
+    H *= rsqrt(HLenSq);
+
+    float NoH = saturate(dot(N, H));
+    float VoH = saturate(dot(V, H));
+    float M = saturate(Metallic);
+    float R = clamp(Roughness, 0.04f, 1.0f);
+
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), Albedo, M);
+    float3 F = F0 + (1.0f - F0) * pow(1.0f - VoH, 5.0f);
+
+    float A = R * R;
+    float A2 = A * A;
+    float Denom = NoH * NoH * (A2 - 1.0f) + 1.0f;
+    float D = A2 / max(PI * Denom * Denom, 1.0e-6f);
+    float k = (R + 1.0f);
+    k = (k * k) * 0.125f;
+    float Gv = NoV / (NoV * (1.0f - k) + k);
+    float Gl = NoL / (NoL * (1.0f - k) + k);
+    float3 Spec = (D * Gv * Gl) / max(4.0f * NoV * NoL, 1.0e-5f) * F * NoL;
+
+    // 클리어코트 레이어 (Roughness < 0.25인 유광 카페인트/유리/거울에서 날카로운 태양 광택 추가)
+    float ClearcoatMask = saturate((0.25f - R) / 0.20f);
+    if (ClearcoatMask > 0.0f)
+    {
+        float CA = 0.045f * 0.045f;
+        float CDenom = NoH * NoH * (CA - 1.0f) + 1.0f;
+        float CD = CA / max(PI * CDenom * CDenom, 1.0e-6f);
+        float CF = 0.04f + 0.96f * pow(1.0f - VoH, 5.0f);
+        Spec += float3(1.0f, 1.0f, 1.0f) * (CD * CF * 0.22f * ClearcoatMask * NoL);
+    }
+    return min(Spec, 6.0f);
+}
+
+// 환경 큐브맵 반사 (큐브맵이 없으면 스튜디오 지평선 그라데이션으로 자연스럽게 대체)
+float3 SampleEnvironmentReflection(float3 R, float Roughness)
+{
+    if (bHasEnvironmentCube != 0)
+    {
+        float Mip = saturate(Roughness) * 5.0f;
+        return EnvironmentCube.SampleLevel(EnvSampler, R, Mip).rgb;
+    }
+    float Up = saturate(R.z);
+    float Horizon = pow(1.0f - abs(R.z), 5.0f);
+    float3 SkyCol = lerp(float3(0.55f, 0.65f, 0.82f), float3(0.18f, 0.30f, 0.58f), pow(Up, 0.65f));
+    float3 GroundCol = float3(0.06f, 0.055f, 0.075f);
+    float3 BaseEnv = R.z >= 0.0f ? SkyCol : GroundCol;
+    return BaseEnv + float3(0.75f, 0.72f, 0.80f) * Horizon * (1.0f - Roughness * 0.7f);
+}
+
+// 광원 하나의 기여 (그림자 제외). Directional에도 GGX 정반사 + 클리어코트를 적용한다.
 float3 EvaluateLight(FLightRenderParameters Light, float3 WorldPosition, float3 N, float3 V,
     float3 Albedo, float Metallic, float Roughness)
 {
@@ -67,8 +130,13 @@ float3 EvaluateLight(FLightRenderParameters Light, float3 WorldPosition, float3 
 
     if (Light.Type == LIGHT_TYPE_DIRECTIONAL)
     {
-        const float3 LightDir = normalize(Light.Direction);
-        return Albedo * Light.Color * Light.Intensity * saturate(dot(N, -LightDir));
+        const float3 L = normalize(-Light.Direction);
+        const float NoL = saturate(dot(N, L));
+        if (NoL <= 0.0f) return 0.0f;
+        const float3 Radiance = Light.Color * Light.Intensity;
+        const float3 Diffuse = Albedo * (1.0f - saturate(Metallic) * 0.88f) * Radiance * NoL;
+        const float3 Specular = EvaluateGGXSpecular(Albedo, Metallic, Roughness, N, V, L) * Radiance;
+        return Diffuse + Specular;
     }
 
     float3 Diffuse = 0.0f;
@@ -178,9 +246,12 @@ float4 mainPS(FPSInput Input) : SV_Target
     // GBuffer가 bReceiveShadow를 w 부호에 넣는다 (StaticMeshGBufferShader.hlsl)
     const bool bReceiveShadow = NormalData.a >= 0.0f;
     float Roughness = bReceiveShadow ? NormalData.a : -NormalData.a - 1.0f;
-    // Unlit 머티리얼(StaticMeshGBufferShader가 노멀을 0으로 씀): 광원별 패스는 더하지 않고, 기본 패스에서 알베도를 그대로 낸다
+    // Unlit/Emissive 머티리얼(StaticMeshGBufferShader가 노멀을 0으로 쓰고 w에 발광 배율을 기록)
     if (dot(NormalData.xyz, NormalData.xyz) < 1.0e-8f)
-        return bSingleLightPass ? float4(0.0f, 0.0f, 0.0f, 0.0f) : float4(Albedo, 1.0f);
+    {
+        float EmissiveGain = max(NormalData.a, 1.0f);
+        return bSingleLightPass ? float4(0.0f, 0.0f, 0.0f, 0.0f) : float4(Albedo * EmissiveGain, 1.0f);
+    }
     float3 N = NormalData.xyz * rsqrt(max(dot(NormalData.xyz, NormalData.xyz), 1.0e-8f));
 
     float2 UV = (float2(Pixel) + 0.5f) / ViewportSize.xy;
@@ -206,7 +277,23 @@ float4 mainPS(FPSInput Input) : SV_Target
     float3 BaseLighting = AmbientColor;
     if (SkyColorIntensity.a > 0.0f)
         BaseLighting += SkyColorIntensity.rgb * SkyColorIntensity.a;
-    float3 Lighting = Albedo * BaseLighting;
+    // 금속(거울/크롬/휠)은 확산 환경광을 줄이고 아래 큐브맵 반사가 주도하게 한다.
+    float3 Lighting = Albedo * (1.0f - saturate(Metallic) * 0.85f) * BaseLighting;
+
+    // IBL 환경 큐브맵 반사 + Schlick Fresnel (무광 Roughness 0.8 물체는 거의 0, 유광 카페인트/유리/거울은 선명한 반사!)
+    float NoV = saturate(dot(N, V));
+    float Gloss = 1.0f - saturate(Roughness);
+    float SpecEnvWeight = Gloss * Gloss;
+    if (SpecEnvWeight > 0.06f)
+    {
+        float3 R = reflect(-V, N);
+        float3 EnvRefl = SampleEnvironmentReflection(R, Roughness);
+        float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), Albedo, saturate(Metallic));
+        float3 MaxRefl = max(float3(Gloss, Gloss, Gloss), F0);
+        float3 Fresnel = F0 + (MaxRefl - F0) * pow(1.0f - NoV, 5.0f);
+        float SkyBoost = SkyColorIntensity.a > 0.0f ? clamp(SkyColorIntensity.a, 0.6f, 1.6f) : 1.0f;
+        Lighting += EnvRefl * Fresnel * SpecEnvWeight * SkyBoost * 1.15f;
+    }
 
     Lighting += AccumulateUnshadowedLights(LightOffsets.z, LightCounts.z, WorldPosition, N, V, Albedo, Metallic, Roughness);
     Lighting += AccumulateUnshadowedLights(LightOffsets.x, LightCounts.x, WorldPosition, N, V, Albedo, Metallic, Roughness);

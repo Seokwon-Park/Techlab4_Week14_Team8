@@ -257,13 +257,18 @@ uint32 FParticleSystemSceneProxy::WriteCameraFacingStrip(const FTrailPoint* Poin
 	if (Num < 2) return 0;
 
 	// i번 점에서 띠의 "옆" 방향 × 폭/2. 접선과 카메라 방향 둘 다에 수직이라 띠 면이 카메라를 향한다
+	FVector LastValidSideDir(0.0f, 0.0f, 1.0f);
 	auto SideAt = [&](int32 i)
 		{
 			const FVector Tangent = Points[std::min(i + 1, Num - 1)].Position - Points[std::max(i - 1, 0)].Position;
 			const FVector ToCamera = CameraPosition - Points[i].Position;
 			const FVector Side = FVector::Cross(Tangent, ToCamera);
 			const float Len = Side.Length();
-			return Len > 1e-6f ? Side * (Points[i].Width * 0.5f / Len) : FVector(0.0f, 0.0f, 0.0f);
+			if (Len > 1e-5f)
+			{
+				LastValidSideDir = Side / Len;
+			}
+			return LastValidSideDir * (Points[i].Width * 0.5f);
 		};
 
 	uint32 Quads = 0;
@@ -391,13 +396,20 @@ void FParticleSystemSceneProxy::BuildRibbonPoints(const FDynamicRibbonEmitterRep
 	const int32 First = TrailPoints.Num();
 	float Distance = 0.0f;
 	FVector Prev;
+	bool bHasPrev = false;
 	FTrailPoint Last{};
 	for (int32 n = 0; n < Count; ++n)
 	{
 		DECLARE_PARTICLE_CONST(P, ParticleData + Src.ParticleStride * ParticleIndices[TrailOrder[n].ParticleIndex]);
 		const FVector Pos = ToWorldPoint(Src.bUseLocalSpace, P.Location);
-		if (n > 0) Distance += (Pos - Prev).Length();
+		if (bHasPrev)
+		{
+			const float SegLen = (Pos - Prev).Length();
+			if (SegLen < 1e-3f) continue; // 중복/초근접 점은 접선 왜곡과 핀치를 막기 위해 건너뛴다
+			Distance += SegLen;
+		}
 		Prev = Pos;
+		bHasPrev = true;
 
 		Last.Position = Pos;
 		Last.Width = std::abs(P.Size.X) * Src.Scale.X;   // Size 모듈의 X가 띠 폭
@@ -407,12 +419,16 @@ void FParticleSystemSceneProxy::BuildRibbonPoints(const FDynamicRibbonEmitterRep
 	}
 
 	// 3) 머리를 지금 이미터 위치까지 잇는다 (다음 스폰 전까지 띠가 이미터에서 떨어져 보이지 않게)
-	if (Src.bConnectToSource && Count > 0)
+	if (Src.bConnectToSource && bHasPrev)
 	{
-		Distance += (Src.SourceLocation - Prev).Length();
-		Last.Position = Src.SourceLocation;
-		Last.U = Distance;
-		TrailPoints.Add(Last);
+		const float HeadSegLen = (Src.SourceLocation - Prev).Length();
+		if (HeadSegLen > 1e-3f)
+		{
+			Distance += HeadSegLen;
+			Last.Position = Src.SourceLocation;
+			Last.U = Distance;
+			TrailPoints.Add(Last);
+		}
 	}
 
 	// 4) U 정규화: TilingDistance마다 1번 반복, 0이면 띠 전체가 0..1
