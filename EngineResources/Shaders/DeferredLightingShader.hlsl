@@ -93,15 +93,16 @@ float3 EvaluateGGXSpecular(float3 Albedo, float Metallic, float Roughness, float
     float Gl = NoL / (NoL * (1.0f - k) + k);
     float3 Spec = (D * Gv * Gl) / max(4.0f * NoV * NoL, 1.0e-5f) * F * NoL;
 
-    // 클리어코트 레이어 (Roughness < 0.25인 유광 카페인트/유리/거울에서 날카로운 태양 광택 추가)
-    float ClearcoatMask = saturate((0.25f - R) / 0.20f);
+    // 2중 클리어코트 레이어 (속층 메탈릭 도장 M in [0.25..0.82], R <= 0.36 위에 유리처럼 매끈한 R=0.042 투명 코팅 광택 덧셈)
+    float MetallicCoat = saturate((0.38f - R) / 0.10f) * saturate((M - 0.25f) / 0.18f) * saturate((0.82f - M) / 0.15f);
+    float ClearcoatMask = max(MetallicCoat, saturate((0.20f - R) / 0.15f) * (1.0f - M));
     if (ClearcoatMask > 0.0f)
     {
-        float CA = 0.045f * 0.045f;
+        float CA = 0.042f * 0.042f;
         float CDenom = NoH * NoH * (CA - 1.0f) + 1.0f;
         float CD = CA / max(PI * CDenom * CDenom, 1.0e-6f);
         float CF = 0.04f + 0.96f * pow(1.0f - VoH, 5.0f);
-        Spec += float3(1.0f, 1.0f, 1.0f) * (CD * CF * 0.22f * ClearcoatMask * NoL);
+        Spec += float3(1.0f, 1.0f, 1.0f) * (CD * CF * 0.42f * ClearcoatMask * NoL);
     }
     return min(Spec, 6.0f);
 }
@@ -280,19 +281,30 @@ float4 mainPS(FPSInput Input) : SV_Target
     // 금속(거울/크롬/휠)은 확산 환경광을 줄이고 아래 큐브맵 반사가 주도하게 한다.
     float3 Lighting = Albedo * (1.0f - saturate(Metallic) * 0.85f) * BaseLighting;
 
-    // IBL 환경 큐브맵 반사 + Schlick Fresnel (무광 Roughness 0.8 물체는 거의 0, 유광 카페인트/유리/거울은 선명한 반사!)
+    // IBL 환경 큐브맵 반사 + Schlick Fresnel + 2중 클리어코트 유리막 반사
     float NoV = saturate(dot(N, V));
     float Gloss = 1.0f - saturate(Roughness);
     float SpecEnvWeight = Gloss * Gloss;
-    if (SpecEnvWeight > 0.06f)
+    float MetallicCoat = saturate((0.38f - Roughness) / 0.10f) * saturate((Metallic - 0.25f) / 0.18f) * saturate((0.82f - Metallic) / 0.15f);
+    if (SpecEnvWeight > 0.06f || MetallicCoat > 0.01f)
     {
         float3 R = reflect(-V, N);
-        float3 EnvRefl = SampleEnvironmentReflection(R, Roughness);
-        float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), Albedo, saturate(Metallic));
-        float3 MaxRefl = max(float3(Gloss, Gloss, Gloss), F0);
-        float3 Fresnel = F0 + (MaxRefl - F0) * pow(1.0f - NoV, 5.0f);
         float SkyBoost = SkyColorIntensity.a > 0.0f ? clamp(SkyColorIntensity.a, 0.6f, 1.6f) : 1.0f;
-        Lighting += EnvRefl * Fresnel * SpecEnvWeight * SkyBoost * 1.15f;
+        if (SpecEnvWeight > 0.06f)
+        {
+            float3 EnvRefl = SampleEnvironmentReflection(R, Roughness);
+            float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), Albedo, saturate(Metallic));
+            float3 MaxRefl = max(float3(Gloss, Gloss, Gloss), F0);
+            float3 Fresnel = F0 + (MaxRefl - F0) * pow(1.0f - NoV, 5.0f);
+            Lighting += EnvRefl * Fresnel * SpecEnvWeight * SkyBoost * 1.05f;
+        }
+        // 겉층 투명 클리어코트(R=0.042, 유리 F0=0.04): 속층 메탈릭 위에 선명한 하늘/지평선 유리막 반사를 한 겹 추가
+        if (MetallicCoat > 0.01f)
+        {
+            float3 CoatEnv = SampleEnvironmentReflection(R, 0.04f);
+            float CoatFresnel = 0.04f + 0.96f * pow(1.0f - NoV, 5.0f);
+            Lighting += CoatEnv * CoatFresnel * MetallicCoat * SkyBoost * 0.95f;
+        }
     }
 
     Lighting += AccumulateUnshadowedLights(LightOffsets.z, LightCounts.z, WorldPosition, N, V, Albedo, Metallic, Roughness);

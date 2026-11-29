@@ -942,56 +942,6 @@ namespace
 				}
 			}
 
-			// 차량·금속·유리·발광 머티리얼 슬롯 이름에 맞춰 PBR(Metallic/Roughness/Emissive) 자동 설정
-			FString SlotLower = Slot.Name;
-			std::transform(SlotLower.begin(), SlotLower.end(), SlotLower.begin(),
-				[](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-			if (SlotLower == "carpaint")
-			{
-				Material->Metallic = 0.42f;
-				Material->Roughness = 0.14f;
-			}
-			else if (SlotLower == "side_mirror_glass")
-			{
-				Material->Metallic = 1.0f;
-				Material->Roughness = 0.03f;
-			}
-			else if (SlotLower == "front_headlight_jewel_led")
-			{
-				Material->EmissiveIntensity = 3.2f;
-			}
-			else if (SlotLower == "rear_taillight_led")
-			{
-				Material->EmissiveIntensity = 2.6f;
-			}
-			else if (SlotLower.find("glass") != FString::npos)
-			{
-				Material->Metallic = 0.10f;
-				Material->Roughness = 0.06f;
-			}
-			else if (SlotLower == "b55.001" || SlotLower == "b10.001" || SlotLower == "b55.003" ||
-				SlotLower.find("aluminium") != FString::npos)
-			{
-				Material->Metallic = 0.88f;
-				Material->Roughness = 0.24f;
-			}
-			else if (SlotLower.find("carbon") != FString::npos)
-			{
-				Material->Metallic = 0.18f;
-				Material->Roughness = 0.22f;
-			}
-			else if (SlotLower == "front_grille_pink" || SlotLower == "door_handle_dark" ||
-				SlotLower == "b20.001" || SlotLower == "b20.002" || SlotLower.find("[primary]") != FString::npos)
-			{
-				Material->Metallic = 0.25f;
-				Material->Roughness = 0.28f;
-			}
-			else if (SlotLower.find("tyre") != FString::npos)
-			{
-				Material->Metallic = 0.0f;
-				Material->Roughness = 0.88f;
-			}
-
 			OutMaterials.Add(Material);
 		}
 		return true;

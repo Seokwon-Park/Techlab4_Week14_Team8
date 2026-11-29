@@ -1279,12 +1279,12 @@ void AVehiclePawn::ApplyVehicleLightState()
 			{
 				if (Slots[i].Name == "front_headlight_jewel_led")
 				{
-					if (UMaterial* Mat = Mesh->GetMaterial(i))
+					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
 						Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
 				}
 				else if (Slots[i].Name == "rear_taillight_led")
 				{
-					if (UMaterial* Mat = Mesh->GetMaterial(i))
+					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
 						Mat->EmissiveIntensity = bOn ? 2.6f : 0.0f;
 				}
 			}

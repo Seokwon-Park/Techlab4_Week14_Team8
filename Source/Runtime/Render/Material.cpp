@@ -338,6 +338,12 @@ void UMaterial::Serialize(FStructuredArchive::FRecord Record)
 			<< SA_VALUE("Shininess", Shininess)
 			<< SA_VALUE("UVScrollSpeed", UVScrollSpeed)
 			<< SA_VALUE("FlipNormalY", bFlipNormalY);
+	if (TOptional<FStructuredArchive::FSlot> MetallicSlot = Record.TryEnterField("Metallic", true))
+		MetallicSlot.GetValue() << Metallic;
+	if (TOptional<FStructuredArchive::FSlot> RoughnessSlot = Record.TryEnterField("Roughness", true))
+		RoughnessSlot.GetValue() << Roughness;
+	if (TOptional<FStructuredArchive::FSlot> EmissiveSlot = Record.TryEnterField("EmissiveIntensity", true))
+		EmissiveSlot.GetValue() << EmissiveIntensity;
 
 	// enum은 이름 문자열로 (UE 텍스트 포맷도 enum을 이름으로 쓴다)
 	FString Sampler = SamplerStateToString(SamplerState);
