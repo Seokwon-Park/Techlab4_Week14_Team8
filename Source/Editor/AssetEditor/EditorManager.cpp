@@ -12,6 +12,8 @@
 #include "Render/SkeletalMesh.h"
 #include "Editor/AnimSequenceEditor/AnimSequenceEditor.h"
 #include "Editor/BlendSpaceEditor/BlendSpaceEditor.h"
+#include "Editor/BlendSpaceEditor/BlendSpace2DEditor.h"
+#include "Animation/BlendSpace2D.h"
 #include "Editor/InputEditor/InputAssetEditor.h"
 #include "Editor/UIEditor/UIEditor.h"
 #include "Animation/AnimSequenceFile.h"
@@ -128,6 +130,25 @@ void FEditorManager::CreateEditor(const FString& AssetPath)
 		}
 		Editors.Add(std::move(Editor));
 		HTR_LOG(Info, "Opened asset editor: {}", AssetPath.c_str());
+		return;
+	}
+
+	if (BlendSpaceFile::IsBlendSpace2DPath(AssetPath))
+	{
+		UBlendSpace2D* BlendSpace = UAssetManager::LoadBlendSpace2D(AssetPath);
+		if (!BlendSpace)
+		{
+			return;
+		}
+
+		TUniquePtr<FAssetEditor> Editor = MakeUnique<FBlendSpace2DEditor>(EditorEngine, *this, AssetPath, BlendSpace);
+		if (!Editor->Initialize())
+		{
+			Editor->Shutdown();
+			HTR_LOG(Warning, "BlendSpace 2D editor initialization failed: {}", AssetPath);
+			return;
+		}
+		Editors.Add(std::move(Editor));
 		return;
 	}
 

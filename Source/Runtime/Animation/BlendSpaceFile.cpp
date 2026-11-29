@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "Animation/BlendSpace1D.h"
+#include "Animation/BlendSpace2D.h"
 #include "Asset/AssetUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -16,7 +17,10 @@
 #include "Serialization/Formatter/JsonArchiveInputFormatter.h"
 #include "Serialization/Formatter/JsonArchiveOutputFormatter.h"
 
-bool BlendSpaceFile::Read(const std::filesystem::path& Path, UBlendSpace1D& BlendSpace, FString& OutError)
+namespace
+{
+template <typename TBlendSpace>
+bool ReadAsset(const std::filesystem::path& Path, TBlendSpace& BlendSpace, FString& OutError)
 {
     OutError.clear();
     std::ifstream File(Path, std::ios::binary | std::ios::ate);
@@ -53,7 +57,8 @@ bool BlendSpaceFile::Read(const std::filesystem::path& Path, UBlendSpace1D& Blen
     return true;
 }
 
-bool BlendSpaceFile::Write(const std::filesystem::path& Path, UBlendSpace1D& BlendSpace, FString& OutError)
+template <typename TBlendSpace>
+bool WriteAsset(const std::filesystem::path& Path, TBlendSpace& BlendSpace, FString& OutError)
 {
     OutError.clear();
     TArray<uint8> Bytes;
@@ -86,6 +91,21 @@ bool BlendSpaceFile::Write(const std::filesystem::path& Path, UBlendSpace1D& Ble
     }
     BlendSpace.SetAssetPath(FAssetUtils::GetAssetKey(Path.generic_string()));
     return true;
+}
+
+}
+
+bool BlendSpaceFile::Read(const std::filesystem::path& Path, UBlendSpace1D& BlendSpace, FString& OutError) { return ReadAsset(Path, BlendSpace, OutError); }
+bool BlendSpaceFile::Write(const std::filesystem::path& Path, UBlendSpace1D& BlendSpace, FString& OutError) { return WriteAsset(Path, BlendSpace, OutError); }
+bool BlendSpaceFile::Read(const std::filesystem::path& Path, UBlendSpace2D& BlendSpace, FString& OutError) { return ReadAsset(Path, BlendSpace, OutError); }
+bool BlendSpaceFile::Write(const std::filesystem::path& Path, UBlendSpace2D& BlendSpace, FString& OutError) { return WriteAsset(Path, BlendSpace, OutError); }
+
+bool BlendSpaceFile::IsBlendSpace2DPath(const FString& Path)
+{
+    FString Extension = std::filesystem::path(Path).extension().string();
+    std::transform(Extension.begin(), Extension.end(), Extension.begin(),
+        [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+    return Extension == ".blendspace2d";
 }
 
 bool BlendSpaceFile::IsBlendSpacePath(const FString& Path)

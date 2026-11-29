@@ -144,6 +144,9 @@ public:
 
 	UPROPERTY()
 	float BlendSpaceInput = 300.0f;
+	// BlendSpace 2D의 세로축 입력. 가로축은 BlendSpaceInput이다.
+	UPROPERTY()
+	float BlendSpaceInputY = 0.0f;
 
 	// 루트 모션: 이번 Tick까지 모인 이동량(월드 공간). CharacterMovement가 가져가 Actor를 움직인다
 	bool HasPendingRootMotion() const { return bHasPendingRootMotion; }
