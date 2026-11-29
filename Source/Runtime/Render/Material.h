@@ -96,6 +96,9 @@ public:
 	FVector4 BaseColor = FVector4(1, 1, 1, 1);
 	FVector SpecularColor = FVector(1.0f, 1.0f, 1.0f);
 	float Shininess = 32.0f;
+	float Metallic = 0.0f;
+	float Roughness = 0.8f;
+	float EmissiveIntensity = 0.0f; // > 0이면 GBuffer Unlit 발광(HDR) 강도로 사용
 	FVector2 UVScrollSpeed = FVector2(0.0f, 0.0f);
 	bool bFlipNormalY = false;
 

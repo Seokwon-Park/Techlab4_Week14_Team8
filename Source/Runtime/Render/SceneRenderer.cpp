@@ -262,6 +262,8 @@ bool FSceneRenderer::BindDeferredLighting(FRenderer* Renderer, uint32 Width, uin
 	const FSkyLightEnvironment* Sky = RenderData.bHasSkyLight ? World->GetScene().FindSkyLightEnvironment(RenderData.SkyLight.SourcePath) : nullptr;
 	Constants.Ambient = Sky ? FAmbientLightRenderData{ FVector4(0.0f) } : RenderData.AmbientLight; // 지금 환경광 계산이 ambient + skylight로 되어있어서 sky 잇으면 ambient 0으로 해줘야됨
 	Constants.SkyColorIntensity = Sky ? RenderData.SkyLight.ColorIntensity : FVector4(0.f);
+	const FTextureCube* EnvCube = Sky ? Sky->GetEnvironmentCube() : nullptr;
+	Constants.bHasEnvironmentCube = EnvCube ? 1u : 0u;
 
 	std::memcpy(Constants.LightCounts, RenderData.LightParameterCounts, sizeof(RenderData.LightParameterCounts));
 	std::memcpy(Constants.LightOffsets, RenderData.LightParameterOffsets, sizeof(RenderData.LightParameterOffsets)); // LightOffset은 각 조명별로 시작하는 위치
@@ -271,6 +273,8 @@ bool FSceneRenderer::BindDeferredLighting(FRenderer* Renderer, uint32 Width, uin
 	RenderCommand::BindConstantBuffer(0, DefferedConstants, EShaderBindFlagBits::Pixel);
 	// t0~t3은 패스의 ReadTextures(BaseColor, Normal, Depth, ScreenShadowMask)가 묶는다.
 	RenderCommand::BindShaderResource(4, RenderData.HasLights() ? LightResources.GetSceneLights() : nullptr, EShaderBindFlagBits::Pixel);
+	RenderCommand::BindShaderResource(5, EnvCube, EShaderBindFlagBits::Pixel);
+	RenderCommand::BindSamplerState(0, ESamplerState::LinearClamp, EShaderBindFlagBits::Pixel);
 
 	return true;
 }
@@ -739,7 +743,7 @@ void FSceneRenderer::ExecuteDeferredLightPass(FRenderer* Renderer, uint32 Width,
 	{
 		bCorePassSucceeded = false;
 	}
-	RenderCommand::UnbindShaderResources(3, 2, EShaderBindFlagBits::Pixel);
+	RenderCommand::UnbindShaderResources(3, 3, EShaderBindFlagBits::Pixel);
 }
 
 void FSceneRenderer::ExecuteDeferredShadowProjectionPass(int32 LightId, uint32 Width, uint32 Height)

@@ -20,6 +20,7 @@ struct FVehicleHudTelemetry
 	float RpmRatio = 0.0f; // 0..1 (0..8000 RPM dial)
 	int32 Gear = 1;        // -1=R, 0=N, 1..6
 	int32 CameraMode = 0;  // 0=CHASE, 1=FAR, 2=HOOD, 3=WHEEL
+	bool bLightsOn = true;
 	bool bBoosting = false;
 	bool bBraking = false;
 	bool bHandbraking = false;
@@ -53,4 +54,6 @@ private:
 	void HandleChassisContact(const FVector& Point, const FVector& Inward, float Impulse);
 	void ResetVehicleAboveGround();
 	void ApplyCameraMode(int32 Mode);
+	void SetupVehicleLightsAndTrails();
+	void ApplyVehicleLightState();
 };

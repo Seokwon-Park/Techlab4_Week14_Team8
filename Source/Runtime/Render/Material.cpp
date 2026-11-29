@@ -135,6 +135,9 @@ void UMaterial::CopyPropertiesFrom(const UMaterial& Source)
 	BaseColor = Source.BaseColor;
 	SpecularColor = Source.SpecularColor;
 	Shininess = Source.Shininess;
+	Metallic = Source.Metallic;
+	Roughness = Source.Roughness;
+	EmissiveIntensity = Source.EmissiveIntensity;
 	UVScrollSpeed = Source.UVScrollSpeed;
 	bFlipNormalY = Source.bFlipNormalY;
 }

@@ -454,6 +454,61 @@ void UAssetManager::CreateDefaultTextures() {
 	FlatNormalTexture->SetResource(std::move(NormalResource));
 	FlatNormalTexture->SetPath("FlatNormalTexture");
 	AssetMap["FlatNormalTexture"] = FlatNormalTexture;
+
+	// 차량 테일라이트 리본용 HDR 크림슨 레드 글로우 텍스처 (U=꼬리→머리, V=폭)
+	{
+		constexpr uint32 Width = 64;
+		constexpr uint32 Height = 128;
+		std::vector<FVector4> Pixels(Width * Height);
+		auto SmoothStep = [](float Edge0, float Edge1, float X) -> float
+		{
+			const float T = std::clamp((X - Edge0) / (Edge1 - Edge0), 0.0f, 1.0f);
+			return T * T * (3.0f - 2.0f * T);
+		};
+
+		for (uint32 Y = 0; Y < Height; ++Y)
+		{
+			const float V = (static_cast<float>(Y) + 0.5f) / static_cast<float>(Height);
+			const float Dist = std::abs(V - 0.5f) * 2.0f; // 0 = 중심 코어, 1 = 가장자리
+
+			const float Core = std::exp(-std::pow(Dist / 0.28f, 2.2f));
+			const float MidGlow = std::exp(-std::pow(Dist / 0.56f, 2.0f));
+			const float OuterGlow = std::exp(-std::pow(Dist / 0.85f, 2.0f));
+			const float EdgeFade = 1.0f - SmoothStep(0.76f, 1.0f, Dist);
+			// 반투명 빛 띠 느낌 (너무 탁하거나 고체 막대처럼 보이지 않게)
+			const float CrossAlpha = std::clamp((0.44f * Core + 0.34f * MidGlow + 0.14f * OuterGlow) * EdgeFade * 0.88f, 0.0f, 0.78f);
+
+			for (uint32 X = 0; X < Width; ++X)
+			{
+				const float U = (static_cast<float>(X) + 0.5f) / static_cast<float>(Width); // 0 = 꼬리, 1 = 머리(테일라이트)
+				const float TailFade = SmoothStep(0.0f, 0.28f, U);
+				const float HeadFade = SmoothStep(0.0f, 0.06f, 1.0f - U); // 머리 끝 직각 절단면 방지
+				const float HeadBoost = 1.0f + 0.30f * SmoothStep(0.70f, 1.0f, U);
+
+				// 테일라이트 LED와 동일한 순수 크림슨/루비 레드 (G를 낮추고 B를 소량 넣어 주황/살구빛 제거)
+				const float R = (0.75f * OuterGlow + 1.15f * MidGlow + 1.50f * Core) * HeadBoost;
+				const float G = (0.004f * OuterGlow + 0.012f * MidGlow + 0.055f * Core) * HeadBoost;
+				const float B = (0.020f * OuterGlow + 0.045f * MidGlow + 0.165f * Core) * HeadBoost;
+				const float A = CrossAlpha * TailFade * HeadFade;
+
+				Pixels[Y * Width + X] = FVector4(R, G, B, A);
+			}
+		}
+
+		FTextureDesc RibbonDesc{};
+		RibbonDesc.Width = Width;
+		RibbonDesc.Height = Height;
+		RibbonDesc.Format = ETextureFormat::R32G32B32A32_Float;
+		RibbonDesc.Usage = ETextureUsage::Immutable;
+		RibbonDesc.BindFlags = ETextureBindFlags::ShaderResource;
+
+		if (TUniquePtr<FTexture2D> RibbonResource = RenderCommand::CreateTexture2D(RibbonDesc, Pixels.data()))
+		{
+			UTexture2D* RibbonTexture = NewObject<UTexture2D>();
+			RibbonTexture->SetResource(std::move(RibbonResource));
+			RegisterAsset("VehicleTailRibbonTexture", RibbonTexture);
+		}
+	}
 }
 
 void UAssetManager::CreateDefaultMeshes()
@@ -885,6 +940,56 @@ namespace
 				{
 					Material->Textures[1] = NormalTexture;
 				}
+			}
+
+			// 차량·금속·유리·발광 머티리얼 슬롯 이름에 맞춰 PBR(Metallic/Roughness/Emissive) 자동 설정
+			FString SlotLower = Slot.Name;
+			std::transform(SlotLower.begin(), SlotLower.end(), SlotLower.begin(),
+				[](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+			if (SlotLower == "carpaint")
+			{
+				Material->Metallic = 0.42f;
+				Material->Roughness = 0.14f;
+			}
+			else if (SlotLower == "side_mirror_glass")
+			{
+				Material->Metallic = 1.0f;
+				Material->Roughness = 0.03f;
+			}
+			else if (SlotLower == "front_headlight_jewel_led")
+			{
+				Material->EmissiveIntensity = 3.2f;
+			}
+			else if (SlotLower == "rear_taillight_led")
+			{
+				Material->EmissiveIntensity = 2.6f;
+			}
+			else if (SlotLower.find("glass") != FString::npos)
+			{
+				Material->Metallic = 0.10f;
+				Material->Roughness = 0.06f;
+			}
+			else if (SlotLower == "b55.001" || SlotLower == "b10.001" || SlotLower == "b55.003" ||
+				SlotLower.find("aluminium") != FString::npos)
+			{
+				Material->Metallic = 0.88f;
+				Material->Roughness = 0.24f;
+			}
+			else if (SlotLower.find("carbon") != FString::npos)
+			{
+				Material->Metallic = 0.18f;
+				Material->Roughness = 0.22f;
+			}
+			else if (SlotLower == "front_grille_pink" || SlotLower == "door_handle_dark" ||
+				SlotLower == "b20.001" || SlotLower == "b20.002" || SlotLower.find("[primary]") != FString::npos)
+			{
+				Material->Metallic = 0.25f;
+				Material->Roughness = 0.28f;
+			}
+			else if (SlotLower.find("tyre") != FString::npos)
+			{
+				Material->Metallic = 0.0f;
+				Material->Roughness = 0.88f;
 			}
 
 			OutMaterials.Add(Material);
