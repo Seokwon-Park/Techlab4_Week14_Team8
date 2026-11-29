@@ -6,6 +6,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
+#include "Core/EngineLog.h"
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Engine/Blueprint.h"
 #include "GameFramework/Actor.h"
@@ -13,29 +14,41 @@
 
 namespace NodeEditor = ax::NodeEditor;
 
+ImVec4 GetBlueprintPinColor(EBPPinType Type)
+{
+	switch (Type)
+	{
+	case EBPPinType::Exec:   return ImVec4(1.00f, 1.00f, 1.00f, 1.0f);
+	case EBPPinType::Bool:   return ImVec4(0.57f, 0.00f, 0.00f, 1.0f);
+	case EBPPinType::Float:  return ImVec4(0.62f, 0.98f, 0.27f, 1.0f);
+	case EBPPinType::String: return ImVec4(0.98f, 0.00f, 0.83f, 1.0f);
+	case EBPPinType::Vector: return ImVec4(1.00f, 0.78f, 0.04f, 1.0f);
+	case EBPPinType::Object: return ImVec4(0.00f, 0.66f, 0.94f, 1.0f);
+	}
+	return ImVec4(1, 1, 1, 1);
+}
+
 namespace
 {
-	// My Blueprint에서 컴포넌트 변수를 끌 때 쓰는 드래그 종류. 내용은 컴포넌트 이름 (끝에 0).
-	constexpr const char* ComponentVariablePayload = "BP_COMPONENT_VARIABLE";
-
-	ImVec4 PinColor(EBPPinType Type)
-	{
-		switch (Type)
-		{
-		case EBPPinType::Exec:   return ImVec4(1.00f, 1.00f, 1.00f, 1.0f);
-		case EBPPinType::Bool:   return ImVec4(0.57f, 0.00f, 0.00f, 1.0f);
-		case EBPPinType::Float:  return ImVec4(0.62f, 0.98f, 0.27f, 1.0f);
-		case EBPPinType::String: return ImVec4(0.98f, 0.00f, 0.83f, 1.0f);
-		case EBPPinType::Vector: return ImVec4(1.00f, 0.78f, 0.04f, 1.0f);
-		case EBPPinType::Object: return ImVec4(0.00f, 0.66f, 0.94f, 1.0f);
-		}
-		return ImVec4(1, 1, 1, 1);
-	}
+	ImVec4 PinColor(EBPPinType Type) { return GetBlueprintPinColor(Type); }
 
 	ImU32 HeaderColor(const FBPNode& Node, const FBPNodeDef* Def)
 	{
 		if (Node.Type == "GetComponent")
 			return IM_COL32(20, 70, 110, 220);
+		// UE처럼 함수 시작 / 반환 노드는 보라색
+		if (Node.Type == "FunctionEntry" || Node.Type == "FunctionResult")
+			return IM_COL32(100, 45, 140, 230);
+		// 지역 변수 노드는 변수 타입 색을 어둡게 칠한다
+		if (IsBPLocalVariableNode(Node.Type))
+		{
+			EBPPinType Type = EBPPinType::Float;
+			for (const FBPPin& Pin : Node.Pins)
+				if (Pin.Type != EBPPinType::Exec)
+					Type = Pin.Type;
+			const ImVec4 C = PinColor(Type);
+			return IM_COL32(static_cast<int>(C.x * 110), static_cast<int>(C.y * 110), static_cast<int>(C.z * 110), 230);
+		}
 		if (!Def)
 			return IM_COL32(80, 80, 80, 220);
 		if (Def->Category == "Casting")
@@ -81,7 +94,7 @@ namespace
 	// 실행 핀 In / Then은 이름 없이 그린다 (UE와 같다).
 	bool ShowsPinLabel(const FBPPin& Pin, const FBPNode& Node)
 	{
-		if (Node.Type == "GetComponent")
+		if (Node.Type == "GetComponent" || Node.Type == "GetLocalVar")
 			return false;
 		if (Pin.Type == EBPPinType::Exec && (Pin.Name == "In" || Pin.Name == "Then"))
 			return false;
@@ -95,12 +108,18 @@ namespace
 
 	bool AllowedInGraph(const FBPNodeDef& Def, EBlueprintGraphKind Kind)
 	{
-		if (Kind == EBlueprintGraphKind::EventGraph && Def.bConstructionScriptOnly)
+		if (Kind != EBlueprintGraphKind::Function && Def.bFunctionGraphOnly)
 			return false;
-		if (Kind == EBlueprintGraphKind::ConstructionScript && Def.bEventGraphOnly)
+		if (Kind != EBlueprintGraphKind::ConstructionScript && Def.bConstructionScriptOnly)
+			return false;
+		// 함수 안에는 이벤트와 Delay(시간이 지나 이어지는 노드)를 놓을 수 없다 (UE와 같다).
+		if (Kind != EBlueprintGraphKind::EventGraph && Def.bEventGraphOnly)
 			return false;
 		return true;
 	}
+
+	// 지울 수 없는 시작 노드
+	bool IsUndeletable(const FBPNode& Node) { return Node.Type == "ConstructionScript" || Node.Type == "FunctionEntry"; }
 
 	bool GraphHasType(const FBPGraph& Graph, const FString& Type)
 	{
@@ -120,6 +139,16 @@ FBlueprintGraphPanel::FBlueprintGraphPanel(FBlueprintEditor& InEditor, EBlueprin
 	Context = NodeEditor::CreateEditor(&Config);
 }
 
+FBlueprintGraphPanel::FBlueprintGraphPanel(FBlueprintEditor& InEditor, int32 InFunctionId, const FString& InFunctionName)
+	: FBlueprintEditorPanel(InEditor, InFunctionName.c_str(), ("Function" + std::to_string(InFunctionId)).c_str())
+	, Kind(EBlueprintGraphKind::Function)
+	, FunctionId(InFunctionId)
+{
+	NodeEditor::Config Config;
+	Config.SettingsFile = nullptr;
+	Context = NodeEditor::CreateEditor(&Config);
+}
+
 FBlueprintGraphPanel::~FBlueprintGraphPanel()
 {
 	if (Context)
@@ -129,7 +158,7 @@ FBlueprintGraphPanel::~FBlueprintGraphPanel()
 void FBlueprintGraphPanel::OnRender()
 {
 	int32 NodeId = 0;
-	if (Editor.ConsumeOpenGraphRequest(Kind, NodeId))
+	if (Editor.ConsumeOpenGraphRequest(Kind, FunctionId, NodeId))
 	{
 		SetOpen(true);
 		ImGui::SetNextWindowFocus();
@@ -142,7 +171,13 @@ void FBlueprintGraphPanel::DrawContent()
 {
 	if (!Context)
 		return;
-	FBPGraph& Graph = Editor.GetGraph(Kind);
+	FBPGraph* GraphPtr = Editor.FindGraph(Kind, FunctionId);
+	if (!GraphPtr)
+		return;   // 지운 함수의 탭 (탭이 다음 프레임에 없앤다)
+	FBPGraph& Graph = *GraphPtr;
+	// My Blueprint가 이 함수의 지역 변수를 보이도록 포커스된 그래프를 알린다.
+	if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+		Editor.SetFocusedGraph(Kind, FunctionId);
 
 	const ImVec2 CanvasMin = ImGui::GetCursorScreenPos();
 	const ImVec2 Avail = ImGui::GetContentRegionAvail();
@@ -159,7 +194,7 @@ void FBlueprintGraphPanel::DrawContent()
 	DrawLinks(Graph);
 	HandleCreate(Graph);
 	HandleDelete(Graph);
-	HandleComponentDrop(Graph, CanvasMin, CanvasMax);
+	HandleVariableDrop(Graph, CanvasMin, CanvasMax);
 	DrawPopups(Graph);
 
 	// 처음 열었을 때 노드가 다 보이게. 크기는 한 번 그린 뒤에 알 수 있어 다음 프레임에 맞춘다.
@@ -440,8 +475,8 @@ void FBlueprintGraphPanel::HandleDelete(FBPGraph& Graph)
 		{
 			const int32 Id = static_cast<int32>(NodeId.Get());
 			const FBPNode* Node = Graph.FindNode(Id);
-			// Construction Script 시작 노드는 지울 수 없다.
-			if (Node && Node->Type == "ConstructionScript")
+			// Construction Script / 함수 시작 노드는 지울 수 없다.
+			if (Node && IsUndeletable(*Node))
 			{
 				NodeEditor::RejectDeletedItem();
 				continue;
@@ -457,10 +492,15 @@ void FBlueprintGraphPanel::HandleDelete(FBPGraph& Graph)
 	NodeEditor::EndDelete();
 }
 
-void FBlueprintGraphPanel::HandleComponentDrop(FBPGraph& Graph, const ImVec2& CanvasMin, const ImVec2& CanvasMax)
+void FBlueprintGraphPanel::HandleVariableDrop(FBPGraph& Graph, const ImVec2& CanvasMin, const ImVec2& CanvasMax)
 {
 	const ImGuiPayload* Payload = ImGui::GetDragDropPayload();
-	if (!Payload || !Payload->IsDataType(ComponentVariablePayload) || !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+	if (!Payload || !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+		return;
+	const bool bComponent = Payload->IsDataType(BlueprintDragPayload::Component);
+	const bool bFunction = Payload->IsDataType(BlueprintDragPayload::Function);
+	const bool bLocal = Payload->IsDataType(BlueprintDragPayload::LocalVariable);
+	if (!bComponent && !bFunction && !bLocal)
 		return;
 	NodeEditor::Suspend();
 	const ImVec2 Mouse = ImGui::GetMousePos();
@@ -472,7 +512,36 @@ void FBlueprintGraphPanel::HandleComponentDrop(FBPGraph& Graph, const ImVec2& Ca
 		return;
 	CreatePosition = Position;
 	CreateFromPin = 0;
-	SpawnNode(Graph, "GetComponent", FString(static_cast<const char*>(Payload->Data)));
+	const FString Name(static_cast<const char*>(Payload->Data));
+	if (bComponent)
+	{
+		SpawnNode(Graph, "GetComponent", Name);
+		return;
+	}
+	if (bFunction)
+	{
+		const FBPFunction* Function = Editor.GetGraphs().FindFunction(Name);
+		if (Function)
+			SpawnNode(Graph, Function->bPure ? "CallBPPureFunction" : "CallBPFunction", Name);
+		return;
+	}
+	// 지역 변수는 그 함수 그래프 안에서만 쓸 수 있다.
+	const FBPGraphScope Scope = GetScope(Graph);
+	if (!Scope.Function || !Scope.Function->FindLocal(Name))
+	{
+		HTR_LOG(Warning, "Local variable '{}' belongs to another function", Name);
+		return;
+	}
+	// UE처럼 Ctrl을 누르고 놓으면 Get, Alt면 Set, 아니면 고르는 메뉴
+	if (ImGui::GetIO().KeyCtrl)
+		SpawnNode(Graph, "GetLocalVar", Name);
+	else if (ImGui::GetIO().KeyAlt)
+		SpawnNode(Graph, "SetLocalVar", Name);
+	else
+	{
+		LocalDropName = Name;
+		bOpenLocalDropMenu = true;
+	}
 }
 
 void FBlueprintGraphPanel::DrawPopups(FBPGraph& Graph)
@@ -518,6 +587,21 @@ void FBlueprintGraphPanel::DrawPopups(FBPGraph& Graph)
 
 	DrawCreateMenu(Graph);
 
+	// 지역 변수를 끌어다 놓았다: Get / Set
+	if (bOpenLocalDropMenu)
+	{
+		ImGui::OpenPopup("BlueprintLocalDrop");
+		bOpenLocalDropMenu = false;
+	}
+	if (ImGui::BeginPopup("BlueprintLocalDrop"))
+	{
+		if (ImGui::MenuItem(("Get " + LocalDropName).c_str()))
+			SpawnNode(Graph, "GetLocalVar", LocalDropName);
+		if (ImGui::MenuItem(("Set " + LocalDropName).c_str()))
+			SpawnNode(Graph, "SetLocalVar", LocalDropName);
+		ImGui::EndPopup();
+	}
+
 	if (ImGui::BeginPopup("BlueprintNodeMenu"))
 	{
 		const FBPNode* Node = Graph.FindNode(ContextNodeId);
@@ -535,7 +619,16 @@ void FBlueprintGraphPanel::DrawPopups(FBPGraph& Graph)
 					Graph.BreakPinLinks(Pin.Id);
 				Editor.NoteEdited();
 			}
-			if (ImGui::MenuItem("Delete", "Del", false, Node->Type != "ConstructionScript"))
+			// BP 함수 호출 노드: 그 함수 그래프를 연다 (UE의 더블클릭과 같다)
+			if (IsBPFunctionCallNode(Node->Type))
+			{
+				if (const FBPFunction* Function = Editor.GetGraphs().FindFunction(Node->Param);
+					Function && ImGui::MenuItem("Open Function Graph"))
+				{
+					Editor.RequestOpenGraph(EBlueprintGraphKind::Function, 0, Function->Id);
+				}
+			}
+			if (ImGui::MenuItem("Delete", "Del", false, !IsUndeletable(*Node)))
 			{
 				Graph.RemoveNode(ContextNodeId);
 				PositionedNodes.erase(ContextNodeId);
@@ -588,12 +681,12 @@ void FBlueprintGraphPanel::DrawCreateMenu(FBPGraph& Graph)
 	// 카테고리 순서는 라이브러리에 넣은 순서
 	TArray<FString> Categories;
 	for (const FBPNodeDef* Def : FBlueprintNodeLibrary::GetAll())
-		if (Def->Type != "GetComponent" && Def->Category != "Functions" && Def->Category != "Casting" && Categories.Find(Def->Category) == INDEX_NONE)
+		if (!Def->bHiddenInMenu && Def->Type != "GetComponent" && Def->Category != "Functions" && Def->Category != "Casting" && Categories.Find(Def->Category) == INDEX_NONE)
 			Categories.Add(Def->Category);
 
 	auto Matches = [&](const FBPNodeDef& Def)
 	{
-		if (Def.Type == "GetComponent" || Def.Type == "CallFunction" || Def.Type == "CallPureFunction" || Def.Category == "Casting" || !AllowedInGraph(Def, Kind))
+		if (Def.bHiddenInMenu || Def.Type == "GetComponent" || Def.Type == "CallFunction" || Def.Type == "CallPureFunction" || Def.Category == "Casting" || !AllowedInGraph(Def, Kind))
 			return false;
 		if (Def.bUnique && GraphHasType(Graph, Def.Type))
 			return false;
@@ -609,6 +702,9 @@ void FBlueprintGraphPanel::DrawCreateMenu(FBPGraph& Graph)
 		}
 		return true;
 	};
+
+	// 이 BP의 함수 / 지역 변수 / Return Node
+	DrawBlueprintMembersMenu(Graph, FromPin, bSearching);
 
 	// 컴포넌트 변수 (Get <이름>)
 	if (AActor* Template = Editor.GetTemplate(); Template && (!FromPin || (FromPin->Type == EBPPinType::Object && !FromPin->bOutput)))
@@ -782,6 +878,69 @@ void FBlueprintGraphPanel::DrawCreateMenu(FBPGraph& Graph)
 	ImGui::EndPopup();
 }
 
+void FBlueprintGraphPanel::DrawBlueprintMembersMenu(FBPGraph& Graph, const FBPPin* FromPin, bool bSearching)
+{
+	const FBPGraphScope Scope = GetScope(Graph);
+	struct FEntry { FString Label; FString Type; FString Param; FString Tooltip; };
+	TArray<FEntry> Entries;
+
+	// 이 항목을 메뉴에 보일지: 검색어와 (핀에서 끌어 왔으면) 그 핀에 이을 수 있는지
+	auto Consider = [&](const FString& Label, const FString& Type, const FString& Param, const FString& Tooltip)
+	{
+		if (bSearching && !EditorIcons::MatchesFilter(Label.c_str(), CreateSearch))
+			return;
+		if (FromPin)
+		{
+			TArray<FBPPinDef> Pins;
+			if (!FBlueprintNodeLibrary::GetPinDefs(Type, Param, Pins, Scope))
+				return;
+			bool bCompatible = false;
+			for (const FBPPinDef& Pin : Pins)
+				bCompatible |= PinsCompatible(Pin, *FromPin);
+			if (!bCompatible)
+				return;
+		}
+		Entries.Add(FEntry{ Label, Type, Param, Tooltip });
+	};
+
+	// 함수 호출: 어느 그래프에서나 (자기 자신을 부르는 재귀도 된다)
+	for (const FBPFunction& Function : Editor.GetGraphs().Functions)
+		Consider(Function.Name, Function.bPure ? "CallBPPureFunction" : "CallBPFunction", Function.Name,
+			Function.bPure ? "Call this blueprint's pure function" : "Call this blueprint's function");
+
+	if (Scope.Function)
+	{
+		// 지역 변수 Get / Set: 이 함수 그래프 안에서만
+		for (const FBPVariable& Var : Scope.Function->Locals)
+		{
+			Consider("Get " + Var.Name, "GetLocalVar", Var.Name, FString("Local variable (") + BPPinTypeName(Var.Type) + ")");
+			Consider("Set " + Var.Name, "SetLocalVar", Var.Name, FString("Local variable (") + BPPinTypeName(Var.Type) + ")");
+		}
+		// 반환 노드는 여러 개 놓아도 된다 (분기마다 끝내기)
+		Consider("Return Node", "FunctionResult", FString(), "Ends the function and returns its outputs");
+	}
+
+	if (Entries.IsEmpty())
+		return;
+	if (bSearching || FromPin)
+		ImGui::SetNextItemOpen(true);
+	if (ImGui::TreeNodeEx("This Blueprint", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+	{
+		for (const FEntry& Entry : Entries)
+		{
+			ImGui::PushID((Entry.Type + Entry.Param).c_str());
+			if (ImGui::Selectable(Entry.Label.c_str()))
+			{
+				SpawnNode(Graph, Entry.Type, Entry.Param);
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SetItemTooltip("%s", Entry.Tooltip.c_str());
+			ImGui::PopID();
+		}
+		ImGui::TreePop();
+	}
+}
+
 void FBlueprintGraphPanel::SpawnNode(FBPGraph& Graph, const FString& Type, const FString& Param)
 {
 	// 핀 값을 미리 복사한다. AddNode가 노드 배열을 다시 잡으면 핀 포인터가 무효가 된다.
@@ -793,7 +952,7 @@ void FBlueprintGraphPanel::SpawnNode(FBPGraph& Graph, const FString& Type, const
 		bHasFrom = true;
 	}
 
-	FBPNode* Node = Graph.AddNode(Type, CreatePosition.x, CreatePosition.y, Param);
+	FBPNode* Node = Graph.AddNode(Type, CreatePosition.x, CreatePosition.y, Param, GetScope(Graph));
 	if (!Node)
 		return;
 	if (bHasFrom)

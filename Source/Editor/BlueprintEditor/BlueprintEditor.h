@@ -13,6 +13,7 @@ enum class EBlueprintGraphKind : uint8
 {
 	EventGraph,
 	ConstructionScript,
+	Function,   // 사용자 BP 함수 (FBPFunction). 어느 함수인지는 함수 Id로 가린다
 };
 class AActor;
 class UActorComponent;
@@ -75,10 +76,27 @@ public:
 	{
 		SelectedComponent = ComponentTemplate ? ComponentTemplate : Component;
 		bShowClassSettings = false;
+		ClearGraphSelection();
 	}
 	// 툴바 [Class Settings]: Details에 부모 클래스 같은 BP 자체 설정을 보인다. 컴포넌트를 고르면 풀린다.
 	bool IsShowingClassSettings() const { return bShowClassSettings; }
-	void ShowClassSettings() { SelectedComponent = ComponentTemplate; bShowClassSettings = true; }
+	void ShowClassSettings() { SelectedComponent = ComponentTemplate; bShowClassSettings = true; ClearGraphSelection(); }
+
+	// My Blueprint에서 함수 / 지역 변수를 고르면 Details가 그 시그니처·타입·기본값을 보인다.
+	void SelectFunction(int32 FunctionId) { SelectedComponent = ComponentTemplate; bShowClassSettings = false; ClearGraphSelection(); SelectedFunctionId = FunctionId; }
+	void SelectLocalVariable(int32 FunctionId, int32 Index)
+	{
+		SelectedComponent = ComponentTemplate;
+		bShowClassSettings = false;
+		ClearGraphSelection();
+		SelectedLocalFunctionId = FunctionId;
+		SelectedLocalIndex = Index;
+	}
+	void ClearGraphSelection() { SelectedFunctionId = 0; SelectedLocalFunctionId = 0; SelectedLocalIndex = -1; }
+	int32 GetSelectedFunctionId() const { return SelectedFunctionId; }
+	int32 GetSelectedLocalFunctionId() const { return SelectedLocalFunctionId; }
+	int32 GetSelectedLocalIndex() const { return SelectedLocalIndex; }
+	bool HasGraphSelection() const { return SelectedFunctionId != 0 || SelectedLocalFunctionId != 0; }
 	// 이름을 바꾼다. 빈 이름이거나 같은 이름의 컴포넌트가 이미 있으면 바꾸지 않는다.
 	bool RenameComponent(UActorComponent* Component, const char* NewName);
 	// 컴포넌트를 지운다. 루트는 지울 수 없다. 패널을 다 그린 뒤 부른다.
@@ -91,16 +109,34 @@ public:
 	// 편집 중인 EventGraph / Construction Script. Save하면 .bp에 함께 쓴다.
 	FBPGraphSet& GetGraphs() { return Graphs; }
 	FBPGraph& GetGraph(EBlueprintGraphKind Kind) { return Kind == EBlueprintGraphKind::EventGraph ? Graphs.EventGraph : Graphs.ConstructionScript; }
-	// My Blueprint에서 그래프(와 노드)를 고르면 그 그래프 탭을 앞으로 가져오고 노드로 화면을 옮긴다.
-	void RequestOpenGraph(EBlueprintGraphKind Kind, int32 NodeId = 0) { PendingGraph = Kind; PendingNodeId = NodeId; bGraphOpenPending = true; }
-	bool ConsumeOpenGraphRequest(EBlueprintGraphKind Kind, int32& OutNodeId)
+	// 함수 그래프는 FunctionId로 찾는다. 그 함수가 지워졌으면 nullptr.
+	FBPGraph* FindGraph(EBlueprintGraphKind Kind, int32 FunctionId)
 	{
-		if (!bGraphOpenPending || PendingGraph != Kind)
+		if (Kind != EBlueprintGraphKind::Function)
+			return &GetGraph(Kind);
+		FBPFunction* Function = Graphs.FindFunctionById(FunctionId);
+		return Function ? &Function->Graph : nullptr;
+	}
+	// My Blueprint에서 그래프(와 노드)를 고르면 그 그래프 탭을 앞으로 가져오고 노드로 화면을 옮긴다.
+	void RequestOpenGraph(EBlueprintGraphKind Kind, int32 NodeId = 0, int32 FunctionId = 0)
+	{
+		PendingGraph = Kind;
+		PendingNodeId = NodeId;
+		PendingFunctionId = FunctionId;
+		bGraphOpenPending = true;
+	}
+	bool ConsumeOpenGraphRequest(EBlueprintGraphKind Kind, int32 FunctionId, int32& OutNodeId)
+	{
+		if (!bGraphOpenPending || PendingGraph != Kind || (Kind == EBlueprintGraphKind::Function && PendingFunctionId != FunctionId))
 			return false;
 		bGraphOpenPending = false;
 		OutNodeId = PendingNodeId;
 		return true;
 	}
+	// 마지막으로 포커스를 받은 그래프 탭. My Blueprint는 함수 그래프일 때 그 함수의 LOCAL VARIABLES를 보인다.
+	void SetFocusedGraph(EBlueprintGraphKind Kind, int32 FunctionId) { FocusedGraph = Kind; FocusedFunctionId = FunctionId; }
+	// 포커스된 그래프가 함수면 그 함수 Id, 아니면 0
+	int32 GetFocusedFunctionId() const { return FocusedGraph == EBlueprintGraphKind::Function ? FocusedFunctionId : 0; }
 
 protected:
 	TUniquePtr<class IEditorTab> CreateTab() override;
@@ -130,7 +166,13 @@ private:
 	FBPGraphSet Graphs;
 	EBlueprintGraphKind PendingGraph = EBlueprintGraphKind::EventGraph;
 	int32 PendingNodeId = 0;
+	int32 PendingFunctionId = 0;
 	bool bGraphOpenPending = false;
+	EBlueprintGraphKind FocusedGraph = EBlueprintGraphKind::EventGraph;
+	int32 FocusedFunctionId = 0;
+	int32 SelectedFunctionId = 0;
+	int32 SelectedLocalFunctionId = 0;
+	int32 SelectedLocalIndex = -1;
 
 	// 마지막으로 저장한(또는 연) 상태. 지금 상태와 비교해 * 표시를 정한다.
 	TArray<uint8> SavedBytes;

@@ -77,10 +77,58 @@ bool FBPGraph::IsPinLinked(int32 PinId) const
 	return false;
 }
 
-FBPNode* FBPGraph::AddNode(const FString& Type, float InX, float InY, const FString& Param)
+bool FBPGraph::HasNodeOfType(const FString& Type) const
+{
+	for (const FBPNode& Node : Nodes)
+		if (Node.Type == Type)
+			return true;
+	return false;
+}
+
+bool FBPGraph::ReconstructNode(FBPNode& Node, const FBPGraphScope& Scope)
 {
 	TArray<FBPPinDef> PinDefs;
-	if (!FBlueprintNodeLibrary::GetPinDefs(Type, Param, PinDefs))
+	if (!FBlueprintNodeLibrary::GetPinDefs(Node.Type, Node.Param, PinDefs, Scope))
+		return false;
+	const TArray<FBPPin> OldPins = Node.Pins;
+	Node.Pins.Empty();
+	for (const FBPPinDef& PinDef : PinDefs)
+	{
+		FBPPin Pin;
+		Pin.Id = 0;
+		Pin.Name = PinDef.Name;
+		Pin.Type = PinDef.Type;
+		Pin.bOutput = PinDef.bOutput;
+		Pin.Default = PinDef.Default;
+		Pin.Default.Type = PinDef.Type;
+		// 이름과 방향이 같은 옛 핀의 Id를 지킨다 (이어진 선이 그대로 남는다). 타입이 같으면 고친 기본값도 지킨다.
+		for (const FBPPin& Old : OldPins)
+		{
+			if (Old.Name != Pin.Name || Old.bOutput != Pin.bOutput)
+				continue;
+			Pin.Id = Old.Id;
+			if (Old.Type == Pin.Type)
+				Pin.Default = Old.Default;
+			break;
+		}
+		if (Pin.Id == 0)
+			Pin.Id = NewId();
+		Node.Pins.Add(Pin);
+	}
+	return true;
+}
+
+void FBPGraph::RemoveInvalidLinks()
+{
+	for (int32 Index = Links.Num() - 1; Index >= 0; --Index)
+		if (!CanConnect(Links[Index].FromPin, Links[Index].ToPin))
+			Links.RemoveAt(Index);
+}
+
+FBPNode* FBPGraph::AddNode(const FString& Type, float InX, float InY, const FString& Param, const FBPGraphScope& Scope)
+{
+	TArray<FBPPinDef> PinDefs;
+	if (!FBlueprintNodeLibrary::GetPinDefs(Type, Param, PinDefs, Scope))
 		return nullptr;
 	FBPNode Node;
 	Node.Id = NewId();
@@ -183,7 +231,405 @@ FBPGraphSet::FBPGraphSet()
 
 bool FBPGraphSet::IsEmpty() const
 {
-	return EventGraph.Links.IsEmpty() && ConstructionScript.Links.IsEmpty();
+	return EventGraph.Links.IsEmpty() && ConstructionScript.Links.IsEmpty() && Functions.IsEmpty();
+}
+
+// ---------------- BP 함수 / 지역 변수 ----------------
+
+const char* BPPinTypeName(EBPPinType Type)
+{
+	switch (Type)
+	{
+	case EBPPinType::Exec:   return "Exec";
+	case EBPPinType::Bool:   return "Boolean";
+	case EBPPinType::Float:  return "Float";
+	case EBPPinType::String: return "String";
+	case EBPPinType::Vector: return "Vector";
+	case EBPPinType::Object: return "Object";
+	}
+	return "Float";
+}
+
+bool IsBPFunctionCallNode(const FString& Type) { return Type == "CallBPFunction" || Type == "CallBPPureFunction"; }
+bool IsBPLocalVariableNode(const FString& Type) { return Type == "GetLocalVar" || Type == "SetLocalVar"; }
+
+namespace
+{
+	bool IsFunctionScopedNode(const FString& Type)
+	{
+		return IsBPFunctionCallNode(Type) || IsBPLocalVariableNode(Type) || Type == "FunctionEntry" || Type == "FunctionResult";
+	}
+
+	FBPValue TypedDefault(EBPPinType Type) { FBPValue V; V.Type = Type; return V; }
+
+	// 이름 검사: 비지 않았고, 실행 핀 이름("In", "Then")과 겹치지 않는다.
+	bool CheckName(const FString& Name, FString* OutError)
+	{
+		if (Name.empty())
+		{
+			if (OutError) *OutError = "Name is empty";
+			return false;
+		}
+		if (Name == "In" || Name == "Then")
+		{
+			if (OutError) *OutError = "'" + Name + "' is reserved for execution pins";
+			return false;
+		}
+		return true;
+	}
+
+	bool HasVariableNamed(const TArray<FBPVariable>& List, const FString& Name, int32 IgnoreIndex = INDEX_NONE)
+	{
+		for (int32 Index = 0; Index < List.Num(); ++Index)
+			if (Index != IgnoreIndex && List[Index].Name == Name)
+				return true;
+		return false;
+	}
+
+	// "NewVar", "NewVar_1", "NewVar_2" ... 중 처음 비는 이름
+	template <typename TIsTaken>
+	FString MakeUniqueName(const FString& Base, TIsTaken IsTaken)
+	{
+		if (!IsTaken(Base))
+			return Base;
+		for (int32 Suffix = 1;; ++Suffix)
+		{
+			const FString Candidate = Base + "_" + std::to_string(Suffix);
+			if (!IsTaken(Candidate))
+				return Candidate;
+		}
+	}
+
+	// 노드에서 이름이 OldName이고 방향이 bOutput인 핀의 이름을 바꾼다 (Id는 그대로라 선이 남는다).
+	void RenamePins(FBPNode& Node, const FString& OldName, const FString& NewName, bool bOutput)
+	{
+		for (FBPPin& Pin : Node.Pins)
+			if (Pin.bOutput == bOutput && Pin.Name == OldName && Pin.Type != EBPPinType::Exec)
+				Pin.Name = NewName;
+	}
+
+	void RemoveNodesIf(FBPGraph& Graph, const std::function<bool(const FBPNode&)>& Predicate)
+	{
+		TArray<int32> Ids;
+		for (const FBPNode& Node : Graph.Nodes)
+			if (Predicate(Node))
+				Ids.Add(Node.Id);
+		for (int32 Id : Ids)
+			Graph.RemoveNode(Id);
+	}
+}
+
+const FBPVariable* FBPFunction::FindLocal(const FString& InName) const
+{
+	for (const FBPVariable& Var : Locals)
+		if (Var.Name == InName)
+			return &Var;
+	return nullptr;
+}
+
+FBPFunction* FBPGraphSet::FindFunction(const FString& Name)
+{
+	for (FBPFunction& Function : Functions)
+		if (Function.Name == Name)
+			return &Function;
+	return nullptr;
+}
+
+const FBPFunction* FBPGraphSet::FindFunction(const FString& Name) const
+{
+	for (const FBPFunction& Function : Functions)
+		if (Function.Name == Name)
+			return &Function;
+	return nullptr;
+}
+
+FBPFunction* FBPGraphSet::FindFunctionById(int32 Id)
+{
+	for (FBPFunction& Function : Functions)
+		if (Function.Id == Id)
+			return &Function;
+	return nullptr;
+}
+
+const FBPFunction* FBPGraphSet::FindFunctionById(int32 Id) const
+{
+	for (const FBPFunction& Function : Functions)
+		if (Function.Id == Id)
+			return &Function;
+	return nullptr;
+}
+
+FBPGraphScope FBPGraphSet::GetScope(const FBPGraph& Graph) const
+{
+	FBPGraphScope Scope;
+	Scope.Graphs = this;
+	for (const FBPFunction& Function : Functions)
+		if (&Function.Graph == &Graph)
+			Scope.Function = &Function;
+	return Scope;
+}
+
+TArray<FBPGraph*> FBPGraphSet::GetAllGraphs()
+{
+	TArray<FBPGraph*> Result;
+	Result.Add(&EventGraph);
+	Result.Add(&ConstructionScript);
+	for (FBPFunction& Function : Functions)
+		Result.Add(&Function.Graph);
+	return Result;
+}
+
+TArray<const FBPGraph*> FBPGraphSet::GetAllGraphs() const
+{
+	TArray<const FBPGraph*> Result;
+	Result.Add(&EventGraph);
+	Result.Add(&ConstructionScript);
+	for (const FBPFunction& Function : Functions)
+		Result.Add(&Function.Graph);
+	return Result;
+}
+
+FBPFunction& FBPGraphSet::AddFunction(const FString& BaseName)
+{
+	FBPFunction Function;
+	Function.Id = NextFunctionId++;
+	Function.Name = MakeUniqueName(BaseName.empty() ? FString("NewFunction") : BaseName,
+		[this](const FString& Name) { return FindFunction(Name) != nullptr; });
+	Function.Graph.Name = Function.Name;
+	Functions.Add(std::move(Function));
+	FBPFunction& Added = Functions.Last();
+	Added.Graph.AddNode("FunctionEntry", 0.0f, 0.0f, Added.Name, GetScope(Added.Graph));
+	return Added;
+}
+
+void FBPGraphSet::RemoveFunction(int32 FunctionId)
+{
+	const FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function)
+		return;
+	const FString Name = Function->Name;
+	// 이 함수를 부르는 노드는 핀을 정할 수 없게 되므로 함께 지운다.
+	for (FBPGraph* Graph : GetAllGraphs())
+		RemoveNodesIf(*Graph, [&Name](const FBPNode& Node) { return IsBPFunctionCallNode(Node.Type) && Node.Param == Name; });
+	for (int32 Index = Functions.Num() - 1; Index >= 0; --Index)
+		if (Functions[Index].Id == FunctionId)
+			Functions.RemoveAt(Index);
+}
+
+bool FBPGraphSet::RenameFunction(int32 FunctionId, const FString& NewName, FString* OutError)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || !CheckName(NewName, OutError))
+		return false;
+	if (Function->Name == NewName)
+		return true;
+	if (FindFunction(NewName))
+	{
+		if (OutError) *OutError = "A function named '" + NewName + "' already exists";
+		return false;
+	}
+	const FString OldName = Function->Name;
+	for (FBPGraph* Graph : GetAllGraphs())
+		for (FBPNode& Node : Graph->Nodes)
+			if (IsBPFunctionCallNode(Node.Type) && Node.Param == OldName)
+				Node.Param = NewName;
+	Function->Name = NewName;
+	Function->Graph.Name = NewName;
+	for (FBPNode& Node : Function->Graph.Nodes)
+		if (Node.Type == "FunctionEntry")
+			Node.Param = NewName;
+	return true;
+}
+
+void FBPGraphSet::SetFunctionPure(int32 FunctionId, bool bPure)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || Function->bPure == bPure)
+		return;
+	Function->bPure = bPure;
+	// 호출 노드 종류를 바꾸고 핀(실행 핀 유무)을 다시 만든다. 실행 핀에 걸린 선은 사라진다.
+	for (FBPGraph* Graph : GetAllGraphs())
+		for (FBPNode& Node : Graph->Nodes)
+			if (IsBPFunctionCallNode(Node.Type) && Node.Param == Function->Name)
+				Node.Type = bPure ? "CallBPPureFunction" : "CallBPFunction";
+	RefreshFunctionNodes();
+}
+
+void FBPGraphSet::AddFunctionParam(int32 FunctionId, bool bOutput)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function)
+		return;
+	TArray<FBPVariable>& List = bOutput ? Function->Outputs : Function->Inputs;
+	FBPVariable Param;
+	Param.Name = MakeUniqueName(bOutput ? "ReturnValue" : "NewParam", [&List](const FString& Name) { return HasVariableNamed(List, Name); });
+	Param.Type = EBPPinType::Float;
+	Param.Default = TypedDefault(Param.Type);
+	List.Add(Param);
+
+	// UE처럼 출력을 처음 만들면 반환 노드를 놓고 시작 노드에 잇는다.
+	if (bOutput && !Function->Graph.HasNodeOfType("FunctionResult"))
+	{
+		FBPNode* Entry = nullptr;
+		for (FBPNode& Node : Function->Graph.Nodes)
+			if (Node.Type == "FunctionEntry")
+				Entry = &Node;
+		const float X = Entry ? Entry->X + 400.0f : 400.0f;
+		const float Y = Entry ? Entry->Y : 0.0f;
+		const int32 EntryId = Entry ? Entry->Id : 0;
+		if (FBPNode* Result = Function->Graph.AddNode("FunctionResult", X, Y, FString(), GetScope(Function->Graph)))
+		{
+			const int32 ResultIn = Result->FindPin("In", false)->Id;
+			const FBPNode* EntryNode = Function->Graph.FindNode(EntryId);
+			const FBPPin* EntryThen = EntryNode ? EntryNode->FindPin("Then", true) : nullptr;
+			if (EntryThen && !Function->Graph.IsPinLinked(EntryThen->Id))
+				Function->Graph.Connect(EntryThen->Id, ResultIn);
+		}
+	}
+	RefreshFunctionNodes();
+}
+
+void FBPGraphSet::RemoveFunctionParam(int32 FunctionId, bool bOutput, int32 Index)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function)
+		return;
+	TArray<FBPVariable>& List = bOutput ? Function->Outputs : Function->Inputs;
+	if (Index < 0 || Index >= List.Num())
+		return;
+	List.RemoveAt(Index);
+	RefreshFunctionNodes();
+}
+
+bool FBPGraphSet::RenameFunctionParam(int32 FunctionId, bool bOutput, int32 Index, const FString& NewName, FString* OutError)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || !CheckName(NewName, OutError))
+		return false;
+	TArray<FBPVariable>& List = bOutput ? Function->Outputs : Function->Inputs;
+	if (Index < 0 || Index >= List.Num())
+		return false;
+	if (List[Index].Name == NewName)
+		return true;
+	if (HasVariableNamed(List, NewName, Index))
+	{
+		if (OutError) *OutError = "A parameter named '" + NewName + "' already exists";
+		return false;
+	}
+	const FString OldName = List[Index].Name;
+	// 핀 이름을 먼저 바꿔 두면 다시 만들 때 Id가 이어져 선이 끊기지 않는다.
+	//   입력: 시작 노드의 출력 핀, 호출 노드의 입력 핀 / 출력: 반환 노드의 입력 핀, 호출 노드의 출력 핀
+	for (FBPNode& Node : Function->Graph.Nodes)
+	{
+		if (!bOutput && Node.Type == "FunctionEntry")
+			RenamePins(Node, OldName, NewName, true);
+		if (bOutput && Node.Type == "FunctionResult")
+			RenamePins(Node, OldName, NewName, false);
+	}
+	for (FBPGraph* Graph : GetAllGraphs())
+		for (FBPNode& Node : Graph->Nodes)
+			if (IsBPFunctionCallNode(Node.Type) && Node.Param == Function->Name)
+				RenamePins(Node, OldName, NewName, bOutput);
+	List[Index].Name = NewName;
+	RefreshFunctionNodes();
+	return true;
+}
+
+void FBPGraphSet::SetFunctionParamType(int32 FunctionId, bool bOutput, int32 Index, EBPPinType Type)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || Type == EBPPinType::Exec)
+		return;
+	TArray<FBPVariable>& List = bOutput ? Function->Outputs : Function->Inputs;
+	if (Index < 0 || Index >= List.Num() || List[Index].Type == Type)
+		return;
+	List[Index].Type = Type;
+	List[Index].Default = TypedDefault(Type);
+	RefreshFunctionNodes();   // 타입이 달라진 핀의 선은 RemoveInvalidLinks가 지운다
+}
+
+void FBPGraphSet::AddLocalVariable(int32 FunctionId, const FString& BaseName)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function)
+		return;
+	FBPVariable Var;
+	Var.Name = MakeUniqueName(BaseName.empty() ? FString("NewVar") : BaseName,
+		[Function](const FString& Name) { return HasVariableNamed(Function->Locals, Name); });
+	Var.Type = EBPPinType::Float;
+	Var.Default = TypedDefault(Var.Type);
+	Function->Locals.Add(Var);
+}
+
+void FBPGraphSet::RemoveLocalVariable(int32 FunctionId, int32 Index)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || Index < 0 || Index >= Function->Locals.Num())
+		return;
+	const FString Name = Function->Locals[Index].Name;
+	RemoveNodesIf(Function->Graph, [&Name](const FBPNode& Node) { return IsBPLocalVariableNode(Node.Type) && Node.Param == Name; });
+	Function->Locals.RemoveAt(Index);
+}
+
+bool FBPGraphSet::RenameLocalVariable(int32 FunctionId, int32 Index, const FString& NewName, FString* OutError)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || !CheckName(NewName, OutError) || Index < 0 || Index >= Function->Locals.Num())
+		return false;
+	if (Function->Locals[Index].Name == NewName)
+		return true;
+	if (HasVariableNamed(Function->Locals, NewName, Index))
+	{
+		if (OutError) *OutError = "A local variable named '" + NewName + "' already exists";
+		return false;
+	}
+	const FString OldName = Function->Locals[Index].Name;
+	for (FBPNode& Node : Function->Graph.Nodes)
+	{
+		if (!IsBPLocalVariableNode(Node.Type) || Node.Param != OldName)
+			continue;
+		Node.Param = NewName;
+		RenamePins(Node, OldName, NewName, true);
+		RenamePins(Node, OldName, NewName, false);
+	}
+	Function->Locals[Index].Name = NewName;
+	RefreshFunctionNodes();
+	return true;
+}
+
+void FBPGraphSet::SetLocalVariableType(int32 FunctionId, int32 Index, EBPPinType Type)
+{
+	FBPFunction* Function = FindFunctionById(FunctionId);
+	if (!Function || Type == EBPPinType::Exec || Index < 0 || Index >= Function->Locals.Num() || Function->Locals[Index].Type == Type)
+		return;
+	Function->Locals[Index].Type = Type;
+	Function->Locals[Index].Default = TypedDefault(Type);
+	RefreshFunctionNodes();
+}
+
+int32 FBPGraphSet::CountFunctionCalls(const FString& Name) const
+{
+	int32 Count = 0;
+	for (const FBPGraph* Graph : GetAllGraphs())
+		for (const FBPNode& Node : Graph->Nodes)
+			Count += IsBPFunctionCallNode(Node.Type) && Node.Param == Name ? 1 : 0;
+	return Count;
+}
+
+void FBPGraphSet::RefreshFunctionNodes()
+{
+	for (FBPGraph* Graph : GetAllGraphs())
+	{
+		const FBPGraphScope Scope = GetScope(*Graph);
+		TArray<int32> Broken;
+		for (FBPNode& Node : Graph->Nodes)
+			if (IsFunctionScopedNode(Node.Type) && !Graph->ReconstructNode(Node, Scope))
+				Broken.Add(Node.Id);
+		// 가리키던 함수나 변수가 없어진 노드
+		for (int32 Id : Broken)
+			Graph->RemoveNode(Id);
+		Graph->RemoveInvalidLinks();
+	}
 }
 
 // ---------------- JSON ----------------
@@ -241,7 +687,53 @@ namespace
 		return { { "NextId", Graph.NextId }, { "Nodes", std::move(Nodes) }, { "Links", std::move(Links) } };
 	}
 
-	void JsonToGraph(const FJsonObject& Json, FBPGraph& Graph)
+	EBPPinType PinTypeFromName(const FString& Name)
+	{
+		for (EBPPinType Type : { EBPPinType::Bool, EBPPinType::Float, EBPPinType::String, EBPPinType::Vector, EBPPinType::Object })
+			if (Name == BPPinTypeName(Type))
+				return Type;
+		return EBPPinType::Float;
+	}
+
+	FJsonObject VariablesToJson(const TArray<FBPVariable>& List, bool bWithDefault)
+	{
+		FJsonObject Array = FJsonObject::array();
+		for (const FBPVariable& Var : List)
+		{
+			FJsonObject VarJson = { { "Name", Var.Name }, { "Type", BPPinTypeName(Var.Type) } };
+			if (bWithDefault && Var.Type != EBPPinType::Object)
+				VarJson["Default"] = ValueToJson(Var.Default);
+			Array.push_back(std::move(VarJson));
+		}
+		return Array;
+	}
+
+	void JsonToVariables(const FJsonObject& Json, const char* Key, TArray<FBPVariable>& OutList)
+	{
+		OutList.Empty();
+		if (!Json.contains(Key) || !Json[Key].is_array())
+			return;
+		for (const FJsonObject& VarJson : Json[Key])
+		{
+			FBPVariable Var;
+			Var.Name = VarJson.value("Name", std::string());
+			Var.Type = PinTypeFromName(VarJson.value("Type", std::string("Float")));
+			Var.Default.Type = Var.Type;
+			if (VarJson.contains("Default"))
+				JsonToValue(VarJson["Default"], Var.Default);
+			bool bDuplicate = false;
+			for (const FBPVariable& Existing : OutList)
+				bDuplicate |= Existing.Name == Var.Name;
+			if (Var.Name.empty() || Var.Name == "In" || Var.Name == "Then" || bDuplicate)
+			{
+				HTR_LOG(Warning, "Blueprint graph: invalid variable name '{}' skipped", Var.Name);
+				continue;
+			}
+			OutList.Add(Var);
+		}
+	}
+
+	void JsonToGraph(const FJsonObject& Json, FBPGraph& Graph, const FBPGraphScope& Scope)
 	{
 		Graph.Nodes.Empty();
 		Graph.Links.Empty();
@@ -255,7 +747,7 @@ namespace
 				const FString Type = NodeJson.value("Type", std::string());
 				const FString Param = NodeJson.value("Param", std::string());
 				TArray<FBPPinDef> PinDefs;
-				if (!FBlueprintNodeLibrary::GetPinDefs(Type, Param, PinDefs))
+				if (!FBlueprintNodeLibrary::GetPinDefs(Type, Param, PinDefs, Scope))
 				{
 					// 지워졌거나 이름이 바뀐 UFUNCTION도 여기로 온다.
 					HTR_LOG(Warning, "Blueprint graph: unknown node '{}' {} skipped", Type, Param);
@@ -321,10 +813,27 @@ namespace
 
 FString FBlueprintGraphSerializer::ToJson(const FBPGraphSet& Graphs)
 {
-	const FJsonObject Root = {
+	FJsonObject Root = {
 		{ "EventGraph", GraphToJson(Graphs.EventGraph) },
 		{ "ConstructionScript", GraphToJson(Graphs.ConstructionScript) },
 	};
+	// 함수가 없으면 키를 쓰지 않는다 (함수 기능 전의 .bp와 같은 모양).
+	if (!Graphs.Functions.IsEmpty())
+	{
+		FJsonObject Functions = FJsonObject::array();
+		for (const FBPFunction& Function : Graphs.Functions)
+		{
+			Functions.push_back({
+				{ "Name", Function.Name },
+				{ "Pure", Function.bPure },
+				{ "Inputs", VariablesToJson(Function.Inputs, true) },
+				{ "Outputs", VariablesToJson(Function.Outputs, false) },
+				{ "Locals", VariablesToJson(Function.Locals, true) },
+				{ "Graph", GraphToJson(Function.Graph) },
+			});
+		}
+		Root["Functions"] = std::move(Functions);
+	}
 	return Root.dump();
 }
 
@@ -333,10 +842,57 @@ bool FBlueprintGraphSerializer::FromJson(const FString& Json, FBPGraphSet& OutGr
 	const FJsonObject Root = FJsonObject::parse(Json, nullptr, false);
 	if (Root.is_discarded() || !Root.is_object())
 		return false;
+	// 함수 시그니처를 먼저 읽는다. 그래프의 호출 노드가 핀을 만들 때 시그니처를 보기 때문이다.
+	OutGraphs.Functions.Empty();
+	const bool bHasFunctions = Root.contains("Functions") && Root["Functions"].is_array();
+	if (bHasFunctions)
+	{
+		for (const FJsonObject& FunctionJson : Root["Functions"])
+		{
+			FBPFunction Function;
+			Function.Name = FunctionJson.value("Name", std::string());
+			if (Function.Name.empty() || Function.Name == "In" || Function.Name == "Then" || OutGraphs.FindFunction(Function.Name))
+			{
+				HTR_LOG(Warning, "Blueprint graph: invalid function name '{}' skipped", Function.Name);
+				continue;
+			}
+			Function.Id = OutGraphs.NextFunctionId++;
+			Function.bPure = FunctionJson.value("Pure", false);
+			JsonToVariables(FunctionJson, "Inputs", Function.Inputs);
+			JsonToVariables(FunctionJson, "Outputs", Function.Outputs);
+			JsonToVariables(FunctionJson, "Locals", Function.Locals);
+			Function.Graph.Name = Function.Name;
+			OutGraphs.Functions.Add(std::move(Function));
+		}
+	}
+
 	if (Root.contains("EventGraph"))
-		JsonToGraph(Root["EventGraph"], OutGraphs.EventGraph);
+		JsonToGraph(Root["EventGraph"], OutGraphs.EventGraph, OutGraphs.GetScope(OutGraphs.EventGraph));
 	if (Root.contains("ConstructionScript"))
-		JsonToGraph(Root["ConstructionScript"], OutGraphs.ConstructionScript);
+		JsonToGraph(Root["ConstructionScript"], OutGraphs.ConstructionScript, OutGraphs.GetScope(OutGraphs.ConstructionScript));
+	if (bHasFunctions)
+	{
+		for (const FJsonObject& FunctionJson : Root["Functions"])
+		{
+			FBPFunction* Function = OutGraphs.FindFunction(FunctionJson.value("Name", std::string()));
+			if (!Function || !FunctionJson.contains("Graph"))
+				continue;
+			JsonToGraph(FunctionJson["Graph"], Function->Graph, OutGraphs.GetScope(Function->Graph));
+		}
+	}
+	// 함수 그래프에는 시작 노드가 언제나 하나 있고, 그 Param은 함수 이름이다 (노드 제목).
+	for (FBPFunction& Function : OutGraphs.Functions)
+	{
+		bool bHasFunctionEntry = false;
+		for (FBPNode& Node : Function.Graph.Nodes)
+			if (Node.Type == "FunctionEntry")
+			{
+				Node.Param = Function.Name;
+				bHasFunctionEntry = true;
+			}
+		if (!bHasFunctionEntry)
+			Function.Graph.AddNode("FunctionEntry", 0.0f, 0.0f, Function.Name, OutGraphs.GetScope(Function.Graph));
+	}
 	// Construction Script 시작 노드는 언제나 하나 있어야 한다.
 	bool bHasEntry = false;
 	for (const FBPNode& Node : OutGraphs.ConstructionScript.Nodes)
@@ -804,6 +1360,93 @@ namespace
 				};
 			}
 
+			// ---- BP 함수 / 지역 변수 (핀은 GetPinDefs가 FBPGraphScope의 시그니처를 보고 만든다) ----
+			{
+				// 함수 그래프의 시작점. Param = 함수 이름 (제목). 출력 핀 = 함수 입력.
+				FBPNodeDef& Def = Add("FunctionEntry", "Function Entry", "Functions", EBPNodeKind::Event, {},
+					"Where this function starts. Its outputs are the function inputs");
+				Def.bFunctionGraphOnly = true;
+				Def.bHiddenInMenu = true;
+				Def.bUnique = true;
+				Def.Execute = [](FBlueprintExecContext& Ctx, const FBPNode& Node) { Ctx.Continue(Node, "Then"); };
+			}
+			{
+				FBPNodeDef& Def = Add("FunctionResult", "Return Node", "Functions", EBPNodeKind::Function, {},
+					"Ends the function and returns these values to the caller");
+				Def.bFunctionGraphOnly = true;
+				Def.bHiddenInMenu = true;
+				Def.Execute = [](FBlueprintExecContext& Ctx, const FBPNode& Node)
+				{
+					TArray<FBPValue> Values;
+					if (const FBPFunction* Function = Ctx.GetFunction())
+						for (const FBPVariable& Output : Function->Outputs)
+							Values.Add(Ctx.GetInput(Node, Output.Name));
+					Ctx.Return(Values);
+				};
+			}
+			{
+				// 이 BP의 함수를 부른다. Param = 함수 이름.
+				FBPNodeDef& Def = Add("CallBPFunction", "Call Blueprint Function", "Functions", EBPNodeKind::Function, {});
+				Def.bHiddenInMenu = true;
+				Def.Execute = [](FBlueprintExecContext& Ctx, const FBPNode& Node)
+				{
+					const FBPGraphSet* Owner = Ctx.GetOwner();
+					const FBPFunction* Function = Owner ? Owner->FindFunction(Node.Param) : nullptr;
+					TArray<FBPValue> Args;
+					TArray<FBPValue> Returns;
+					if (Function)
+						for (const FBPVariable& Input : Function->Inputs)
+							Args.Add(Ctx.GetInput(Node, Input.Name));
+					if (Ctx.CallFunction(Node.Param, Args, Returns) && Function)
+						for (int32 Index = 0; Index < Function->Outputs.Num() && Index < Returns.Num(); ++Index)
+							Ctx.SetOutput(Node, Function->Outputs[Index].Name, Returns[Index]);
+					if (!Ctx.HasFailed())
+						Ctx.Continue(Node, "Then");
+				};
+			}
+			{
+				FBPNodeDef& Def = Add("CallBPPureFunction", "Call Blueprint Pure Function", "Functions", EBPNodeKind::Pure, {});
+				Def.bHiddenInMenu = true;
+				// 출력 핀을 물어볼 때마다 함수를 처음부터 실행한다 (UE의 순수 함수와 같다).
+				Def.Evaluate = [](FBlueprintExecContext& Ctx, const FBPNode& Node, const FBPPin& Pin)
+				{
+					const FBPGraphSet* Owner = Ctx.GetOwner();
+					const FBPFunction* Function = Owner ? Owner->FindFunction(Node.Param) : nullptr;
+					if (!Function)
+						return DefaultOf(Pin.Type);
+					TArray<FBPValue> Args;
+					TArray<FBPValue> Returns;
+					for (const FBPVariable& Input : Function->Inputs)
+						Args.Add(Ctx.GetInput(Node, Input.Name));
+					if (!Ctx.CallFunction(Node.Param, Args, Returns))
+						return DefaultOf(Pin.Type);
+					for (int32 Index = 0; Index < Function->Outputs.Num() && Index < Returns.Num(); ++Index)
+						if (Function->Outputs[Index].Name == Pin.Name)
+							return Returns[Index];
+					return DefaultOf(Pin.Type);
+				};
+			}
+			{
+				// 지역 변수 읽기. Param = 변수 이름. 출력 핀 이름도 변수 이름이다.
+				FBPNodeDef& Def = Add("GetLocalVar", "Get Local Variable", "Variables", EBPNodeKind::Pure, {});
+				Def.bFunctionGraphOnly = true;
+				Def.bHiddenInMenu = true;
+				Def.Evaluate = [](FBlueprintExecContext& Ctx, const FBPNode& Node, const FBPPin&) { return Ctx.GetLocal(Node.Param); };
+			}
+			{
+				// 지역 변수 쓰기. 입력 핀(새 값)과 출력 핀(쓴 값) 이름이 모두 변수 이름이다.
+				FBPNodeDef& Def = Add("SetLocalVar", "Set Local Variable", "Variables", EBPNodeKind::Function, {});
+				Def.bFunctionGraphOnly = true;
+				Def.bHiddenInMenu = true;
+				Def.Execute = [](FBlueprintExecContext& Ctx, const FBPNode& Node)
+				{
+					const FBPValue Value = Ctx.GetInput(Node, Node.Param);
+					Ctx.SetLocal(Node.Param, Value);
+					Ctx.SetOutput(Node, Node.Param, Value);
+					Ctx.Continue(Node, "Then");
+				};
+			}
+
 			Pure("GetWorldLocation", "Get World Location", "Components", { TargetPin() }, T::Vector,
 				[](FBlueprintExecContext& Ctx, const FBPNode& Node)
 				{
@@ -977,12 +1620,70 @@ const TArray<const FBPNodeDef*>& FBlueprintNodeLibrary::GetAll()
 	return GetLibrary().All;
 }
 
-bool FBlueprintNodeLibrary::GetPinDefs(const FString& Type, const FString& Param, TArray<FBPPinDef>& OutPins)
+bool FBlueprintNodeLibrary::GetPinDefs(const FString& Type, const FString& Param, TArray<FBPPinDef>& OutPins, const FBPGraphScope& Scope)
 {
 	OutPins.Empty();
 	const FBPNodeDef* Def = Find(Type);
 	if (!Def)
 		return false;
+
+	// ---- BP 함수 / 지역 변수: 시그니처는 Scope에 있다 ----
+	auto VarPin = [](const FBPVariable& Var, bool bOutput)
+	{
+		FBPPinDef Pin{ Var.Name, Var.Type, bOutput, Var.Default };
+		Pin.Default.Type = Var.Type;
+		if (bOutput)
+			Pin.Default = DefaultOf(Var.Type);
+		return Pin;
+	};
+	if (Type == "FunctionEntry" || Type == "FunctionResult")
+	{
+		if (!Scope.Function)
+			return false;
+		if (Type == "FunctionEntry")
+		{
+			OutPins.Add(ExecOut());
+			for (const FBPVariable& Input : Scope.Function->Inputs)
+				OutPins.Add(VarPin(Input, true));
+		}
+		else
+		{
+			OutPins.Add(ExecIn());
+			for (const FBPVariable& Output : Scope.Function->Outputs)
+				OutPins.Add({ Output.Name, Output.Type, false, DefaultOf(Output.Type) });
+		}
+		return true;
+	}
+	if (IsBPFunctionCallNode(Type))
+	{
+		const FBPFunction* Function = Scope.Graphs ? Scope.Graphs->FindFunction(Param) : nullptr;
+		if (!Function)
+			return false;
+		const bool bExec = Type == "CallBPFunction";
+		if (bExec)
+			OutPins.Add(ExecIn());
+		for (const FBPVariable& Input : Function->Inputs)
+			OutPins.Add(VarPin(Input, false));
+		if (bExec)
+			OutPins.Add(ExecOut());
+		for (const FBPVariable& Output : Function->Outputs)
+			OutPins.Add(VarPin(Output, true));
+		return true;
+	}
+	if (IsBPLocalVariableNode(Type))
+	{
+		const FBPVariable* Var = Scope.Function ? Scope.Function->FindLocal(Param) : nullptr;
+		if (!Var)
+			return false;
+		if (Type == "SetLocalVar")
+		{
+			OutPins.Add(ExecIn());
+			OutPins.Add({ Var->Name, Var->Type, false, DefaultOf(Var->Type) });
+			OutPins.Add(ExecOut());
+		}
+		OutPins.Add(VarPin(*Var, true));
+		return true;
+	}
 	if (IsCastNode(Type))
 	{
 		// 클래스 존재는 확인하지 않는다. 다른 BP로 캐스트하는 노드가 그 BP보다 먼저 불려도 지워지지 않게 한다.
@@ -1031,8 +1732,10 @@ bool FBlueprintNodeLibrary::GetPinDefs(const FString& Type, const FString& Param
 
 FString FBlueprintNodeLibrary::GetTitle(const FBPNode& Node)
 {
-	if (Node.Type == "GetComponent")
+	if (Node.Type == "GetComponent" || Node.Type == "GetLocalVar" || Node.Type == "FunctionEntry" || IsBPFunctionCallNode(Node.Type))
 		return Node.Param;
+	if (Node.Type == "SetLocalVar")
+		return "Set " + Node.Param;
 	if (IsCastNode(Node.Type))
 		return "Cast To " + ToDisplayName(Node.Param, true);
 	if (Node.Type == "CallFunction" || Node.Type == "CallPureFunction")
@@ -1168,6 +1871,85 @@ void FBlueprintExecContext::Halt()
 	bFailed = true;
 }
 
+bool FBlueprintExecContext::CallFunction(const FString& Name, const TArray<FBPValue>& Args, TArray<FBPValue>& OutReturns)
+{
+	OutReturns.Empty();
+	if (bFailed)
+		return false;
+	const FBPFunction* Callee = Owner ? Owner->FindFunction(Name) : nullptr;
+	if (!Callee)
+	{
+		HTR_LOG(Warning, "Blueprint graph: function {} not found", Name);
+		return false;
+	}
+	for (const FBPVariable& Output : Callee->Outputs)
+		OutReturns.Add(DefaultOf(Output.Type));
+	const FBPNode* Entry = FindNodeOfType(Callee->Graph, "FunctionEntry");
+	if (!Entry)
+		return false;
+	// 함수가 자기를 부르는 재귀도 같은 깊이 한도로 막는다.
+	if (Depth + 1 > MaxDepth)
+	{
+		HTR_LOG(Warning, "Blueprint graph: function calls too deep in {} (recursion?)", Name);
+		bFailed = true;
+		return false;
+	}
+
+	// 함수마다 새 문맥: 자기 그래프, 새 지역 변수, 시작 노드 출력 = 인자
+	FBlueprintExecContext Child(Self, Callee->Graph, Owner);
+	Child.Function = Callee;
+	Child.Depth = Depth + 1;
+	Child.Steps = Steps;
+	for (const FBPVariable& Local : Callee->Locals)
+	{
+		FBPValue Value = Local.Default;
+		Value.Type = Local.Type;
+		Child.Locals.Add(FLocalValue{ Local.Name, Value });
+	}
+	for (int32 Index = 0; Index < Callee->Inputs.Num(); ++Index)
+		Child.SetOutput(*Entry, Callee->Inputs[Index].Name, Index < Args.Num() ? Args[Index] : Callee->Inputs[Index].Default);
+
+	Child.ExecuteNode(*Entry);
+	Steps = Child.Steps;   // 무한 루프 한도는 이벤트 하나 전체에 건다
+	if (Child.bFailed)
+	{
+		bFailed = true;    // 함수 안에서 자기 액터를 지웠거나 한도를 넘었다: 부른 쪽도 멈춘다
+		return false;
+	}
+	// Return Node에 닿지 않고 끝났으면 출력은 기본값이다.
+	if (Child.bReturned)
+		for (int32 Index = 0; Index < OutReturns.Num() && Index < Child.ReturnValues.Num(); ++Index)
+			OutReturns[Index] = Child.ReturnValues[Index];
+	return true;
+}
+
+FBPValue FBlueprintExecContext::GetLocal(const FString& Name) const
+{
+	for (const FLocalValue& Local : Locals)
+		if (Local.Name == Name)
+			return Local.Value;
+	return FBPValue();
+}
+
+bool FBlueprintExecContext::SetLocal(const FString& Name, const FBPValue& Value)
+{
+	for (FLocalValue& Local : Locals)
+		if (Local.Name == Name)
+		{
+			const EBPPinType Type = Local.Value.Type;
+			Local.Value = Value;
+			Local.Value.Type = Type;
+			return true;
+		}
+	return false;
+}
+
+void FBlueprintExecContext::Return(const TArray<FBPValue>& Values)
+{
+	ReturnValues = Values;
+	bReturned = true;
+}
+
 FBPValue FBlueprintExecContext::GetInput(const FBPNode& Node, const FString& PinName)
 {
 	const FBPPin* Pin = Node.FindPin(PinName, false);
@@ -1224,7 +2006,7 @@ void FBlueprintExecContext::SetOutput(const FBPNode& Node, const FString& PinNam
 void FBlueprintExecContext::Continue(const FBPNode& Node, const FString& ExecPinName)
 {
 	const FBPPin* Pin = Node.FindPin(ExecPinName, true);
-	if (!Pin || bFailed)
+	if (!Pin || HasFailed())
 		return;
 	for (const FBPLink& Link : Graph.Links)
 	{
@@ -1261,7 +2043,7 @@ void FBlueprintExecContext::ScheduleDelay(const FBPNode& Node, const FString& Ex
 
 void FBlueprintExecContext::ExecuteNode(const FBPNode& Node)
 {
-	if (bFailed)
+	if (HasFailed())
 		return;
 	if (++Steps > MaxSteps)
 	{
@@ -1301,7 +2083,8 @@ void FBlueprintGraphRuntime::RunConstructionScript(AActor* Actor)
 		const FBPGraph& Graph = Chain[Index]->ConstructionScript;
 		if (const FBPNode* Entry = FindNodeOfType(Graph, "ConstructionScript"))
 		{
-			FBlueprintExecContext Ctx(Actor, Graph, nullptr);
+			// 묶음을 넘겨야 Construction Script에서도 이 BP의 함수를 부를 수 있다.
+			FBlueprintExecContext Ctx(Actor, Graph, Chain[Index]);
 			Ctx.ExecuteNode(*Entry);
 		}
 	}
