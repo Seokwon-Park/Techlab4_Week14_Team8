@@ -21,6 +21,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceFile.h"
 #include "Animation/BlendSpace1D.h"
+#include "Animation/BlendSpace2D.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetUtils.h"
 
@@ -368,6 +369,7 @@ void UAssetManager::RefreshAssetPaths(const fs::path& OldPath, const fs::path& N
 		auto NoOp = [](auto*) {};
 		RekeyMap(Self.AnimSequenceMap, NoOp);
 		RekeyMap(Self.BlendSpaceMap, NoOp);
+		RekeyMap(Self.BlendSpace2DMap, NoOp);
 		RekeyMap(Self.ParticleSystemMap, NoOp);
 	}
 
@@ -585,6 +587,7 @@ void UAssetManager::Shutdown()
 	Get().SoundMap.Empty();
 	Get().AnimSequenceMap.Empty();
 	Get().BlendSpaceMap.Empty();
+	Get().BlendSpace2DMap.Empty();
 }
 
 
@@ -924,6 +927,29 @@ UBlendSpace1D* UAssetManager::LoadBlendSpace(const FString& Path)
 	}
 
 	Get().BlendSpaceMap[Key] = BlendSpace;
+	return BlendSpace;
+}
+
+UBlendSpace2D* UAssetManager::LoadBlendSpace2D(const FString& Path)
+{
+	const FString Key = MakeLookupKey(Path);
+	if (UBlendSpace2D** Found = Get().BlendSpace2DMap.Find(Key))
+	{
+		return *Found;
+	}
+
+	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
+	UBlendSpace2D* BlendSpace = NewObject<UBlendSpace2D>();
+
+	FString Error;
+	if (!BlendSpaceFile::Read(std::filesystem::path(FilePath.empty() ? Path : FilePath), *BlendSpace, Error))
+	{
+		HTR_LOG(Warning, "Failed to load BlendSpace 2D: {} ({})", Path, Error);
+		delete BlendSpace;
+		return nullptr;
+	}
+
+	Get().BlendSpace2DMap[Key] = BlendSpace;
 	return BlendSpace;
 }
 

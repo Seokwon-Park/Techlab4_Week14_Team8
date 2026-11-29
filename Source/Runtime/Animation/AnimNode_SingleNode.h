@@ -3,6 +3,7 @@
 #include "AnimationAsset.h"
 #include "AnimNode_SequencePlayer.h"
 #include "AnimNode_BlendSpacePlayer.h"
+#include "AnimNode_BlendSpace2DPlayer.h"
 #include "UObject/Casts.h"
 
 struct FAnimNode_SingleNode : public FAnimNode_Base
@@ -17,6 +18,7 @@ public:
         ActivePlayer = nullptr;
         SequencePlayer.Sequence = nullptr;
         BlendSpacePlayer.BlendSpace = nullptr;
+        BlendSpace2DPlayer.BlendSpace = nullptr;
 
         if (auto* Sequence = Cast<UAnimSequence>(Asset))
         {
@@ -35,23 +37,40 @@ public:
 
             ActivePlayer = &BlendSpacePlayer;
         }
+        else if (auto* BlendSpace2D = Cast<UBlendSpace2D>(Asset))
+        {
+            BlendSpace2DPlayer.BlendSpace = BlendSpace2D;
+            BlendSpace2DPlayer.Phase = 0.0f;
+            BlendSpace2DPlayer.PlayRate = PlayRate;
+
+            ActivePlayer = &BlendSpace2DPlayer;
+        }
     }
 
     void SetBlendSpaceInput(float Value)
     {
         BlendSpacePlayer.X = Value;
+        BlendSpace2DPlayer.X = Value;
+    }
+
+    // BlendSpace 2D의 세로축 입력. 1D는 쓰지 않는다.
+    void SetBlendSpaceInputY(float Value)
+    {
+        BlendSpace2DPlayer.Y = Value;
     }
 
     void SetLooping(bool bLoop)
     {
         SequencePlayer.bLooping = bLoop;
         BlendSpacePlayer.bLooping = bLoop;
+        BlendSpace2DPlayer.bLooping = bLoop;
     }
 
     void SetPlayRate(float Rate)
     {
         SequencePlayer.PlayRate = Rate;
         BlendSpacePlayer.PlayRate = Rate;
+        BlendSpace2DPlayer.PlayRate = Rate;
     }
 
     float GetLength() const
@@ -59,6 +78,11 @@ public:
         if (SequencePlayer.Sequence && SequencePlayer.Sequence->GetDataModel())
         {
             return SequencePlayer.Sequence->GetDataModel()->GetPlayLength();
+        }
+
+        if (BlendSpace2DPlayer.BlendSpace)
+        {
+            return BlendSpace2DPlayer.GetLength();
         }
 
         FBlendSample A;
@@ -79,7 +103,7 @@ public:
     {
         return SequencePlayer.Sequence 
             ? SequencePlayer.CurrentTime 
-            : BlendSpacePlayer.Phase * GetLength();
+            : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.Phase : BlendSpacePlayer.Phase) * GetLength();
     }
 
     void SetPosition(float Time)
@@ -89,6 +113,7 @@ public:
         BlendSpacePlayer.Phase = Length > 0.0f 
             ? FMath::Clamp(Time / Length, 0.0f, 1.0f) 
             : 0.0f;
+        BlendSpace2DPlayer.Phase = BlendSpacePlayer.Phase;
     }
 
     void Initialize(const FAnimationInitializeContext& Context) override
@@ -104,8 +129,10 @@ public:
         if (ActivePlayer && bPlaying)
         {
             ActivePlayer->Update(Context);
-            const bool bLoop = SequencePlayer.Sequence ? SequencePlayer.bLooping : BlendSpacePlayer.bLooping;
-            const float Rate = SequencePlayer.Sequence ? SequencePlayer.PlayRate : BlendSpacePlayer.PlayRate;
+            const bool bLoop = SequencePlayer.Sequence ? SequencePlayer.bLooping
+                : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.bLooping : BlendSpacePlayer.bLooping);
+            const float Rate = SequencePlayer.Sequence ? SequencePlayer.PlayRate
+                : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.PlayRate : BlendSpacePlayer.PlayRate);
             if (!bLoop && ((Rate > 0.0f && GetCurrentTime() >= GetLength()) || (Rate < 0.0f && GetCurrentTime() <= 0.0f)))
             {
                 bPlaying = false;
@@ -128,6 +155,7 @@ public:
 private:
     FAnimNode_SequencePlayer SequencePlayer;
     FAnimNode_BlendSpacePlayer BlendSpacePlayer;
+    FAnimNode_BlendSpace2DPlayer BlendSpace2DPlayer;
 
     FAnimNode_Base* ActivePlayer = nullptr;
 };
