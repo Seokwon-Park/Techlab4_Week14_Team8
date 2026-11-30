@@ -53,6 +53,13 @@ public:
 	FBox GetWorldBounds() const;
 	FBox GetChunkWorldBounds(int32 ChunkIndex) const;
 
+	// 청크 쿼드트리 (암시적). 레벨 0 = 청크 하나, 레벨이 오를 때마다 2×2 노드를 합친다. 맨 위 레벨은 노드 1개(지형 전체).
+	// 청크가 격자라서 노드는 (Level, X, Y)로 정해지고, 레벨마다 박스 배열만 둔다 (텍스처 밉맵과 같은 모양)
+	int32 GetQuadLevelCount() const { return QuadLevels.Num(); }
+	int32 GetQuadNodeCountX(int32 Level) const { return QuadLevels[Level].CountX; }
+	int32 GetQuadNodeCountY(int32 Level) const { return QuadLevels[Level].CountY; }
+	FBox GetQuadNodeWorldBounds(int32 Level, int32 X, int32 Y) const;
+
 	// 렌더 컬링용 지형 AABB (액터 기준 로컬). LoadHeightmap에서 계산한다.
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
@@ -106,6 +113,15 @@ protected:
 	TArray<FTerrainIndexRange> IndexRanges;
 	int32 LODCount = 0;
 	TArray<FTerrainChunk> Chunks;
+
+	struct FQuadLevel
+	{
+		int32 CountX = 0;
+		int32 CountY = 0;
+		TArray<FBox> Bounds;   // 액터 로컬. [Y * CountX + X]
+	};
+	TArray<FQuadLevel> QuadLevels;
+	void BuildQuadTree();
 
 	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);
 };
