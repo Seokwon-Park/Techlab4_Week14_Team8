@@ -2,7 +2,6 @@
 #include "Components/PathFollowingComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
-#include "GameFramework/PlayerController.h"
 #include "AI/Navigation/NavigationSubsystem.h"
 #include "Debug/DrawDebugHelpers.h"
 #include "Engine/World.h"
@@ -28,8 +27,7 @@ UPathFollowingComponent::UPathFollowingComponent()
 
 APawn* UPathFollowingComponent::GetControlledPawn() const
 {
-	const APlayerController* Controller = Cast<APlayerController>(GetOwner());
-	return Controller ? Controller->GetPawn() : nullptr;
+	return Cast<APawn>(GetOwner());
 }
 
 bool UPathFollowingComponent::GetPawnFootLocation(FVector& OutLocation) const
@@ -41,7 +39,10 @@ bool UPathFollowingComponent::GetPawnFootLocation(FVector& OutLocation) const
 	OutLocation = Pawn->GetActorLocation();
 	// FindPath의 수직 탐색 범위가 ±0.3m라서 캡슐 중심이 아니라 발 위치로 질의한다
 	if (const ACharacter* Character = Cast<ACharacter>(Pawn); Character && Character->CapsuleComponent)
+	{
+		OutLocation = Character->CapsuleComponent->GetWorldLocation();
 		OutLocation.Z -= Character->CapsuleComponent->GetScaledCapsuleHalfHeight();
+	}
 	return true;
 }
 
@@ -69,6 +70,7 @@ bool UPathFollowingComponent::RequestMoveTo(const FVector& Goal)
 
 	// 0번 점은 출발점이다
 	SegmentIndex = std::min(1, Path.Points.Num() - 1);
+	NavigationRevision = Navigation->GetNavigationRevision();
 	bMoving = true;
 	BlockTimer = 0.0f;
 	BlockCheckLocation = Start;
@@ -94,7 +96,15 @@ void UPathFollowingComponent::TickComponent(float DeltaTime)
 	if (!bMoving)
 		return;
 
-	DrawDebugNavPath(GetWorld(), RequestedGoal, Path, AcceptanceRadius * CmToWorld);
+	UWorld* World = GetWorld();
+	const FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
+	if (!Navigation || NavigationRevision != Navigation->GetNavigationRevision())
+	{
+		Finish(EPathFollowingResult::Aborted);
+		return;
+	}
+
+	DrawDebugNavPath(World, RequestedGoal, Path, AcceptanceRadius * CmToWorld);
 
 	APawn* Pawn = GetControlledPawn();
 	FVector Foot;
