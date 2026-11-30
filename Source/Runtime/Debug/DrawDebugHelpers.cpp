@@ -65,6 +65,7 @@ namespace
 		const FVector4 FillColor(0.1f, 0.8f, 0.2f, 0.35f);
 		const FVector4 PolyEdgeColor(0.3f, 1.0f, 0.4f, 0.6f);
 		const FVector4 BoundaryColor(0.0f, 0.9f, 1.0f, 1.0f);
+		const FVector4 TilePortalColor(1.0f, 0.65f, 0.15f, 1.0f);
 
 		const TArray<FVector>& V = Geometry.Vertices;
 		const TArray<uint32>& I = Geometry.TriangleIndices;
@@ -83,6 +84,10 @@ namespace
 		for (int32 e = 0; e + 1 < Geometry.BoundaryEdges.Num(); e += 2)
 		{
 			LineBatcher.AddLine(Geometry.BoundaryEdges[e] + Offset, Geometry.BoundaryEdges[e + 1] + Offset, BoundaryColor);
+		}
+		for (int32 e = 0; e + 1 < Geometry.TilePortalEdges.Num(); e += 2)
+		{
+			LineBatcher.AddLine(Geometry.TilePortalEdges[e] + Offset, Geometry.TilePortalEdges[e + 1] + Offset, TilePortalColor);
 		}
 	}
 }
