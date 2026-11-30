@@ -1,7 +1,11 @@
 #include "EnginePCH.h"
 
 #include "Asset/AssetManager.h"
+#include "Math/Frustum.h"
 #include "Render/RenderPacket.h"
+
+#include <algorithm>
+#include <cmath>
 
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/Terrain.h"
@@ -26,9 +30,12 @@ FBox UTerrainComponent::CalcLocalBounds() const
 
 void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext)
 {
+	VisibleChunkCount = 0;
+
 	const ATerrain* Terrain = GetTerrain();
 	if (!Terrain || !Terrain->HasHeightData())
 	{
+		ChunkVisible.Empty();
 		return;
 	}
 
@@ -39,16 +46,175 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 	}
 
 	const TArray<FTerrainChunk>& Chunks = Terrain->GetChunks();
+	ChunkVisible.SetNum(Chunks.Num());
+	UpdateChunkLODs(*Terrain, ViewContext.CameraPosition);
+
+	const FFrustumPlanes Frustum = ExtractFrustumPlanes(ViewContext.ViewProjection);
+
+	// 1) 지형 전체를 먼저 검사한다. 완전히 안쪽이면 청크 검사를 건너뛰고,
+	//    지형이 이미 안쪽에 있는 평면은 마스크에서 지워져 청크가 다시 검사하지 않는다.
+	uint32 TerrainMask = FrustumAllPlanesMask;
+	const EFrustumTest TerrainTest = ClassifyBoxInFrustum(Terrain->GetWorldBounds(), Frustum, TerrainMask);
+
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
+		// 2) 청크 검사
+		bool bVisible = (TerrainTest == EFrustumTest::Inside);
+		if (TerrainTest == EFrustumTest::Intersect)
+		{
+			uint32 ChunkMask = TerrainMask;   // 청크마다 지형 마스크에서 다시 시작한다
+			bVisible = ClassifyBoxInFrustum(Terrain->GetChunkWorldBounds(ChunkIndex), Frustum, ChunkMask) != EFrustumTest::Outside;
+		}
+		ChunkVisible[ChunkIndex] = bVisible ? 1 : 0;
+		if (!bVisible)
+			continue;
+
+		++VisibleChunkCount;   // 청크당 패킷 1개 = 지형 드로우 콜 수
+
 		const FTerrainChunk& Chunk = Chunks[ChunkIndex];
+		const int32 LOD = ChunkLODs[ChunkIndex];
+		const FTerrainIndexRange Range = Terrain->GetIndexRange(LOD, ComputeEdgeMask(*Terrain, ChunkIndex));
+		if (Range.Count == 0)
+			continue;   // IndexCount 0은 "IB 전체"라는 뜻이라 그리면 안 된다
 
 		FRenderPacket& Packet = RenderQueue.AddDefaulted_GetRef();
 		Packet.Proxy = GetSceneProxy();
-
 		Packet.VertexFactory = &Chunk.VertexFactory;
 		Packet.Material = Material;
-		Packet.IndexCount = 0;
-		Packet.LODIndex = static_cast<uint8>(Terrain->GetChunkLOD(ChunkIndex));
+		Packet.StartIndex = Range.Start;
+		Packet.IndexCount = Range.Count;
+		// 정렬 키는 하위 2비트(0~3)만 본다. 순서에만 영향이 있고 그리는 결과는 같다.
+		Packet.LODIndex = static_cast<uint8>(LOD);
 	}
+}
+
+int32 UTerrainComponent::GetVisibleChunkCount() const
+{
+	return VisibleChunkCount;
+}
+
+bool UTerrainComponent::IsChunkVisible(int32 ChunkIndex) const
+{
+	return ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && ChunkVisible[ChunkIndex] != 0;
+}
+
+void UTerrainComponent::ResetChunkVisibility()
+{
+	VisibleChunkCount = 0;
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
+	{
+		ChunkVisible[ChunkIndex] = 0;
+	}
+}
+
+int32 UTerrainComponent::GetChunkLOD(int32 ChunkIndex) const
+{
+	return (ChunkIndex >= 0 && ChunkIndex < ChunkLODs.Num()) ? ChunkLODs[ChunkIndex] : 0;
+}
+
+void UTerrainComponent::UpdateChunkLODs(const ATerrain& Terrain, const FVector& CameraPosition)
+{
+	const int32 ChunkCount = Terrain.GetChunks().Num();
+	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const int32 CountX = Coords.GetChunkCountX();
+	const int32 CountY = Coords.GetChunkCountY();
+	const int32 MaxLOD = std::max(Terrain.GetLODCount() - 1, 0);
+	const float LOD0Distance = static_cast<float>(Coords.ChunkQuads) * Coords.GetWorldCellSize() * LODDistanceScale;
+
+	ChunkLODs.SetNum(ChunkCount);
+
+	// 1) 카메라에서 청크 AABB까지 가장 가까운 거리로 LOD를 고른다.
+	//    중심 거리를 쓰면 카메라 바로 밑의 큰 청크가 멀다고 판정돼 거칠어진다.
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkCount; ++ChunkIndex)
+	{
+		const FBox Box = Terrain.GetChunkWorldBounds(ChunkIndex);
+		const float DX = std::max({ Box.Min.X - CameraPosition.X, 0.0f, CameraPosition.X - Box.Max.X });
+		const float DY = std::max({ Box.Min.Y - CameraPosition.Y, 0.0f, CameraPosition.Y - Box.Max.Y });
+		const float DZ = std::max({ Box.Min.Z - CameraPosition.Z, 0.0f, CameraPosition.Z - Box.Max.Z });
+		const float Distance = std::sqrt(DX * DX + DY * DY + DZ * DZ);
+
+		// 거리가 LOD0Distance, 2배, 4배 ... 를 넘을 때마다 한 단계씩 거칠게
+		int32 LOD = 0;
+		float Threshold = LOD0Distance;
+		while (LOD < MaxLOD && Distance >= Threshold)
+		{
+			++LOD;
+			Threshold *= 2.0f;
+		}
+		ChunkLODs[ChunkIndex] = static_cast<uint8>(LOD);
+	}
+
+	if (CountX * CountY != ChunkCount)
+		return;   // 청크 배열이 좌표와 안 맞으면 이웃을 찾을 수 없다
+
+	// 2) 이웃보다 2 이상 거칠면 이웃 + 1로 내린다 (세밀한 쪽으로만 고친다).
+	//    값이 줄기만 하므로 반드시 끝나고, 거리 기반 LOD는 부드러워 보통 1~2번이면 멈춘다.
+	bool bChanged = true;
+	while (bChanged)
+	{
+		bChanged = false;
+		for (int32 ChunkY = 0; ChunkY < CountY; ++ChunkY)
+		{
+			for (int32 ChunkX = 0; ChunkX < CountX; ++ChunkX)
+			{
+				const int32 Index = ChunkY * CountX + ChunkX;
+				auto ClampTo = [&](int32 NeighborX, int32 NeighborY)
+				{
+					if (NeighborX < 0 || NeighborX >= CountX || NeighborY < 0 || NeighborY >= CountY)
+						return;
+					const uint8 Limit = static_cast<uint8>(ChunkLODs[NeighborY * CountX + NeighborX] + 1);
+					if (ChunkLODs[Index] > Limit)
+					{
+						ChunkLODs[Index] = Limit;
+						bChanged = true;
+					}
+				};
+				ClampTo(ChunkX, ChunkY + 1);
+				ClampTo(ChunkX + 1, ChunkY);
+				ClampTo(ChunkX, ChunkY - 1);
+				ClampTo(ChunkX - 1, ChunkY);
+			}
+		}
+	}
+}
+
+uint32 UTerrainComponent::ComputeEdgeMask(const ATerrain& Terrain, int32 ChunkIndex) const
+{
+	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const int32 CountX = Coords.GetChunkCountX();
+	const int32 CountY = Coords.GetChunkCountY();
+	if (CountX <= 0 || CountX * CountY != ChunkLODs.Num())
+		return 0;
+
+	// 청크 번호는 BuildRenderResources가 Y 바깥, X 안쪽 순서로 만들었다
+	const int32 ChunkX = ChunkIndex % CountX;
+	const int32 ChunkY = ChunkIndex / CountX;
+	const uint8 MyLOD = ChunkLODs[ChunkIndex];
+
+	// 이웃이 나보다 거칠면 그 방향 비트를 켠다. 지형 바깥(이웃 없음)은 0
+	auto IsCoarser = [&](int32 NeighborX, int32 NeighborY)
+	{
+		if (NeighborX < 0 || NeighborX >= CountX || NeighborY < 0 || NeighborY >= CountY)
+			return false;
+		return ChunkLODs[NeighborY * CountX + NeighborX] > MyLOD;
+	};
+
+	uint32 Mask = 0;
+	if (IsCoarser(ChunkX, ChunkY + 1))
+	{
+		Mask |= TerrainEdge_North;
+	}
+	if (IsCoarser(ChunkX + 1, ChunkY))
+	{
+		Mask |= TerrainEdge_East;
+	}
+	if (IsCoarser(ChunkX, ChunkY - 1))
+	{
+		Mask |= TerrainEdge_South;
+	}
+	if (IsCoarser(ChunkX - 1, ChunkY))
+	{
+		Mask |= TerrainEdge_West;
+	}
+	return Mask;
 }

@@ -4,11 +4,13 @@
 #include "Core/EngineTimer.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 #include "Input/InputSystem.h"
 #include "Script/LuaActorRef.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Physics/PhysicsScene.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraShakeBase.h"
 
@@ -218,6 +220,46 @@ namespace LuaBindingsDetail
 				}
 
 				return Hit.ImpactPoint;
+			});
+
+		Lua.set_function("PhysicsRaycast",
+			[](sol::this_environment Env, const FVector& Origin,
+				const FVector& Direction, float MaxDistance) -> sol::optional<FVector>
+			{
+				AActor* Owner = OwnerFromEnv(Env);
+				UWorld* World = Owner ? Owner->GetWorld() : nullptr;
+				FPhysicsScene* Physics = World ? World->GetPhysicsScene() : nullptr;
+				if (!Physics || MaxDistance <= 0.0f || Direction.Dot(Direction) <= 0.0000001f)
+					return sol::nullopt;
+
+				const FRay Ray{ Origin, Direction.Normalized() };
+				FHitResult Hit;
+				if (!Physics->Raycast(Ray, MaxDistance, Hit, Owner))
+					return sol::nullopt;
+
+				return Hit.ImpactPoint;
+			});
+
+		Lua.set_function("SetMouseCursorVisible",
+			[](sol::this_environment Env, bool bVisible)
+			{
+				UWorld* World = WorldFromEnv(Env, "SetMouseCursorVisible");
+				if (APlayerController* PC = World->GetPlayerController())
+				{
+					PC->bShowMouseCursor = bVisible;
+				}
+			});
+
+		Lua.set_function("GetPlayerPawn",
+			[](sol::this_environment Env) -> sol::optional<FLuaActorRef>
+			{
+				UWorld* World = WorldFromEnv(Env, "GetPlayerPawn");
+				APlayerController* Controller = World->GetPlayerController();
+				APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+				if (!Pawn)
+					return sol::nullopt;
+
+				return FLuaActorRef::Make(Pawn);
 			});
 
 		// Tick(dt)의 dt를 쓰는 게 원칙. 코루틴처럼 dt를 못 받는 곳에서만 쓴다
