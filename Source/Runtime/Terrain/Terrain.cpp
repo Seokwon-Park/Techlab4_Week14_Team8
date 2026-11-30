@@ -6,6 +6,7 @@
 #include "Render/RenderDevice.h"
 #include "Terrain/TerrainSubsystem.h"
 #include "Engine/World.h"
+#include "Collision/Ray.h"
 
 ATerrain::ATerrain()
 {
@@ -62,6 +63,63 @@ void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& Out
 				Coords.SampleIndex(X + 1, Y + 1));  // RightUp
 		}
 	}
+}
+
+bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
+{
+	if (!HasHeightData())
+		return false;
+
+	// 정점 위치는 BuildChunk와 똑같이 멤버 Coordinates(Origin 0)로 만든다 = 액터 로컬
+	const FTerrainCoordinates& Coords = Coordinates;
+	const int32 Quads = Coords.ChunkQuads;
+	const FPreparedRay PreparedRay(LocalRay);
+	bool bHit = false;
+
+	for (const FTerrainChunk& Chunk : Chunks)
+	{
+		// 평평한 청크는 Z 두께가 0이라 살짝 늘려서 박스 판정이 빠지지 않게 한다
+		FVector BoxMin = Chunk.Bounds.Min;
+		FVector BoxMax = Chunk.Bounds.Max;
+		BoxMin.Z -= 0.01f;
+		BoxMax.Z += 0.01f;
+
+		float BoxT = 0.0f;
+		if (!RayIntersectsAABB(PreparedRay, BoxMin, BoxMax, BoxT) || BoxT >= InOutNearestT)
+			continue;
+
+		const int32 BaseX = Chunk.ChunkX * Quads;
+		const int32 BaseY = Chunk.ChunkY * Quads;
+		auto Vertex = [&](int32 X, int32 Y)
+		{
+			return Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
+		};
+
+		for (int32 Y = BaseY; Y < BaseY + Quads; ++Y)
+		{
+			for (int32 X = BaseX; X < BaseX + Quads; ++X)
+			{
+				const FVector LeftDown = Vertex(X, Y);
+				const FVector RightDown = Vertex(X + 1, Y);
+				const FVector LeftUp = Vertex(X, Y + 1);
+				const FVector RightUp = Vertex(X + 1, Y + 1);
+
+				// AppendTerrainQuadIndices와 같은 대각선(LeftDown–RightUp)으로 나눈다
+				float T = 0.0f;
+				if (RayIntersectsTriangle(LocalRay, LeftDown, RightDown, RightUp, T) && T < InOutNearestT)
+				{
+					InOutNearestT = T;
+					bHit = true;
+				}
+				if (RayIntersectsTriangle(LocalRay, LeftDown, RightUp, LeftUp, T) && T < InOutNearestT)
+				{
+					InOutNearestT = T;
+					bHit = true;
+				}
+			}
+		}
+	}
+	return bHit;
 }
 
 void ATerrain::Release()

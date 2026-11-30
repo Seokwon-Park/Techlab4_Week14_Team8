@@ -28,6 +28,12 @@ FBox UTerrainComponent::CalcLocalBounds() const
 	return Super::CalcLocalBounds();
 }
 
+bool UTerrainComponent::LineTraceComponentLocal(const FRay& LocalRay, float& OutT)
+{
+	const ATerrain* Terrain = GetTerrain();
+	return Terrain && Terrain->LineTraceLocal(LocalRay, OutT);
+}
+
 void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext)
 {
 	VisibleChunkCount = 0;

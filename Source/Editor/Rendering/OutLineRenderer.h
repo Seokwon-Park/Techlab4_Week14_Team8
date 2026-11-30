@@ -26,6 +26,9 @@ public:
 	void OnRender(const FOutline& InOutline, const FMatrix& ViewProj, const FViewportSettings& Viewport);
 
 private:
+	// 지형은 청크 VB 여러 개 + 공유 IB라서 메시 경로와 따로 그린다
+	void RenderTerrain(const class ATerrain& Terrain, const FMatrix& World, const FMatrix& ViewProj, const FViewportSettings& Viewport);
+
 	FRenderer* Renderer;
 
 	FShaderProgram* Shader;
