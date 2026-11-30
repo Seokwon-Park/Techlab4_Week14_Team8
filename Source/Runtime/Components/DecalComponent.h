@@ -28,6 +28,7 @@ public:
 	FMatrix GetDecalVP() { return DecalViewProj; }
 
 	float GetFade() const { return Fade; }
+	void SetFade(float InFade) { Fade = InFade; }
 
 	FAABB GetWorldAABB() const;
 	FOBB GetWorldOBB() const;
