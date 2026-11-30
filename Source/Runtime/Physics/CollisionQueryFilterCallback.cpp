@@ -32,7 +32,8 @@ physx::PxQueryHitType::Enum FCollisionQueryFilterCallback::preFilter(const physx
 	if (bBlockingOnly)
 	{
 		// 스켈레탈 본 바디는 제외한다. 카메라가 캐릭터 래그돌에 걸리지 않게 한다
-		const bool bShapeOrMesh = Cast<UShapeComponent>(Component) || Component->GetMeshData();
+		const bool bShapeOrMesh = Cast<UShapeComponent>(Component) || Component->GetMeshData() ||
+			Shape->getGeometryType() == physx::PxGeometryType::eHEIGHTFIELD;
 		if (!Component->bBlockComponent || !bShapeOrMesh)
 		{
 			return physx::PxQueryHitType::eNONE;
