@@ -9,6 +9,7 @@
 #include "Material.generated.h"
 
 class FShader;
+class IMaterialPassOverride;
 
 enum class EMaterialParamLayout
 {
@@ -104,6 +105,10 @@ public:
 	float EmissiveIntensity = 0.0f; // > 0이면 GBuffer Unlit 발광(HDR) 강도로 사용
 	FVector2 UVScrollSpeed = FVector2(0.0f, 0.0f);
 	bool bFlipNormalY = false;
+
+	// [Week14 B] 자기 셰이더·추가 리소스를 메시 패스에 끼워 넣는 객체 (지형 FTerrainMaterial). 저장하지 않고, 소유하지 않는다.
+	// CopyPropertiesFrom은 복사하지 않는다. 인스턴스를 만든 쪽이 직접 넣는다.
+	const IMaterialPassOverride* PassOverride = nullptr;
 
 	bool bIsInstance = false;
 

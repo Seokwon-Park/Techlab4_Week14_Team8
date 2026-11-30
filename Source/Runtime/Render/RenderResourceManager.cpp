@@ -204,6 +204,37 @@ FShaderProgram* FRenderResourceManager::GetShaderProgram(const FString& InPath)
 	return nullptr;
 }
 
+FShaderProgram* FRenderResourceManager::GetShaderProgramVariant(const FString& Path, const char* Macro)
+{
+	FRenderResourceManager& Self = Get();
+	const FString Key = Macro ? Path + "#" + Macro : Path;
+	if (TUniquePtr<FShaderProgram>* Found = Self.ShaderProgramMap.Find(Key))
+		return Found->get();   // 실패한 변형은 빈 항목으로 남아 있어서 매 프레임 다시 컴파일하지 않는다
+
+	const D3D_SHADER_MACRO Defines[] = { { Macro, "1" }, { nullptr, nullptr } };   // Macro가 nullptr이면 첫 항목이 끝 표시라 매크로 없음
+	FString VSCSOPath;
+	FString PSCSOPath;
+	FShaderByteCode VSCode = RenderUtil::GetOrCompile(Path, "mainVS", EShaderType::Vertex, VSCSOPath, Defines);
+	FShaderByteCode PSCode = RenderUtil::GetOrCompile(Path, "mainPS", EShaderType::Pixel, PSCSOPath, Defines);
+	TUniquePtr<FVertexShader> VS = VSCode.IsValid() ? RenderCommand::CreateVertexShader(VSCode) : nullptr;
+	TUniquePtr<FPixelShader> PS = PSCode.IsValid() ? RenderCommand::CreatePixelShader(PSCode) : nullptr;
+	if (!VS || !VS->IsValid() || !PS || !PS->IsValid())
+	{
+		HTR_LOG(Error, "[Shader] variant compile failed: {}", Key);
+		Self.ShaderProgramMap[Key] = nullptr;
+		return nullptr;
+	}
+
+	TUniquePtr<FShaderProgram> Program = MakeUnique<FShaderProgram>(VS.get(), PS.get());
+	Program->Name = Key;
+	FShaderProgram* Result = Program.get();
+	Self.VertexShaderMap[Key + "#VS"] = std::move(VS);
+	Self.PixelShaderMap[Key + "#PS"] = std::move(PS);
+	Self.ShaderProgramMap[Key] = std::move(Program);
+	HTR_LOG(Info, "[Shader] loaded variant: {}", Key);
+	return Result;
+}
+
 
 
 void FRenderResourceManager::LoadOrCompileShader(const FString& Path)
