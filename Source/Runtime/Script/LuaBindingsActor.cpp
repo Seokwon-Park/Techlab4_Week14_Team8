@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Character.h"
 #include "Script/LuaActorRef.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
@@ -264,6 +265,11 @@ namespace LuaBindingsDetail
 			"ResetCameraLag", [](const FLuaActorRef& Ref)
 			{
 				CameraArm(Ref).ResetCameraLag();
+			},
+			"RequestMoveTo", [](const FLuaActorRef& Ref, const FVector& Goal) -> bool
+			{
+				auto* Character = Cast<ACharacter>(&Deref(Ref));
+				return Character && Character->RequestMoveTo(Goal);
 			}
 		);
 

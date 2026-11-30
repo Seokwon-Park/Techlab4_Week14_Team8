@@ -7,6 +7,7 @@
 class USkeletalMeshComponent;
 class UCapsuleComponent;
 class UCharacterMovementComponent;
+class UPathFollowingComponent;
 struct FHitResult;
 
 UCLASS()
@@ -16,6 +17,7 @@ class ACharacter : public APawn
 
 public:
 	ACharacter();
+	bool RequestMoveTo(const FVector& Goal);
 	virtual void AddControllerYawInput(float Value) override;
 	virtual void AddControllerPitchInput(float Value) override;
 
@@ -32,4 +34,10 @@ public:
 	bool IsFalling() const;
 	// 공중에서 바닥에 닿은 순간 (점프 착지, 떨어진 뒤 착지 모두)
 	virtual void Landed(const FHitResult& Hit) {}
+
+protected:
+	void Move(const FInputActionValue& Value) override;
+
+private:
+	UPathFollowingComponent* PathFollowingComponent = nullptr;
 };

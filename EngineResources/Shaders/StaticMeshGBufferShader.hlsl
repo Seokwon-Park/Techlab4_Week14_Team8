@@ -94,12 +94,19 @@ GBUFFER_OUTPUT mainPS(PS_INPUT Input, bool bFrontFace : SV_IsFrontFace)
         Normal = ResolveWorldNormal(Input.WorldNormal, Input.WorldTangent, MapNormal);
     }
 
-    // 현재 UMaterial에는 Metallic/Roughness 값이 없어 임시 상수를 쓴다.
-    Output.BaseColorMetallic = float4(LinearAlbedo, 0.0f);
-    // bReceiveShadow가 꺼진 물체는 w를 음수(-Roughness - 1)로 저장한다. Deferred 조명이 그림자 마스크를 무시한다.
-    const float Roughness = 0.8f;
-    // Unlit 머티리얼은 노멀을 0으로 남긴다. DeferredLightingShader가 이 픽셀은 조명 없이 알베도를 그대로 쓴다.
-    if (MaskParams.y > 0.5f) Normal = float3(0.0f, 0.0f, 0.0f);
-    Output.NormalRoughness = float4(Normal, Input.ReceiveShadow > 0.5f ? Roughness : -Roughness - 1.0f);
+    // MaskParams.z: Metallic, MaskParams.w: Roughness (기본값 0.0 / 0.8)
+    const float Metallic = saturate(MaskParams.z);
+    const float Roughness = clamp(MaskParams.w > 0.0f ? MaskParams.w : 0.8f, 0.03f, 1.0f);
+    Output.BaseColorMetallic = float4(LinearAlbedo, Metallic);
+    // Unlit/Emissive 머티리얼은 노멀을 0으로 두고, FP16인 NormalRoughness.w에 발광 배율(HDR)을 실어 보낸다.
+    if (MaskParams.y > 0.5f)
+    {
+        Output.NormalRoughness = float4(0.0f, 0.0f, 0.0f, MaskParams.y);
+    }
+    else
+    {
+        // bReceiveShadow가 꺼진 물체는 w를 음수(-Roughness - 1)로 저장한다. Deferred 조명이 그림자 마스크를 무시한다.
+        Output.NormalRoughness = float4(Normal, Input.ReceiveShadow > 0.5f ? Roughness : -Roughness - 1.0f);
+    }
     return Output;
 }

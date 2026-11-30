@@ -40,6 +40,9 @@ public:
 	void AddPitchInput(float Value);
 
 	FRotator ControlRotation;
+	// true면 플레이 중에도 커서를 보이게 두고 중앙에 고정하지 않는다 (UE APlayerController::bShowMouseCursor)
+	UPROPERTY(EditAnywhere)
+	bool bShowMouseCursor = false;
 	//PCM을 만들고 주인을 알려준다.
 	void SpawnPlayerCameraManager();
 	//Wolrd Tick으로부터 전달

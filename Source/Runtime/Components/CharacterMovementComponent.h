@@ -100,6 +100,9 @@ public:
 	// 바닥에 있을 때만 JumpZVelocity로 위로 띄우고 Falling으로 바꾼다. 뛰었으면 true
 	bool DoJump();
 
+	// 순간이동 뒤에 이전 속도와 바닥 정보를 버린다. 다음 Tick에 바닥을 찾아 착지한다
+	void OnTeleported();
+
 protected:
 	// UE: 입력 벡터를 가속도로 바꾼 뒤 PerformMovement
 	void ControlledCharacterMove(const FVector& InputVector, float DeltaTime);

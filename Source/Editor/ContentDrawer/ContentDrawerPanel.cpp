@@ -1716,6 +1716,10 @@ void FContentDrawerPanel::DrawAssetGrid()
 			{
 				OnOpenWidget(Entry.PathString);
 			}
+			else if (Entry.Category == EAssetCategory::Level && OnOpenLevel)
+			{
+				OnOpenLevel(Entry.PathString);
+			}
 			else if ((Entry.Path.extension() == ".obj" || FFbxMeshBake::IsBakedPath(Entry.PathString)
 				|| MaterialFile::IsMaterialPath(Entry.PathString) || PhysicalMaterialFile::IsPhysicalMaterialPath(Entry.PathString)
 				|| Entry.Category == EAssetCategory::Animation || Entry.Category == EAssetCategory::BlendSpace
@@ -1747,6 +1751,7 @@ namespace
 		ParticleSystem,
 		InputAction,
 		InputMappingContext,
+		Level,
 		BlendSpace,			// 스켈레탈 메시 우클릭에서만 만든다
 		AnimBlueprint,		// 스켈레탈 메시 우클릭에서만 만든다
 	};
@@ -1770,6 +1775,7 @@ namespace
 		{ "Particle System",       ECreateAction::ParticleSystem,      EAssetCategory::Particle,            "FX",             true,  nullptr },
 		{ "Input Action",          ECreateAction::InputAction,         EAssetCategory::InputAction,         "Input",          false, nullptr },
 		{ "Input Mapping Context", ECreateAction::InputMappingContext, EAssetCategory::InputMappingContext, "Input",          false, nullptr },
+		{ "Level",                 ECreateAction::Level,               EAssetCategory::Level,               "Level",          true,  nullptr },
 		{ "Widget Blueprint",      ECreateAction::Widget,              EAssetCategory::Widget,              "User Interface", true,  nullptr },
 	};
 
@@ -1822,6 +1828,7 @@ void FContentDrawerPanel::DrawCreateMenu()
 		case ECreateAction::ParticleSystem:      strcpy_s(NewAssetName, "NewParticleSystem"); bOpenCreateParticle = true; break;
 		case ECreateAction::InputAction:         strcpy_s(NewAssetName, "IA_NewAction"); bOpenCreateInputAction = true; break;
 		case ECreateAction::InputMappingContext: strcpy_s(NewAssetName, "IMC_NewContext"); bOpenCreateInputContext = true; break;
+		case ECreateAction::Level:               strcpy_s(NewAssetName, "NewLevel"); bOpenCreateLevel = true; break;
 		default: break;
 		}
 	};
@@ -1947,6 +1954,7 @@ void FContentDrawerPanel::DrawCreatePopups()
 	if (bOpenNewFolder) { ImGui::OpenPopup("New Folder"); bOpenNewFolder = false; }
 	if (bOpenCreateInputAction) { ImGui::OpenPopup("Create Input Action"); bOpenCreateInputAction = false; }
 	if (bOpenCreateInputContext) { ImGui::OpenPopup("Create Input Mapping Context"); bOpenCreateInputContext = false; }
+	if (bOpenCreateLevel) { ImGui::OpenPopup("Create Level"); bOpenCreateLevel = false; }
 	if (bOpenCreateBlueprint) { ImGui::OpenPopup("Pick Parent Class"); bOpenCreateBlueprint = false; BlueprintParentClass = "AActor"; BlueprintClassSearch[0] = '\0'; }
 	DrawCreateBlueprintPopup();
 
@@ -2016,6 +2024,27 @@ void FContentDrawerPanel::DrawCreatePopups()
 		[CreateInputAsset](const fs::path& Target) { CreateInputAsset(Target, false); });
 	NameDialog("Create Input Mapping Context", FInputAssetLibrary::ContextExtension,
 		[CreateInputAsset](const fs::path& Target) { CreateInputAsset(Target, true); });
+
+	// 빈 레벨 파일을 만든다. 여는 것은 더블클릭으로 한다 (열려 있는 씬을 묻지 않고 바꾸지 않게)
+	NameDialog("Create Level", ".scene", [this](const fs::path& Target)
+	{
+		std::ofstream File(Target, std::ios::binary);
+		if (!File)
+		{
+			HTR_LOG(Warning, "Failed to create level: {}", Target.generic_string());
+			return;
+		}
+		File << "{\n"
+			"    \"Version\": 4,\n"
+			"    \"World\": {\n"
+			"        \"PersistentLevel\": {\n"
+			"            \"Actors\": []\n"
+			"        }\n"
+			"    }\n"
+			"}\n";
+		File.close();
+		SelectOnly(Target.generic_string());
+	});
 
 	NameDialog("New Folder", "", [this](const fs::path& Target)
 	{

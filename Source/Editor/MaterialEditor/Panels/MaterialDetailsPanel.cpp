@@ -269,7 +269,22 @@ void FMaterialDetailsPanel::DrawContent()
 			ImGui::SetNextItemWidth(-1.0f);
 			if (ImGui::DragFloat("##Shininess", &Material->Shininess, 0.5f, 1.0f, 256.0f))
 				bModified = true;
+
+			DrawPropRowLabel("Metallic");
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::SliderFloat("##Metallic", &Material->Metallic, 0.0f, 1.0f, "%.2f"))
+				bModified = true;
+
+			DrawPropRowLabel("Roughness");
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::SliderFloat("##Roughness", &Material->Roughness, 0.03f, 1.0f, "%.2f"))
+				bModified = true;
 			ImGui::EndDisabled();
+
+			DrawPropRowLabel("Emissive Intensity");
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::DragFloat("##EmissiveIntensity", &Material->EmissiveIntensity, 0.05f, 0.0f, 10.0f, "%.2f"))
+				bModified = true;
 
 			DrawPropRowLabel("UV Scroll Speed");
 			ImGui::SetNextItemWidth(-1.0f);
