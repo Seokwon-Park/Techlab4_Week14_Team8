@@ -66,6 +66,9 @@ public:
 	void ScanShaders(const fs::path& ShaderRoot);
 	static void Shutdown();
 	static FShaderProgram* GetShaderProgram(const FString& InPath);
+	// [Week14 B] Path를 매크로 하나(Macro=1)를 켜고 컴파일한 VS/PS 프로그램. 처음 부를 때 컴파일해 "Path#Macro"로 등록한다.
+	// Macro가 nullptr이면 매크로 없이. GetShaderProgram과 달리 실패해도 DefaultShader로 대신하지 않고 nullptr을 돌려준다.
+	static FShaderProgram* GetShaderProgramVariant(const FString& Path, const char* Macro);
 
 	static FPipelineState* GetPSO(const EPSOType& InType);
 	static FShaderProgram* GetForwardShaderProgram(ELightingModel Model);
