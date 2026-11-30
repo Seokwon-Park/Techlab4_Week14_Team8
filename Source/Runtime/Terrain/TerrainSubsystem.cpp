@@ -1,6 +1,9 @@
 #include "EnginePCH.h"
 #include "Terrain/TerrainSubsystem.h"
+#include "Terrain/TerrainComponent.h"
 #include "Terrain/Terrain.h"
+
+#include "Debug/DrawDebugHelpers.h"
 
 void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
@@ -28,6 +31,28 @@ void FTerrainSubsystem::OnTerrainDestroyed(const ATerrain* DestroyedTerrain)
 		Terrain = nullptr;
 }
 
+void FTerrainSubsystem::Tick(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	if (!Terrain || !World || !IsDebugShowFlagEnabled(World, EDebugShowFlags::TerrainBounds))
+	{
+		return;
+	}
+
+	const UTerrainComponent* Component = Terrain->GetTerrainComponent();
+	if (!Component)
+	{
+		return;
+	}
+
+	const FVector4 VisibleColor(0.0f, 1.0f, 0.0f, 1.0f);
+	for (int32 ChunkIndex = 0; ChunkIndex < Terrain->GetChunks().Num(); ++ChunkIndex)
+	{
+		if (Component->IsChunkVisible(ChunkIndex))
+			DrawDebugBox(World, Terrain->GetChunkWorldBounds(ChunkIndex), VisibleColor);
+	}
+}
+
 void FTerrainSubsystem::GetStats(FWorldSubsystemStats& Out) const
 {
 }
@@ -38,3 +63,4 @@ ATerrain* FTerrainSubsystem::GetTerrain() const
 }
 
 REGISTER_WORLD_SUBSYSTEM(FTerrainSubsystem);
+

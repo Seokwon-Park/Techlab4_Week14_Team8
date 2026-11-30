@@ -47,6 +47,10 @@ public:
 
 	FVector GetNormal(int32 X, int32 Y) const { return Coordinates.ComputeNormal(Heights, X, Y); }
 
+	// 월드 좌표 바운드 회전·스케일이 없어서 로컬 바운드에 액터 위치만 더한다.
+	FBox GetWorldBounds() const;
+	FBox GetChunkWorldBounds(int32 ChunkIndex) const;
+
 	// 렌더 컬링용 지형 AABB (액터 기준 로컬). LoadHeightmap에서 계산한다.
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
