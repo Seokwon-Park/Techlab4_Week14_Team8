@@ -16,6 +16,8 @@ public:
 	void OnTerrainDestroyed(const ATerrain* DestroyedTerrain);
 	int32 GetLoadOrder() const override { return 100; }
 	void GetStats(FWorldSubsystemStats& Out) const override;
+	// TerrainBounds Show Flag가 켜져 있으면 청크 AABB를 그린다. 월드 Tick 맨 앞에서 불려 렌더까지 선이 남는다.
+	void Tick(float DeltaTime) override;
 
 	// 모든 지형 접근은 이 한 함수를 통한다. 결과를 캐시하지 말고 매번 받는다.
 	// ★ nullptr 가능 (던전 레벨)

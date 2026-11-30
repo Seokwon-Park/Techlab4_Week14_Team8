@@ -70,6 +70,25 @@ void ATerrain::Release()
 	SharedIndexBuffer.reset();
 }
 
+FBox ATerrain::GetWorldBounds() const
+{
+	const FVector Location = GetActorLocation();
+	return FBox{ LocalBounds.Min + Location, LocalBounds.Max + Location };
+}
+
+FBox ATerrain::GetChunkWorldBounds(int32 ChunkIndex) const
+{
+	if (ChunkIndex < 0 || ChunkIndex >= Chunks.Num())
+	{
+		return FBox{};
+	}
+
+	const FVector Location = GetActorLocation();
+	const FBox& ChunkLocalBounds = Chunks[ChunkIndex].Bounds;
+	return FBox{ ChunkLocalBounds.Min + Location, ChunkLocalBounds.Max + Location };
+
+}
+
 bool ATerrain::BuildRenderResources()
 {
 	Release();

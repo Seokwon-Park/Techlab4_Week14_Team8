@@ -20,6 +20,12 @@ public:
 
 	FBox CalcLocalBounds() const override;
 
+	int32 GetVisibleChunkCount() const;
+	bool IsChunkVisible(int32 ChunkIndex) const;
+
 private:
 	ATerrain* GetTerrain() const;
+	// TArray<bool>은 std::vector<bool>이라 원소 참조가 안 돼서 uint8로 둔다 (0 = 컬링, 1 = 그림)
+	TArray<uint8> ChunkVisible;
+	int32 VisibleChunkCount = 0;
 };
