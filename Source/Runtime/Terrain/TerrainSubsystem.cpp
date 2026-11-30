@@ -20,8 +20,12 @@ void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 void FTerrainSubsystem::OnLevelUnload()
 {
 	if (Terrain)
+	{
 		Terrain->Release();
-	Terrain = nullptr;
+		// 해제가 확실한지 확인: 0이 아니면 어딘가 버퍼가 남은 것
+		HTR_LOG(Info, "[Terrain] Released {}: GPU bytes after release = {}", Terrain->GetName(), Terrain->GetGPUBytes());
+	}
+	Terrain = nullptr;   // 로그를 다 찍은 뒤에 비운다
 }
 
 void FTerrainSubsystem::OnTerrainDestroyed(const ATerrain* DestroyedTerrain)
@@ -57,6 +61,8 @@ void FTerrainSubsystem::Tick(float DeltaTime)
 
 void FTerrainSubsystem::GetStats(FWorldSubsystemStats& Out) const
 {
+	if (Terrain)
+		Out.GPUBytes += Terrain->GetGPUBytes();
 }
 
 ATerrain* FTerrainSubsystem::GetTerrain() const

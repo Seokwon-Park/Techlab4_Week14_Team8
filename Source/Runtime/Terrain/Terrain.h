@@ -72,6 +72,8 @@ public:
 	int32 GetChunkLOD(int32 ChunkIndex) const;
 	int32 GetLODCount() const { return LODCount; }	// LOD 수 = min(log2(ChunkQuads) + 1, TerrainMaxLODCount) (64쿼드면 64→8, LOD 0~3)
 	FTerrainIndexRange GetIndexRange(int32 LOD, uint32 EdgeMask) const;
+	// 이 지형이 가진 GPU 버퍼 크기 합 (청크 VB들 + 공유 IB). Release 후 0이어야 한다
+	uint64 GetGPUBytes() const;
 
 protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
