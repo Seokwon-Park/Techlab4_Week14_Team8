@@ -1073,6 +1073,7 @@ void FOutputLogPanel::RegisterCommands()
 	RegisterSuggestion("Stat", "stat light", "stat light", "Toggle light stats");
 	RegisterSuggestion("Stat", "stat decal", "stat decal", "Toggle decal stats");
 	RegisterSuggestion("Stat", "stat physics", "stat physics", "Toggle physics stats");
+	RegisterSuggestion("Stat", "stat terrain", "stat terrain", "Toggle terrain stats");
 	RegisterSuggestion("Stat", "stat all", "stat all", "Enable all stats");
 	RegisterSuggestion("Stat", "stat none", "stat none", "Disable all stats");
 

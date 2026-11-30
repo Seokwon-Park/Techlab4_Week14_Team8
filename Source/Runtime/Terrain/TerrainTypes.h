@@ -119,3 +119,20 @@ inline void AppendTerrainQuadIndices(TArray<uint32>& Out,
     Out.Add(LeftDown); Out.Add(RightDown); Out.Add(RightUp);   // 아래쪽 삼각형
     Out.Add(LeftDown); Out.Add(RightUp);   Out.Add(LeftUp);    // 위쪽 삼각형
 }
+
+enum ETerrainEdge : uint32
+{
+    TerrainEdge_North = 1 << 0, // +Y
+    TerrainEdge_East= 1 << 1,   // +X
+    TerrainEdge_South = 1 << 2, // -Y
+    TerrainEdge_West = 1 << 3,  // -X
+};
+inline constexpr uint32 TerrainEdgeMaskCount = 16;
+// 과제 요구: 64 → 32 → 16 → 8 쿼드 (LOD 0~3). B의 LOD 색(GetTerrainLODDebugColor)도 0~3만 구분한다
+inline constexpr int32 TerrainMaxLODCount = 4;
+
+struct FTerrainIndexRange
+{
+    uint32 Start = 0;
+    uint32 Count = 0;
+};
