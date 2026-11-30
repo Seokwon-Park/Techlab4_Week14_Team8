@@ -11,6 +11,7 @@
 #include "Render/LightRenderData.h"
 #include <array>
 #include <Engine\PrimitiveSceneProxy.h>
+#include "Render/MaterialPassOverride.h"
 
 struct FSceneView;
 struct FSceneRenderData;
@@ -75,6 +76,9 @@ struct FMeshDrawBatch
 	bool bTwoSided = false;
 	// Masked 머티리얼: 깊이 프리패스도 알파로 픽셀을 버려야 하므로 전용 깊이 PS를 쓴다
 	bool bIsMasked = false;
+	// [Week14 B] 자기 셰이더·리소스를 끼워 넣는 머티리얼(지형). 없으면 nullptr. 소유하지 않는다 (MaterialPassOverride.h)
+	const IMaterialPassOverride* PassOverride = nullptr;
+	const void* PassOverrideData = nullptr;   // 패킷의 MaterialParamData. BindForDraw가 읽는다
 	TArray<FItem> Items;
 };
 

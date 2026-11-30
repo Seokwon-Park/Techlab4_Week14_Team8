@@ -168,6 +168,9 @@ namespace
 				Texture = nullptr;
 			Batch.Textures.Add({ Texture, Stages });
 		}
+		// [Week14 B] 지형처럼 자기 셰이더를 쓰는 머티리얼은 여기서 셰이더·샘플러를 바꾼다. 다른 머티리얼은 그대로다
+		if (Material->PassOverride)
+			Material->PassOverride->ModifyBatch(Batch, Pass, LightingModel, OverrideParams);
 		return true;
 	}
 

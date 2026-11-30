@@ -1,0 +1,126 @@
+// Source/Runtime/Terrain/TerrainMaterial.h   (담당: B, A의 ATerrain·UTerrainComponent가 사용)
+// 지형 Splat 머티리얼: 텍스처 9장(SplatMap 1 + 레이어 albedo 4 + 레이어 normal 4)과 셰이더 상수를 한 묶음으로 관리한다.
+//
+// 왜 필요한가
+//   A의 지형은 청크마다 FRenderPacket을 내서 엔진의 메시 패스로 그린다 (스태틱 메시와 같은 길).
+//   메시 패스는 패스마다 정해진 셰이더 하나만 쓰므로, 지형만 Splat 셰이더와 텍스처 9장을 쓰게 하려면 끼어들 자리가 필요하다.
+//   그 자리가 IMaterialPassOverride다. 이 클래스는
+//     - 지형 전용 UMaterial 하나를 만들어 PassOverride에 자기 자신을 걸고 (A는 이 머티리얼을 패킷에 넣기만 한다)
+//     - 배치를 만들 때 패스에 맞는 셰이더(GBuffer / Forward 조명 모델별)로 바꾸고
+//     - 그리기 직전에 텍스처 9장과 b4 상수를 묶는다.
+//   슬롯 표는 TerrainSplat.hlsli와 이 파일 두 곳에만 있다. 한쪽에서만 바꾸면 화면이 검게 나오는데 컴파일 오류는 나지 않는다.
+#pragma once
+
+#include "Core/EngineString.h"
+#include "Math/Vector4.h"
+#include "Render/MaterialPassOverride.h"
+#include "UObject/Class.h"
+#include "TerrainMaterial.generated.h"
+
+class UTexture2D;
+class UMaterial;
+class FConstantBuffer;
+class FShaderProgram;
+
+// TerrainSplat.hlsli의 register 표와 반드시 같아야 한다.
+namespace TerrainShaderSlot
+{
+	constexpr unsigned ConstantBuffer = 4;   // b4  TerrainParams (b0~b3은 메시 패스와 UberLit이 쓴다)
+	constexpr unsigned SplatMap       = 2;   // t2  (t0·t1은 머티리얼 기본 텍스처, t8~t13은 Forward 조명 전역 리소스)
+	constexpr unsigned AlbedoFirst    = 3;   // t3~t6
+	constexpr unsigned NormalFirst    = 16;  // t16~t19
+	constexpr int LayerCount = 4;            // RGBA 한 장 = 4레이어
+}
+
+// HLSL cbuffer TerrainParams와 같은 배치 (float4 두 개 = 32바이트, 16바이트 정렬)
+struct FTerrainMaterialConstants
+{
+	FVector4 Params0;    // x: TileScale, y: LOD 컬러 켜짐(0/1), z: 레이어 노멀맵 사용(0/1), w: 사용 안 함
+	FVector4 LODColor;   // rgb: 이 청크 LOD의 색
+};
+static_assert(sizeof(FTerrainMaterialConstants) == 32, "FTerrainMaterialConstants must match HLSL cbuffer TerrainParams");
+
+// 지형 머티리얼을 정하는 경로들. ATerrain(A)이 UPROPERTY로 들고 .scene에 저장하므로 레벨마다 다른 텍스처를 쓸 수 있다.
+// 경로는 HeightmapPath와 같은 규칙 (예: "Content/Terrain/Layers/Grass_Albedo.png").
+// 비어 있거나 읽지 못하면 기본 텍스처(흰색 / 평평한 노멀)를 쓰고 경고를 한 줄 남긴다.
+// 기본값은 Setup/Tools/GenerateTerrainSamples.py가 만든 공용 레이어 텍스처다. SplatMap은 지형마다 다르므로 비워 둔다.
+USTRUCT()
+struct FTerrainMaterialDesc
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString SplatMap;
+	// R = 풀, G = 흙, B = 바위, A = 모래
+	UPROPERTY(EditAnywhere) FString Albedo0 = "Content/Terrain/Layers/Grass_Albedo.png";
+	UPROPERTY(EditAnywhere) FString Albedo1 = "Content/Terrain/Layers/Dirt_Albedo.png";
+	UPROPERTY(EditAnywhere) FString Albedo2 = "Content/Terrain/Layers/Rock_Albedo.png";
+	UPROPERTY(EditAnywhere) FString Albedo3 = "Content/Terrain/Layers/Sand_Albedo.png";
+	// 비워 두면 그 레이어는 평평한 노멀
+	UPROPERTY(EditAnywhere) FString Normal0 = "Content/Terrain/Layers/Grass_Normal.png";
+	UPROPERTY(EditAnywhere) FString Normal1 = "Content/Terrain/Layers/Dirt_Normal.png";
+	UPROPERTY(EditAnywhere) FString Normal2 = "Content/Terrain/Layers/Rock_Normal.png";
+	UPROPERTY(EditAnywhere) FString Normal3 = "Content/Terrain/Layers/Sand_Normal.png";
+	UPROPERTY(EditAnywhere) float TileScale = 0.25f;   // 월드 1m당 반복 횟수 (0.25 = 4m마다 한 번)
+
+	// 리플렉션은 C 배열을 모르므로 칸마다 따로 두고, 코드에서는 번호로 꺼낸다
+	const FString& GetAlbedo(int32 Layer) const;
+	const FString& GetNormal(int32 Layer) const;
+};
+
+// 청크 패킷 하나가 MaterialParamData로 싣는 값. 정적 표의 한 칸을 가리키므로 수명을 신경 쓰지 않아도 된다.
+struct FTerrainChunkDrawKey
+{
+	int32 LODLevel = 0;
+	bool bShowLODColor = false;
+	bool bWireframe = false;
+};
+
+class FTerrainMaterial : public IMaterialPassOverride
+{
+public:
+	FTerrainMaterial();
+	~FTerrainMaterial() override;
+
+	FTerrainMaterial(const FTerrainMaterial&) = delete;
+	FTerrainMaterial& operator=(const FTerrainMaterial&) = delete;
+
+	// 텍스처를 읽고 상수 버퍼와 지형 전용 UMaterial을 만든다. ATerrain::BuildRenderResources(A)에서 부른다.
+	// 텍스처를 하나도 못 읽어도 기본 텍스처로 채우므로 false는 "상수 버퍼나 머티리얼을 못 만들었다"는 뜻뿐이다.
+	bool Load(const FTerrainMaterialDesc& Desc);
+
+	// ATerrain::Release에서 부른다. 텍스처는 에셋 매니저가 소유하므로 참조만 놓고, 상수 버퍼와 UMaterial은 해제한다.
+	void Release();
+
+	bool IsLoaded() const { return bLoaded; }
+
+	// A의 UTerrainComponent가 청크 패킷의 Material에 넣는다. Load 전이면 nullptr (그때는 DefaultMaterial로 그린다)
+	UMaterial* GetRenderMaterial() const { return RenderMaterial; }
+
+	// 청크 패킷의 MaterialParamData에 넣을 값. 정적 표의 칸이라 프레임이 끝나도 살아 있다.
+	static const FTerrainChunkDrawKey* GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe);
+
+	// 5일차 누수 검사용: 이 머티리얼이 쥔 GPU 상수 버퍼 바이트 (텍스처는 에셋 매니저 소유라 세지 않는다)
+	unsigned long long GetGPUBytes() const;
+
+	// IMaterialPassOverride
+	void ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, ELightingModel LightingModel,
+		const void* PacketData) const override;
+	void BindForDraw(const FMeshDrawBatch& Batch) const override;
+	void UnbindAfterDraw(const FMeshDrawBatch& Batch) const override;
+
+private:
+	bool IsTerrainShader(const FShaderProgram* Shader) const;
+
+	UTexture2D* SplatMap = nullptr;
+	UTexture2D* Albedo[TerrainShaderSlot::LayerCount] = {};
+	UTexture2D* Normal[TerrainShaderSlot::LayerCount] = {};
+	float TileScale = 0.25f;
+	bool bHasNormalMaps = false;
+	bool bLoaded = false;
+	TUniquePtr<FConstantBuffer> ConstantBuffer;
+	UMaterial* RenderMaterial = nullptr;   // 이 객체가 만들고 지운다 (UMaterial::CreateInstance)
+
+	// 패스별 셰이더. 셰이더 매니저가 소유한다.
+	FShaderProgram* GBufferShader = nullptr;
+	FShaderProgram* ForwardShaders[4] = {};   // ELightingModel 순서 (Gouraud, Lambert, Phong, Unlit)
+};
