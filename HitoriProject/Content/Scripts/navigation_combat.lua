@@ -4,7 +4,7 @@ local PlayerDamage = 25
 local EnemyRange = 1.00
 local PlayerRange = 1.85
 local Windup = 0.25
-local RepathInterval = 0.5
+local RepathInterval = 2.1
 local DeathAnimation = "Content/Models/UAL1_Standard/UAL1_Standard_Armature_Death01.anim.bin"
 
 local PlayerHealth, EnemyHealth = MaxHealth, MaxHealth

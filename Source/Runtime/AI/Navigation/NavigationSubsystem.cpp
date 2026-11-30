@@ -1,6 +1,5 @@
 #include "EnginePCH.h"
 #include "AI/Navigation/NavigationSubsystem.h"
-
 #include "AI/Navigation/NavMeshDebugGeometry.h"
 
 #include "Recast.h"
@@ -13,6 +12,7 @@
 #include "Terrain/TerrainSubsystem.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Components/PathFollowingComponent.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -205,6 +205,33 @@ void FNavigationSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 
 void FNavigationSubsystem::OnLevelUnload()
 {
+	if (const UWorld* World = GetWorld())
+	{
+		for (const ULevel* Level : World->GetLevels())
+		{
+			if (!Level)
+			{
+				continue;
+			}
+
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (!Actor)
+				{
+					continue;
+				}
+
+				for (UActorComponent* Component : Actor->GetComponents())
+				{
+					if (auto* PathFollowing = Cast<UPathFollowingComponent>(Component))
+					{
+						PathFollowing->AbortMove();
+					}
+				}
+			}
+		}
+	}
+
 	ClearNavigation();
 }
 
