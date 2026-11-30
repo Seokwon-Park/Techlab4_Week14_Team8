@@ -7,7 +7,16 @@
 #include "Terrain/TerrainTypes.h"
 
 #include "Components/TerrainCollisionComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/CharacterMovementComponent.h"
+#include "Engine/Level.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
+#include "Physics/PhysXConversion.h"
+#include "Physics/PhysXSDK.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -96,14 +105,35 @@ namespace
 		}
 		return W;
 	}
+
+	const APlayerStart* FindPlayerStart(const UWorld& World)
+	{
+		const ULevel* Level = World.GetPersistentLevel();
+		if (!Level)
+			return nullptr;
+		for (AActor* Actor : Level->GetActors())
+			if (const APlayerStart* Start = Cast<APlayerStart>(Actor))
+				return Start;
+		return nullptr;
+	}
+
+	// 레벨을 왕복해도 이 숫자가 레벨별로 처음과 같아야 한다 (PxPhysics 전역 객체라 모든 월드 합계)
+	void LogPhysXObjectCounts(const char* When)
+	{
+		if (physx::PxPhysics* Physics = PhysXSDK::GetPhysics())
+			HTR_LOG(Info, "[TerrainCollision] {}: heightfields={}, shapes={}",
+				When, Physics->getNbHeightFields(), Physics->getNbShapes());
+	}
 }
 
 void FTerrainCollisionSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
-	if (!Context.Terrain)
-		return;
-	if (UTerrainCollisionComponent* Collision = Context.Terrain->GetCollisionComponent())
-		Collision->RecreatePhysicsState();
+	if (Context.Terrain)
+	{
+		if (UTerrainCollisionComponent* Collision = Context.Terrain->GetCollisionComponent())
+			Collision->RecreatePhysicsState();
+	}
+	LogPhysXObjectCounts("after load");
 }
 
 void FTerrainCollisionSubsystem::OnLevelUnload()
@@ -113,6 +143,7 @@ void FTerrainCollisionSubsystem::OnLevelUnload()
 	ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
 	if (Terrain && Terrain->GetCollisionComponent())
 		Terrain->GetCollisionComponent()->DestroyPhysicsState();
+	LogPhysXObjectCounts("after unload");
 }
 
 void FTerrainCollisionSubsystem::GetStats(FWorldSubsystemStats& Out) const
@@ -125,6 +156,29 @@ void FTerrainCollisionSubsystem::GetStats(FWorldSubsystemStats& Out) const
 
 void FTerrainCollisionSubsystem::OnWorldBeginPlay(UWorld& World)
 {
+	APawn* Pawn = World.GetPlayerPawn();
+	const APlayerStart* Start = FindPlayerStart(World);
+	if (!Pawn || !Start || !Pawn->GetRootComponent())
+		return;
+
+	FVector Location = Start->GetActorLocation();
+	const FRotator Rotation(0.0f, Start->GetActorRotation().Yaw, 0.0f);
+
+	// PlayerStart가 지형에 묻혀 있으면 캡슐 바닥이 지형 위에 오도록 올린다
+	const ACharacter* Character = Cast<ACharacter>(Pawn);
+	const float HalfHeight = (Character && Character->CapsuleComponent)
+		? Character->CapsuleComponent->GetScaledCapsuleHalfHeight() : 0.0f;
+	float GroundZ = 0.0f;
+	if (GetHeightAt(Location, GroundZ))
+		Location.Z = std::max(Location.Z, GroundZ + HalfHeight + 0.05f);
+
+	Pawn->GetRootComponent()->SetWorldLocationAndRotation(Location, Rotation, false);
+	if (APlayerController* Controller = Pawn->GetController())
+		Controller->ControlRotation = Rotation;
+	if (Character && Character->CharacterMovementComponent)
+		Character->CharacterMovementComponent->OnTeleported();
+
+	HTR_LOG(Info, "[TerrainCollision] {} teleported to {}", Pawn->GetName(), Start->GetName());
 }
 
 const ATerrain* FTerrainCollisionSubsystem::FindTerrain() const

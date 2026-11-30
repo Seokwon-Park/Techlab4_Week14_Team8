@@ -1,0 +1,7 @@
+{
+    "Mappings": [
+        { "Action": "Content/Input/IA_SetDestination.inputaction", "Key": "RightMouseButton" },
+        { "Action": "Content/Input/IA_CameraRotate.inputaction", "Key": "MouseX", "Modifiers": [ { "Type": "Scale", "Scalar": 0.3 } ] },
+        { "Action": "Content/Input/IA_CameraRotate.inputaction", "Key": "MouseY", "Modifiers": [ { "Type": "SwizzleAxis", "Order": "YXZ" }, { "Type": "Scale", "Scalar": 0.3 } ] }
+    ]
+}
