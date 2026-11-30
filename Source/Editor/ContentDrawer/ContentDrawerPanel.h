@@ -111,6 +111,7 @@ private:
 	bool bOpenCreateParticle = false;
 	bool bOpenCreateInputAction = false;
 	bool bOpenCreateInputContext = false;
+	bool bOpenCreateLevel = false;
 	char CreateMenuSearch[64] = {};
 	bool bOpenNewFolder = false;
 	bool bOpenCreateBlueprint = false;
