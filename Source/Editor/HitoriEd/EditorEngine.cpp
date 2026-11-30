@@ -282,7 +282,7 @@ void UEditorEngine::InitPanels()
 	WorldSettingsPanel->SetOpenAssetCallback([this](const FString& Path) { EditorManager->OpenEditor(Path); });
 
 	// 편집 모드 툴킷 (UE5 Landscape / Foliage 모드). 모드를 켤 때만 Details 옆 탭으로 열린다.
-	LevelEditorTab->AddPanel<FLandscapeModePanel>();
+	LandscapeModePanel = LevelEditorTab->AddPanel<FLandscapeModePanel>();
 	LevelEditorTab->AddPanel<FFoliageModePanel>();
 
 	// GameMode의 클래스 이름 칸은 Details와 Blueprint 에디터에서 클래스 고르기 콤보로 그린다 (UE의 TSubclassOf).
@@ -1068,17 +1068,33 @@ FWorldContext* UEditorEngine::GetPIEWorldContext(int32 WorldPIEInstance)
 
 void UEditorEngine::UpdateGizmoAndPicking()
 {
+	const bool bLandscapeMode = GLevelEditorModeTools().IsModeActive(EEditorModeID::Landscape) && LandscapeModePanel;
 	const int32 ViewIndex = ViewportsPanel ? ViewportsPanel->GetActiveViewIndex() : -1;
-	if (ViewIndex < 0 || ViewIndex >= 4 || !ViewportsPanel || !ViewportsPanel->IsHovered())
+	if (ViewIndex < 0 || ViewIndex >= 4 || !ViewportsPanel || !ViewportsPanel->IsHovered() || IsPlayingView(ViewIndex))
+	{
+		LandscapeEdMode.EndStroke();   // 뷰포트 밖으로 나가면 획을 끝낸다
 		return;
-	if (IsPlayingView(ViewIndex))
-		return;
+	}
 
 	FEditorViewportClient* ViewClient = ViewportsPanel->GetViewportClient(ViewIndex);
 	if (!ViewClient || !ViewClient->IsActive())
 		return;
 
 	const FVector2 LocalMousePosition = ViewportsPanel->GetLocalMousePosition();
+
+	// Landscape 모드: 지형 위에서 왼쪽 버튼은 선택·기즈모 대신 브러시가 쓴다 (UE와 같다)
+	if (bLandscapeMode)
+	{
+		const FRect& Rect = ViewClient->GetRect();
+		const FRay Ray = ViewClient->DeprojectScreenToWorld(FVector2(LocalMousePosition.X - Rect.X, LocalMousePosition.Y - Rect.Y));
+		if (LandscapeEdMode.Tick(ViewClient->GetWorld(), Ray, FInputSystem::IsMouseDown(EMouseButton::Left),
+			ImGui::GetIO().KeyShift, ImGui::GetIO().DeltaTime, *LandscapeModePanel))
+			return;
+	}
+	else
+	{
+		LandscapeEdMode.EndStroke();
+	}
 
 	// 여러 액터를 골랐고 기즈모가 주 선택 액터의 루트에 붙어 있으면, 기즈모가 옮긴 만큼 나머지 액터도 옮긴다.
 	TArray<AActor*> Others;

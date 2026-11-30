@@ -176,6 +176,14 @@ void FLandscapeModePanel::DrawSculptTab()
 {
 	ToolPalette("##SculptTools", SculptTools, SculptTool);
 
+	// 지금 동작하는 도구와 조작법 (나머지는 다음 단계)
+	ImGui::Indent(8.0f * EditorIcons::GetScale());
+	if (SculptTool == Sculpt || SculptTool == Smooth || SculptTool == Flatten)
+		ImGui::TextDisabled(SculptTool == Sculpt ? "LMB: raise   Shift+LMB: lower   RMB: camera" : "LMB: apply   RMB: camera");
+	else
+		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s is not implemented yet (UI only)", SculptTools[SculptTool].Label);
+	ImGui::Unindent(8.0f * EditorIcons::GetScale());
+
 	// Visibility·Mirror·Copy·Select는 UE에서도 일반 브러시 설정을 쓰지 않거나 적게 쓴다
 	const bool bUsesBrush = SculptTool != Mirror;
 	if (bUsesBrush)
