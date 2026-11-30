@@ -1,0 +1,40 @@
+{
+    "Properties":  {
+                       "bRenderBeforeDOF":  false,
+                       "bTwoSided":  true,
+                       "Metallic":  0,
+                       "Roughness":  0.84,
+                       "EmissiveIntensity":  0
+                   },
+    "MaterialDomain":  "Surface",
+    "BlendMode":  "Opaque",
+    "ShadingModel":  "DefaultLit",
+    "OpacityMaskClipValue":  0.333,
+    "BaseColor":  {
+                      "X":  0.52,
+                      "Y":  0.54,
+                      "Z":  0.58,
+                      "W":  1
+                  },
+    "SpecularColor":  {
+                          "X":  1,
+                          "Y":  1,
+                          "Z":  1
+                      },
+    "Shininess":  16,
+    "UVScrollSpeed":  [
+                          0,
+                          0
+                      ],
+    "FlipNormalY":  false,
+    "Metallic":  0,
+    "Roughness":  0.84,
+    "EmissiveIntensity":  0,
+    "SamplerState":  "LinearWrap",
+    "BlendState":  "Opaque",
+    "PSOType":  0,
+    "Textures":  [
+                     "Content/Effects/Textures/T_Akina_StoneWall_BaseColor.png",
+                     "Content/Effects/Textures/T_Akina_StoneWall_Normal.png"
+                 ]
+}
