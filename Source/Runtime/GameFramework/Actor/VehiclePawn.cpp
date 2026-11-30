@@ -5,11 +5,13 @@
 #include "Asset/AssetManager.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/AudioComponent.h"
 #include "Components/ParticleSystemComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EngineLog.h"
+#include "Engine/Classes/Sound/SoundWave.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -191,6 +193,15 @@ struct AVehiclePawn::FVehiclePhysics
 	float SparkTimer = 0.0f;
 	bool bSparksActive = false;
 	float CollisionShake = 0.0f;
+	// Vehicle Audio (Engine RPM pitch, Drift tire skid, Backfire pop, Chassis impact)
+	UAudioComponent* EngineAudio = nullptr;
+	UAudioComponent* SkidAudio = nullptr;
+	UAudioComponent* BackfireAudio = nullptr;
+	UAudioComponent* ImpactAudio = nullptr;
+	float SmoothedSkidVol = 0.0f;
+	bool bBackfirePopPending = false;
+	float PendingImpactVol = 0.0f;
+	float ImpactSoundCooldown = 0.0f;
 	// #8 Dynamic FOV / Shake, #9 Drift Look-Ahead, #10 Weight Transfer (Squat/Dive/Roll)
 	float SmoothedFov = 70.0f;
 	float SmoothedDriftYaw = 0.0f;
@@ -818,6 +829,7 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 		if (bHighRpmUpshift || bHighRpmLiftOff || bFastDownshift)
 		{
 			State.BackfireTimer = 0.13f;
+			State.bBackfirePopPending = true;
 		}
 	}
 	State.PrevGear = DisplayGear;
@@ -892,6 +904,7 @@ void AVehiclePawn::HandleChassisContact(const FVector& Point, const FVector& Inw
 			State.SparkTimer = 0.20f;
 		}
 		State.CollisionShake = PxMax(State.CollisionShake, PxClamp(ImpactSpeed * 0.14f, 0.08f, 0.32f));
+		State.PendingImpactVol = PxMax(State.PendingImpactVol, PxClamp(ImpactSpeed * 0.22f, 0.20f, 0.72f));
 	}
 	const FVector DentCenter = Point + FVector(0.0f, 0.0f, 0.13f);
 	const float Radius = 0.95f;
@@ -1144,6 +1157,48 @@ void AVehiclePawn::Tick(float DeltaTime)
 			RoadAmp * std::sin(State.HudTime * 41.0f + 0.7f),
 			RoadAmp * std::cos(State.HudTime * 53.0f));
 
+		// Vehicle Audio Update (RPM pitch, Drift tire skid, Backfire pop, Impact hit)
+		if (State.EngineAudio)
+		{
+			const float Rpm = State.SmoothedTelemetry.RpmRatio;
+			const float EngPitch = 0.56f + 1.72f * Rpm + (State.RawTelemetry.bBoosting ? 0.14f : 0.0f);
+			const float EngVol = 0.22f + 0.34f * Rpm + (State.bPrevAccelerate ? 0.08f : 0.0f);
+			State.EngineAudio->SetPitchMultiplier(PxClamp(EngPitch, 0.45f, 2.60f));
+			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.15f, 0.70f));
+		}
+		if (State.SkidAudio)
+		{
+			const float TargetSkidVol = (RearDrift > 0.08f && State.SmoothedTelemetry.SpeedKmh > 12.0f)
+				? PxClamp((RearDrift - 0.08f) * 0.62f, 0.0f, 0.52f)
+				: 0.0f;
+			const float SkidLerp = 1.0f - std::exp((TargetSkidVol > State.SmoothedSkidVol ? -16.0f : -10.0f) * DeltaTime);
+			State.SmoothedSkidVol += (TargetSkidVol - State.SmoothedSkidVol) * SkidLerp;
+			State.SkidAudio->SetVolumeMultiplier(State.SmoothedSkidVol);
+			State.SkidAudio->SetPitchMultiplier(0.88f + 0.28f * SpeedRatio);
+		}
+		if (State.bBackfirePopPending)
+		{
+			State.bBackfirePopPending = false;
+			if (State.BackfireAudio)
+			{
+				const float PopPitch = 0.94f + 0.16f * std::abs(std::sin(State.HudTime * 19.3f));
+				State.BackfireAudio->SetPitchMultiplier(PopPitch);
+				State.BackfireAudio->Play();
+			}
+		}
+		State.ImpactSoundCooldown = std::max(0.0f, State.ImpactSoundCooldown - DeltaTime);
+		if (State.PendingImpactVol > 0.0f)
+		{
+			if (State.ImpactAudio && State.ImpactSoundCooldown <= 0.0f)
+			{
+				State.ImpactAudio->SetVolumeMultiplier(State.PendingImpactVol);
+				State.ImpactAudio->SetPitchMultiplier(0.90f + 0.18f * std::abs(std::cos(State.HudTime * 13.7f)));
+				State.ImpactAudio->Play();
+				State.ImpactSoundCooldown = 0.16f;
+			}
+			State.PendingImpactVol = 0.0f;
+		}
+
 		for (UActorComponent* Comp : GetComponents())
 		{
 			if (UCameraComponent* Cam = Cast<UCameraComponent>(Comp))
@@ -1276,6 +1331,19 @@ void AVehiclePawn::EndPlay()
 			VehiclePhysics->SparkTemplate->DeleteEmitters();
 			VehiclePhysics->SparkTemplate = nullptr;
 		}
+		auto CleanupAudio = [&](UAudioComponent*& Comp)
+		{
+			if (Comp)
+			{
+				Comp->Stop();
+				DestroyComponent(Comp);
+				Comp = nullptr;
+			}
+		};
+		CleanupAudio(VehiclePhysics->EngineAudio);
+		CleanupAudio(VehiclePhysics->SkidAudio);
+		CleanupAudio(VehiclePhysics->BackfireAudio);
+		CleanupAudio(VehiclePhysics->ImpactAudio);
 		FPhysicsScene& Scene = *VehiclePhysics->Scene;
 		Scene.OnPreStep.Remove(VehiclePhysics->PreStepHandle);
 		Scene.OnPostStep.Remove(VehiclePhysics->PostStepHandle);
@@ -1838,6 +1906,30 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			PSC->Deactivate();
 			State.CollisionSparks = PSC;
 		}
+	}
+
+	// 7) Vehicle Audio (Engine RPM pitch, Drift Tire Skid, Exhaust Backfire Pop, Chassis Impact)
+	if (!bRacingOpponent)
+	{
+		auto CreateVehAudio = [&](const char* CompName, const char* SoundPath, bool bLoop, float InitVol, bool bStartNow) -> UAudioComponent*
+		{
+			USoundWave* Wave = UAssetManager::Get().LoadSound(SoundPath);
+			if (!Wave) return nullptr;
+			auto* AC = Cast<UAudioComponent>(AddComponent(UAudioComponent::StaticClass(), FName(CompName)));
+			if (!AC) return nullptr;
+			AC->SetAutoActivate(false);
+			AC->bAllowSpatialization = false;
+			AC->bLooping = bLoop;
+			AC->VolumeMultiplier = InitVol;
+			AC->PitchMultiplier = 1.0f;
+			AC->SetSound(Wave);
+			if (bStartNow) AC->Play();
+			return AC;
+		};
+		State.EngineAudio   = CreateVehAudio("VehicleEngineAudio",   "Content/Sounds/AE86_EngineLoop.wav",   true,  0.22f, true);
+		State.SkidAudio     = CreateVehAudio("VehicleSkidAudio",     "Content/Sounds/AE86_TireSkidLoop.wav", true,  0.00f, true);
+		State.BackfireAudio = CreateVehAudio("VehicleBackfireAudio", "Content/Sounds/AE86_BackfirePop.wav",  false, 0.65f, false);
+		State.ImpactAudio   = CreateVehAudio("VehicleImpactAudio",   "Content/Sounds/Hit.wav",               false, 0.55f, false);
 	}
 
 	RegisterAllActorTickFunctions(true);

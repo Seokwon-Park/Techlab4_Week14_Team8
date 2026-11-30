@@ -81,9 +81,9 @@
                                 "StaticMesh": "Models/ToyotaAE86/AE86_Body_Static.fbx.bin",
                                 "Transform": {
                                     "Location": {
-                                        "X": 0.0,
-                                        "Y": -1.4470751285552979,
-                                        "Z": 1.3047844171524048
+                                        "X": 76.81330871582031,
+                                        "Y": 106.03661346435547,
+                                        "Z": 109.0133056640625
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -436,9 +436,9 @@
                                 },
                                 "Transform": {
                                     "Location": {
-                                        "X": -7.049403190612793,
+                                        "X": -7.049400329589844,
                                         "Y": 0.0,
-                                        "Z": 1.1782004833221436
+                                        "Z": 1.1782035827636719
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -42137,9 +42137,9 @@
                             "Properties": {
                                 "Transform": {
                                     "Location": {
-                                        "X": 0.0,
-                                        "Y": 0.0,
-                                        "Z": -0.06217193603515625
+                                        "X": -0.10575485229492188,
+                                        "Y": 0.0605621337890625,
+                                        "Z": -0.5
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -42276,6 +42276,126 @@
                     "Name": "AStaticMeshActor_5",
                     "Properties": {
                         "FolderPath": "",
+                        "ScriptPath": "",
+                        "bActorEnableCollision": true
+                    }
+                },
+                {
+                    "Class": "ATerrain",
+                    "Components": [
+                        {
+                            "Class": "USceneComponent",
+                            "Name": "DefaultSceneRoot",
+                            "Parent": "",
+                            "ParentActor": "",
+                            "Properties": {
+                                "Transform": {
+                                    "Location": {
+                                        "X": 35.6831169128418,
+                                        "Y": 66.18635559082031,
+                                        "Z": 7.62939453125e-06
+                                    },
+                                    "Rotation": {
+                                        "Pitch": 0.0,
+                                        "Roll": 0.0,
+                                        "Yaw": 0.0
+                                    },
+                                    "Scale": {
+                                        "X": 1.0,
+                                        "Y": 1.0,
+                                        "Z": 1.0
+                                    }
+                                },
+                                "bAutoActivate": true,
+                                "bHiddenInGame": false,
+                                "bVisible": true
+                            }
+                        },
+                        {
+                            "Class": "UTerrainComponent",
+                            "Name": "TerrainComponent",
+                            "Parent": "DefaultSceneRoot",
+                            "ParentActor": "",
+                            "Properties": {
+                                "LODDistanceScale": 1.0,
+                                "Transform": {
+                                    "Location": {
+                                        "X": 0.0,
+                                        "Y": 0.0,
+                                        "Z": 0.0
+                                    },
+                                    "Rotation": {
+                                        "Pitch": 0.0,
+                                        "Roll": 0.0,
+                                        "Yaw": 0.0
+                                    },
+                                    "Scale": {
+                                        "X": 1.0,
+                                        "Y": 1.0,
+                                        "Z": 1.0
+                                    }
+                                },
+                                "TranslucencySortPriority": 0,
+                                "bAutoActivate": true,
+                                "bBlockComponent": false,
+                                "bCastShadow": true,
+                                "bGenerateOverlapEvents": true,
+                                "bHiddenInGame": false,
+                                "bReceiveShadow": true,
+                                "bReceivesDecals": true,
+                                "bSimulatePhysics": false,
+                                "bUseCCD": false,
+                                "bVisible": true
+                            }
+                        },
+                        {
+                            "Class": "UTerrainCollisionComponent",
+                            "Name": "CollisionComponent",
+                            "Parent": "DefaultSceneRoot",
+                            "ParentActor": "",
+                            "Properties": {
+                                "Transform": {
+                                    "Location": {
+                                        "X": 0.0,
+                                        "Y": 0.0,
+                                        "Z": 0.0
+                                    },
+                                    "Rotation": {
+                                        "Pitch": 0.0,
+                                        "Roll": 0.0,
+                                        "Yaw": 0.0
+                                    },
+                                    "Scale": {
+                                        "X": 1.0,
+                                        "Y": 1.0,
+                                        "Z": 1.0
+                                    }
+                                },
+                                "TranslucencySortPriority": 0,
+                                "bAutoActivate": true,
+                                "bBlockComponent": false,
+                                "bCastShadow": true,
+                                "bGenerateOverlapEvents": false,
+                                "bHiddenInGame": false,
+                                "bReceiveShadow": true,
+                                "bReceivesDecals": true,
+                                "bSimulatePhysics": false,
+                                "bUseCCD": false,
+                                "bVisible": true
+                            }
+                        }
+                    ],
+                    "Name": "ATerrain_0",
+                    "Properties": {
+                        "Coordinates": {
+                            "CellSize": 100.0,
+                            "ChunkQuads": 64,
+                            "SizeX": 513,
+                            "SizeY": 513,
+                            "ZScale": 100.0
+                        },
+                        "FolderPath": "",
+                        "HeightmapPath": "Content/Terrain/Hills_513.png",
                         "ScriptPath": "",
                         "bActorEnableCollision": true
                     }
