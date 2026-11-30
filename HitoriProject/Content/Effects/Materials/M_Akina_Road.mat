@@ -1,0 +1,40 @@
+{
+    "Properties": {
+        "bRenderBeforeDOF": false,
+        "bTwoSided": true,
+        "Metallic": 0.0,
+        "Roughness": 0.76,
+        "EmissiveIntensity": 0.0
+    },
+    "MaterialDomain": "Surface",
+    "BlendMode": "Opaque",
+    "ShadingModel": "DefaultLit",
+    "OpacityMaskClipValue": 0.333,
+    "BaseColor": {
+        "X": 0.58,
+        "Y": 0.6,
+        "Z": 0.64,
+        "W": 1.0
+    },
+    "SpecularColor": {
+        "X": 1.0,
+        "Y": 1.0,
+        "Z": 1.0
+    },
+    "Shininess": 32.0,
+    "UVScrollSpeed": [
+        0.0,
+        0.0
+    ],
+    "FlipNormalY": false,
+    "Metallic": 0.0,
+    "Roughness": 0.76,
+    "EmissiveIntensity": 0.0,
+    "SamplerState": "LinearWrap",
+    "BlendState": "Opaque",
+    "PSOType": 0,
+    "Textures": [
+        "Content/Effects/Textures/T_Akina_Road_BaseColor.png",
+        "Content/Effects/Textures/T_Asphalt_Normal.png"
+    ]
+}

@@ -5,6 +5,8 @@
 #include <memory>
 #include "VehiclePawn.generated.h"
 
+class URivalDriverComponent;
+
 UCLASS()
 class UVehicleWheelMeshComponent : public UStaticMeshComponent
 {
@@ -48,8 +50,10 @@ private:
 
 	struct FVehiclePhysics;
 	std::unique_ptr<FVehiclePhysics> VehiclePhysics;
+	URivalDriverComponent* RivalDriver = nullptr;
 
 	void TickVehiclePhysics(float StepDelta);
+	void TeleportVehicle(const FVector& Location, float Yaw);
 	void SyncWheelMeshes(float StepDelta);
 	void HandleChassisContact(const FVector& Point, const FVector& Inward, float Impulse);
 	void ResetVehicleAboveGround();

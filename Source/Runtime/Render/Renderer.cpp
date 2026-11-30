@@ -242,6 +242,25 @@ void FRenderer::InitScenePasses(const FString& SkyPanoramaPath)
 	SceneText->Init();
 }
 
+FSkyboxRenderer* FRenderer::GetOrCreateSkybox(const FString& PanoramaPath)
+{
+	if (PanoramaPath.empty()) return Skybox.get();
+	if (auto It = SkyboxCache.find(PanoramaPath); It != SkyboxCache.end())
+	{
+		return It->second ? It->second.get() : Skybox.get();
+	}
+	auto CustomSky = MakeUnique<FSkyboxRenderer>();
+	if (!CustomSky->Init(PanoramaPath))
+	{
+		HTR_LOG(Warning, "Custom skybox panorama not loaded: {}", PanoramaPath);
+		SkyboxCache.emplace(PanoramaPath, nullptr);
+		return Skybox.get();
+	}
+	FSkyboxRenderer* Result = CustomSky.get();
+	SkyboxCache.emplace(PanoramaPath, std::move(CustomSky));
+	return Result;
+}
+
 FOcclusionMeasureResult FRenderer::MeasureDrawVisibility(std::span<const FMeshDrawBatch> Batches)
 {
 	FOcclusionMeasureResult Result;
