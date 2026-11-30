@@ -3,12 +3,17 @@
 #include "Editor/UnrealWidgetFwd.h"
 
 // 레벨 에디터의 편집 모드. UE의 FEditorModeID(Selection, Landscape, Foliage, Modeling ...)와 같은 자리다.
-// 이 엔진에는 지금 Selection(액터 선택·기즈모 편집)만 있다. 새 모드를 만들면 여기에 더하고
-// 툴바의 모드 메뉴(FLevelEditorToolbar::DrawSelectionModeMenu)에 줄을 추가한다.
+// 새 모드를 만들면 여기에 더하고 툴바의 모드 메뉴(FLevelEditorToolbar::DrawSelectionModeMenu)에 줄을 추가한다.
+// 모드마다 전용 패널(툴킷)이 있으면 모드를 켤 때 그 탭이 열리고, 탭을 닫으면 Selection으로 돌아간다.
 enum class EEditorModeID : uint8
 {
 	Selection,
+	Landscape,   // UE Shift+2. 지형 조각·칠하기 (패널: FLandscapeModePanel)
+	Foliage,     // UE Shift+3. 풀·나무 칠하기 (패널: FFoliageModePanel)
 };
+
+// 툴바 버튼과 메뉴에 쓰는 이름 ("Selection Mode", "Landscape Mode" ...)
+const char* GetEditorModeDisplayName(EEditorModeID Mode);
 
 // 에디터 하나의 편집 상태를 갖는다. 활성 편집 모드, 기즈모의 편집 모드(이동, 회전, 크기)와 좌표계(월드, 로컬)다.
 // 기즈모는 이 값을 직접 갖지 않고 자기가 속한 모드 툴에서 읽는다.
