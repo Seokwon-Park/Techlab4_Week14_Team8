@@ -12,6 +12,7 @@
 #include "Terrain.generated.h"
 
 class UTerrainCollisionComponent;
+struct FRay;
 class UTerrainComponent;
 
 
@@ -52,6 +53,13 @@ public:
 	FBox GetWorldBounds() const;
 	FBox GetChunkWorldBounds(int32 ChunkIndex) const;
 
+	// 청크 쿼드트리 (암시적). 레벨 0 = 청크 하나, 레벨이 오를 때마다 2×2 노드를 합친다. 맨 위 레벨은 노드 1개(지형 전체).
+	// 청크가 격자라서 노드는 (Level, X, Y)로 정해지고, 레벨마다 박스 배열만 둔다 (텍스처 밉맵과 같은 모양)
+	int32 GetQuadLevelCount() const { return QuadLevels.Num(); }
+	int32 GetQuadNodeCountX(int32 Level) const { return QuadLevels[Level].CountX; }
+	int32 GetQuadNodeCountY(int32 Level) const { return QuadLevels[Level].CountY; }
+	FBox GetQuadNodeWorldBounds(int32 Level, int32 X, int32 Y) const;
+
 	// 렌더 컬링용 지형 AABB (액터 기준 로컬). LoadHeightmap에서 계산한다.
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
@@ -59,6 +67,18 @@ public:
 	// D(NavMesh) 입력. LOD0 전체 그리드를 월드 좌표 메시로 돌려준다. 높이 데이터가 없으면 빈 배열.
 	// 감김은 위(+Z)가 앞면. Recast로 넘길 때는 삼각형마다 2·3번째 인덱스를 바꾼다 (좌표계 det −1).
 	void GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const;
+
+	// 에디터 클릭 선택용. 로컬 레이(액터 기준)로 LOD0 삼각형과 교차한다.
+	// 청크 AABB로 먼저 거르고, 통과한 청크의 쿼드만 검사한다. InOutNearestT보다 가까울 때만 갱신
+	bool LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const;
+
+	// [B] 에디터 Landscape 모드의 높이 편집. 높이를 고친 뒤 RebuildChunksInRegion으로 그 범위의 청크를 다시 만든다.
+	TArray<uint16>& GetMutableHeights() { return Heights; }
+	// 그리드 샘플 범위 [MinX..MaxX] x [MinY..MaxY]가 바뀌었다. 걸친 청크의 정점 버퍼와 바운드를 다시 만든다.
+	// 노멀이 이웃 샘플을 읽으므로 1칸 넓혀서 본다. 충돌은 비싸서 여기서 만들지 않는다 (OnHeightEditFinished).
+	void RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	// 브러시 획 하나가 끝났을 때: 지형 충돌(PxHeightField)을 새 높이로 다시 만든다.
+	void OnHeightEditFinished();
 
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
@@ -93,6 +113,15 @@ protected:
 	TArray<FTerrainIndexRange> IndexRanges;
 	int32 LODCount = 0;
 	TArray<FTerrainChunk> Chunks;
+
+	struct FQuadLevel
+	{
+		int32 CountX = 0;
+		int32 CountY = 0;
+		TArray<FBox> Bounds;   // 액터 로컬. [Y * CountX + X]
+	};
+	TArray<FQuadLevel> QuadLevels;
+	void BuildQuadTree();
 
 	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);
 };
