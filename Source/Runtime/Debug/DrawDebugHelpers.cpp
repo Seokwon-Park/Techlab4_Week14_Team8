@@ -182,6 +182,7 @@ void DrawDebugNavPath(const UWorld* World, const FVector& RequestedGoal, const F
 	const FVector4 Green(0.2f, 1.0f, 0.3f, 1.0f);
 	const FVector4 Yellow(1.0f, 0.85f, 0.1f, 1.0f);
 	const FVector4 Red(1.0f, 0.2f, 0.2f, 1.0f);
+	const FVector4 Cyan(0.1f, 0.85f, 1.0f, 1.0f);
 	const FVector Lift(0.0f, 0.0f, 5.0f * CmToWorld); //지형보다 살짝 위로
 	const float MarkerSize = std::max(AcceptanceRadius * 0.5f, 10.0f * CmToWorld);
 
@@ -195,11 +196,20 @@ void DrawDebugNavPath(const UWorld* World, const FVector& RequestedGoal, const F
 	}
 
 	// 목적지: 도착 판정 반경(Acceptance Radius) 원. 성공이면 초록, 아니면 빨강 + X
-	const FVector GoalAt = (bReached && Result.Points.Num() > 0) ? Result.Points.Last() : RequestedGoal;
-	AddCircle(*Queue, GoalAt+ Lift, FVector(1,0,0), FVector(0,1,0), std::max(AcceptanceRadius, MarkerSize),24,
-		bReached ? Green : Red, false, LifeTime, EDebugDepthPriority::Foreground);
-	if (!bReached)
-		AddCross(*Queue, RequestedGoal + Lift, MarkerSize, Red, LifeTime);
+	if (Result.IsValid() && Result.Points.Num() > 0)
+	{
+		AddCircle(*Queue, Result.Points.Last() + Lift, FVector(1,0,0), FVector(0,1,0),
+			std::max(AcceptanceRadius, MarkerSize), 24, bReached ? Green : Yellow,
+			false, LifeTime, EDebugDepthPriority::Foreground);
+	}
+	else
+	{
+		AddCircle(*Queue, RequestedGoal + Lift, FVector(1,0,0), FVector(0,1,0),
+			std::max(AcceptanceRadius, MarkerSize), 24, Red,
+			false, LifeTime, EDebugDepthPriority::Foreground);
+	}
+
+	AddCross(*Queue, RequestedGoal + Lift, MarkerSize, Cyan, LifeTime);
 }
 
 void FlushPersistentDebugLines(const UWorld* World)
