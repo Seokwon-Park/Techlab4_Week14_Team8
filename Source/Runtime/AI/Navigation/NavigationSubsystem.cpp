@@ -61,7 +61,8 @@ namespace
 			return Config;
 		}
 
-		rcCalcGridSize(Config.bmin, Config.bmax, Config.cs, &Config.width, &Config.height);
+		Config.width = static_cast<int>(std::ceil(GridWidth));
+		Config.height = static_cast<int>(std::ceil(GridHeight));
 
 		const int64 GridCells = static_cast<int64>(Config.width) * Config.height;
 		if (GridCells > MaxGridCells)
@@ -72,6 +73,186 @@ namespace
 		}
 
 		return Config;
+	}
+
+	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const std::vector<int>& Indices,
+		int TileX, int TileY, dtNavMesh& Mesh, FNavMeshDebugGeometry& DebugGeometry, uint64& TotalBytes, int& TotalPolygons)
+	{
+		const FNavAgentProperties& Agent = GetDefaultNavAgent();
+		const int VertexCount = static_cast<int>(Vertices.Num() / 3);
+		const int TriangleCount = static_cast<int>(Indices.size() / 3);
+		rcContext Context;
+		std::vector<unsigned char> TriangleAreas(TriangleCount, RC_NULL_AREA);
+
+		const auto Fail = [TileX, TileY](const char* Stage)
+		{
+			HTR_LOG(Warning, "NavMesh build failed at {} for tile ({}, {})", Stage, TileX, TileY);
+			return false;
+		};
+
+		std::unique_ptr<rcHeightfield, decltype(&rcFreeHeightField)> Heightfield(rcAllocHeightfield(), rcFreeHeightField);
+		if (!Heightfield ||
+			!rcCreateHeightfield(&Context, *Heightfield, Config.width, Config.height,
+				Config.bmin, Config.bmax, Config.cs, Config.ch))
+		{
+			return Fail("Heightfield");
+		}
+
+		rcMarkWalkableTriangles(&Context, Config.walkableSlopeAngle, Vertices.GetData(), VertexCount, Indices.data(), TriangleCount, TriangleAreas.data());
+		if (!rcRasterizeTriangles(&Context, Vertices.GetData(), VertexCount, Indices.data(), TriangleAreas.data(),
+			TriangleCount, *Heightfield, Config.walkableClimb))
+		{
+			return Fail("Rasterization");
+		}
+
+		rcFilterLowHangingWalkableObstacles(&Context, Config.walkableClimb, *Heightfield);
+		rcFilterLedgeSpans(&Context, Config.walkableHeight, Config.walkableClimb, *Heightfield);
+		rcFilterWalkableLowHeightSpans(&Context, Config.walkableHeight, *Heightfield);
+
+		std::unique_ptr<rcCompactHeightfield, decltype(&rcFreeCompactHeightfield)> Compact(rcAllocCompactHeightfield(), rcFreeCompactHeightfield);
+		if (!Compact ||
+			!rcBuildCompactHeightfield(&Context, Config.walkableHeight, Config.walkableClimb, *Heightfield, *Compact))
+		{
+			return Fail("compact Heightfield");
+		}
+		Heightfield.reset();
+
+		if (Compact->spanCount == 0)
+		{
+			return true;
+		}
+
+		if (!rcErodeWalkableArea(&Context, Config.walkableRadius, *Compact) ||
+			!rcBuildDistanceField(&Context, *Compact) ||
+			!rcBuildRegions(&Context, *Compact, Config.borderSize, Config.minRegionArea, Config.mergeRegionArea))
+		{
+			return Fail("Erosion or Watershed Regions");
+		}
+
+		std::unique_ptr<rcContourSet, decltype(&rcFreeContourSet)> Contours(rcAllocContourSet(), rcFreeContourSet);
+		if (!Contours || !rcBuildContours(&Context, *Compact, Config.maxSimplificationError, Config.maxEdgeLen, *Contours))
+		{
+			return Fail("Contours");
+		}
+
+		if (Contours->nconts == 0)
+		{
+			return true;
+		}
+
+		std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)> Polygons(rcAllocPolyMesh(), rcFreePolyMesh);
+		if (!Polygons || !rcBuildPolyMesh(&Context, *Contours, Config.maxVertsPerPoly, *Polygons))
+		{
+			return Fail("PolygonMesh");
+		}
+
+		if (Polygons->npolys == 0)
+		{
+			return true;
+		}
+
+		std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)> Detail(rcAllocPolyMeshDetail(), rcFreePolyMeshDetail);
+		if (!Detail ||
+			!rcBuildPolyMeshDetail(&Context, *Polygons, *Compact, Config.detailSampleDist, Config.detailSampleMaxError, *Detail))
+		{
+			return Fail("DetailMesh");
+		}
+
+		constexpr unsigned char GroundArea = 0;
+		constexpr unsigned short WalkFlag = 1;
+
+		for (int Index = 0; Index < Polygons->npolys; ++Index)
+		{
+			Polygons->areas[Index] = GroundArea;
+			Polygons->flags[Index] = WalkFlag;
+		}
+
+		dtNavMeshCreateParams Params{};
+		Params.verts = Polygons->verts;
+		Params.vertCount = Polygons->nverts;
+		Params.polys = Polygons->polys;
+		Params.polyAreas = Polygons->areas;
+		Params.polyFlags = Polygons->flags;
+		Params.polyCount = Polygons->npolys;
+		Params.nvp = Polygons->nvp;
+		Params.detailMeshes = Detail->meshes;
+		Params.detailVerts = Detail->verts;
+		Params.detailVertsCount = Detail->nverts;
+		Params.detailTris = Detail->tris;
+		Params.detailTriCount = Detail->ntris;
+		Params.walkableHeight = Agent.AgentHeight * CmToWorld;
+		Params.walkableRadius = Agent.AgentRadius * CmToWorld;
+		Params.walkableClimb = Agent.AgentStepHeight * CmToWorld;
+		Params.cs = Config.cs;
+		Params.ch = Config.ch;
+		Params.tileX = TileX;
+		Params.tileY = TileY;
+		Params.buildBvTree = true;
+		rcVcopy(Params.bmin, Polygons->bmin);
+		rcVcopy(Params.bmax, Polygons->bmax);
+
+		unsigned char* Data = nullptr;
+		int DataSize = 0;
+		if (!dtCreateNavMeshData(&Params, &Data, &DataSize))
+		{
+			return Fail("Detour mesh data");
+		}
+
+		if (dtStatusFailed(Mesh.addTile(Data, DataSize, DT_TILE_FREE_DATA, 0, nullptr)))
+		{
+			dtFree(Data);
+			return Fail("Detour tile registration");
+		}
+
+		const uint32 VertexBase = static_cast<uint32>(DebugGeometry.Vertices.Num());
+		for (int Index = 0; Index < Polygons->nverts; ++Index)
+		{
+			const unsigned short* Vertex = &Polygons->verts[Index * 3];
+			const float Position[] = {
+				Polygons->bmin[0] + Vertex[0] * Polygons->cs,
+				Polygons->bmin[1] + Vertex[1] * Polygons->ch,
+				Polygons->bmin[2] + Vertex[2] * Polygons->cs,
+			};
+			DebugGeometry.Vertices.Add(Recast2UnrealPoint(Position));
+		}
+
+		for (int PolyIndex = 0; PolyIndex < Polygons->npolys; ++PolyIndex)
+		{
+			const unsigned short* Polygon = &Polygons->polys[PolyIndex * Polygons->nvp * 2];
+			const unsigned short* Neighbors = Polygon + Polygons->nvp;
+			int PolyVertexCount = 0;
+			while (PolyVertexCount < Polygons->nvp && Polygon[PolyVertexCount] != RC_MESH_NULL_IDX)
+			{
+				++PolyVertexCount;
+			}
+
+			for (int Index = 1; Index + 1 < PolyVertexCount; ++Index)
+			{
+				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[0]);
+				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[Index + 1]);
+				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[Index]);
+			}
+
+			for (int EdgeIndex = 0; EdgeIndex < PolyVertexCount; ++EdgeIndex)
+			{
+				const unsigned short Neighbor = Neighbors[EdgeIndex];
+				const bool bBoundary = Neighbor == RC_MESH_NULL_IDX;
+				const bool bPortal = !bBoundary && (Neighbor & 0x8000) != 0;
+				if (!bBoundary && !bPortal && Neighbor < PolyIndex)
+				{
+					continue; // 공유 경계는 한쪽 폴리곤에서만 추가
+				}
+
+				TArray<FVector>& Edges = bPortal ? DebugGeometry.TilePortalEdges :
+					(bBoundary ? DebugGeometry.BoundaryEdges : DebugGeometry.PolyEdges);
+				Edges.Add(DebugGeometry.Vertices[VertexBase + Polygon[EdgeIndex]]);
+				Edges.Add(DebugGeometry.Vertices[VertexBase + Polygon[(EdgeIndex + 1) % PolyVertexCount]]);
+			}
+		}
+
+		TotalBytes += static_cast<uint64>(DataSize);
+		TotalPolygons += Polygons->npolys;
+		return true;
 	}
 
 	void CollectStaticMeshGeometry(const UWorld& World, TArray<float>& OutVertices, TArray<int>& OutIndices)
@@ -279,184 +460,114 @@ void FNavigationSubsystem::BuildNavigation()
 
 	HTR_LOG(Info, "Navigation input: {} vertices, {} triangles, grid {} x {}", VertexCount, TriangleCount, Config.width, Config.height);
 
-	rcContext Context;
-	std::vector<unsigned char> TriangleAreas(TriangleCount, RC_NULL_AREA);
+	constexpr int TileCells = 64;
+	const int TilesX = (Config.width + TileCells - 1) / TileCells;
+	const int TilesY = (Config.height + TileCells - 1) / TileCells;
+	const float TileSize = TileCells * Config.cs;
+	const int BorderCells = Config.walkableRadius + 3;
+	const float Border = BorderCells * Config.cs;
+	const int TileCount = TilesX * TilesY;
 
-	const auto Fail = [](const char* Stage)
-	{
-		HTR_LOG(Warning, "NavMesh build failed at {}", Stage);
-	};
+	dtNavMeshParams MeshParams{};
+	rcVcopy(MeshParams.orig, Config.bmin);
+	MeshParams.tileWidth = TileSize;
+	MeshParams.tileHeight = TileSize;
+	MeshParams.maxTiles = TileCount;
 
-	std::unique_ptr<rcHeightfield, decltype(&rcFreeHeightField)> Heightfield(rcAllocHeightfield(), rcFreeHeightField);
-	if (!Heightfield || 
-		!rcCreateHeightfield(&Context, *Heightfield, Config.width, Config.height, 
-			Config.bmin, Config.bmax, Config.cs, Config.ch))
+	int TileBits = 0;
+	for (int Capacity = 1; Capacity < TileCount; Capacity *= 2)
 	{
-		Fail("Heightfield");
-		return;
+		++TileBits;
 	}
-
-	rcMarkWalkableTriangles(&Context, Config.walkableSlopeAngle, Vertices.GetData(), VertexCount, Indices.GetData(), TriangleCount, TriangleAreas.data());
-	if (!rcRasterizeTriangles(&Context, Vertices.GetData(), VertexCount, Indices.GetData(), TriangleAreas.data(), 
-		TriangleCount, *Heightfield, Config.walkableClimb))
-	{
-		Fail("Rasterization");
-		return;
-	}
-
-	rcFilterLowHangingWalkableObstacles(&Context, Config.walkableClimb, *Heightfield);
-	rcFilterLedgeSpans(&Context, Config.walkableHeight, Config.walkableClimb, *Heightfield);
-	rcFilterWalkableLowHeightSpans(&Context, Config.walkableHeight, *Heightfield);
-
-	std::unique_ptr<rcCompactHeightfield, decltype(&rcFreeCompactHeightfield)> Compact(rcAllocCompactHeightfield(), rcFreeCompactHeightfield);
-	if (!Compact || 
-		!rcBuildCompactHeightfield(&Context, Config.walkableHeight, Config.walkableClimb, *Heightfield, *Compact))
-	{
-		Fail("compact Heightfield");
-		return;
-	}
-	Heightfield.reset();
-
-	if (!rcErodeWalkableArea(&Context, Config.walkableRadius, *Compact) ||
-		!rcBuildDistanceField(&Context, *Compact) ||
-		!rcBuildRegions(&Context, *Compact, Config.borderSize, Config.minRegionArea, Config.mergeRegionArea))
-	{
-		Fail("Erosion or Watershed Regions");
-		return;
-	}
-
-	std::unique_ptr<rcContourSet, decltype(&rcFreeContourSet)> Contours(rcAllocContourSet(), rcFreeContourSet);
-	if (!Contours || !rcBuildContours(&Context, *Compact, Config.maxSimplificationError, Config.maxEdgeLen, *Contours))
-	{
-		Fail("Contours");
-		return;
-	}
-
-	std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)> Polygons(rcAllocPolyMesh(), rcFreePolyMesh);
-	if (!Polygons || !rcBuildPolyMesh(&Context, *Contours, Config.maxVertsPerPoly, *Polygons) || Polygons->npolys == 0)
-	{
-		Fail("PolygonMesh");
-		return;
-	}
-
-	std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)> Detail(rcAllocPolyMeshDetail(), rcFreePolyMeshDetail);
-	if (!Detail || 
-		!rcBuildPolyMeshDetail(&Context, *Polygons, *Compact, Config.detailSampleDist, Config.detailSampleMaxError, *Detail))
-	{
-		Fail("DetailMesh");
-		return;
-	}
-
-	constexpr unsigned char GroundArea = 0;
-	constexpr unsigned short WalkFlag = 1;
-
-	for (int Index = 0; Index < Polygons->npolys; ++Index)
-	{
-		Polygons->areas[Index] = GroundArea;
-		Polygons->flags[Index] = WalkFlag;
-	}
-
-	dtNavMeshCreateParams Params{};
-	Params.verts = Polygons->verts;
-	Params.vertCount = Polygons->nverts;
-	Params.polys = Polygons->polys;
-	Params.polyAreas = Polygons->areas;
-	Params.polyFlags = Polygons->flags;
-	Params.polyCount = Polygons->npolys;
-	Params.nvp = Polygons->nvp;
-	Params.detailMeshes = Detail->meshes;
-	Params.detailVerts = Detail->verts;
-	Params.detailVertsCount = Detail->nverts;
-	Params.detailTris = Detail->tris;
-	Params.detailTriCount = Detail->ntris;
-
-	const FNavAgentProperties& Agent = GetDefaultNavAgent();
-	Params.walkableHeight = Agent.AgentHeight * CmToWorld;
-	Params.walkableRadius = Agent.AgentRadius * CmToWorld;
-	Params.walkableClimb = Agent.AgentStepHeight * CmToWorld;
-	Params.cs = Config.cs;
-	Params.ch = Config.ch;
-	Params.buildBvTree = true;
-	rcVcopy(Params.bmin, Polygons->bmin);
-	rcVcopy(Params.bmax, Polygons->bmax);
-
+	MeshParams.maxPolys = 1 << (22 - TileBits);
 	std::unique_ptr<dtNavMesh, decltype(&dtFreeNavMesh)> Mesh(dtAllocNavMesh(), dtFreeNavMesh);
-	if (!Mesh)
+	if (!Mesh || dtStatusFailed(Mesh->init(&MeshParams)))
 	{
-		Fail("Detour mesh allocation");
+		HTR_LOG(Warning, "NavMesh build failed at Detour mesh initialization");
 		return;
 	}
 
-	unsigned char* Data = nullptr;
-	int DataSize = 0;
-	if (!dtCreateNavMeshData(&Params, &Data, &DataSize))
+	std::vector<std::vector<int>> TileTriangles(TileCount);
+	for (int Index = 0; Index < Indices.Num(); Index += 3)
 	{
-		Fail("Detour mesh data");
-		return;
+		const float* A = &Vertices[Indices[Index] * 3];
+		const float* B = &Vertices[Indices[Index + 1] * 3];
+		const float* C = &Vertices[Indices[Index + 2] * 3];
+		const float MinX = FMath::Min(A[0], FMath::Min(B[0], C[0]));
+		const float MinZ = FMath::Min(A[2], FMath::Min(B[2], C[2]));
+		const float MaxX = FMath::Max(A[0], FMath::Max(B[0], C[0]));
+		const float MaxZ = FMath::Max(A[2], FMath::Max(B[2], C[2]));
+
+		const int FirstX = FMath::Max(0, static_cast<int>(std::ceil((MinX - Config.bmin[0] - Border) / TileSize)) - 1);
+		const int FirstY = FMath::Max(0, static_cast<int>(std::ceil((MinZ - Config.bmin[2] - Border) / TileSize)) - 1);
+		const int LastX = FMath::Min(TilesX - 1, static_cast<int>(std::floor((MaxX - Config.bmin[0] + Border) / TileSize)));
+		const int LastY = FMath::Min(TilesY - 1, static_cast<int>(std::floor((MaxZ - Config.bmin[2] + Border) / TileSize)));
+		for (int Y = FirstY; Y <= LastY; ++Y)
+		{
+			for (int X = FirstX; X <= LastX; ++X)
+			{
+				std::vector<int>& Bucket = TileTriangles[Y * TilesX + X];
+				Bucket.push_back(Indices[Index]);
+				Bucket.push_back(Indices[Index + 1]);
+				Bucket.push_back(Indices[Index + 2]);
+			}
+		}
 	}
 
-	if (dtStatusFailed(Mesh->init(Data, DataSize, DT_TILE_FREE_DATA)))
+	FNavMeshDebugGeometry Geometry;
+	Geometry.Revision = DebugGeometry.Revision;
+	uint64 TotalBytes = 0;
+	int TotalPolygons = 0;
+	int BuiltTiles = 0;
+	for (int Y = 0; Y < TilesY; ++Y)
 	{
-		dtFree(Data);
-		Fail("Detour mesh initialization");
+		for (int X = 0; X < TilesX; ++X)
+		{
+			const std::vector<int>& Bucket = TileTriangles[Y * TilesX + X];
+			if (Bucket.empty())
+			{
+				continue;
+			}
+
+			rcConfig TileConfig = Config;
+			TileConfig.tileSize = TileCells;
+			TileConfig.borderSize = BorderCells;
+			TileConfig.width = TileCells + 2 * BorderCells;
+			TileConfig.height = TileConfig.width;
+			TileConfig.bmin[0] = Config.bmin[0] + X * TileSize - Border;
+			TileConfig.bmin[2] = Config.bmin[2] + Y * TileSize - Border;
+			TileConfig.bmax[0] = Config.bmin[0] + (X + 1) * TileSize + Border;
+			TileConfig.bmax[2] = Config.bmin[2] + (Y + 1) * TileSize + Border;
+			const int PreviousPolygons = TotalPolygons;
+			if (!BuildNavigationTile(TileConfig, Vertices, Bucket, X, Y, *Mesh, Geometry, TotalBytes, TotalPolygons))
+			{
+				return;
+			}
+			if (TotalPolygons > PreviousPolygons)
+			{
+				++BuiltTiles;
+			}
+		}
+	}
+
+	if (BuiltTiles == 0)
+	{
+		HTR_LOG(Info, "Navigation build skipped. No walkable polygons.");
 		return;
 	}
 
 	std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> Query(dtAllocNavMeshQuery(), dtFreeNavMeshQuery);
 	if (!Query || dtStatusFailed(Query->init(Mesh.get(), 2048)))
 	{
-		Fail("Detour query initialization");
+		HTR_LOG(Warning, "NavMesh build failed at Detour query initialization");
 		return;
-	}
-
-	for (int Index = 0; Index < Polygons->nverts; ++Index)
-	{
-		const unsigned short* Vertex = &Polygons->verts[Index * 3];
-		const float Position[] = {
-			Polygons->bmin[0] + Vertex[0] * Polygons->cs,
-			Polygons->bmin[1] + Vertex[1] * Polygons->ch,
-			Polygons->bmin[2] + Vertex[2] * Polygons->cs,
-		};
-		DebugGeometry.Vertices.Add(Recast2UnrealPoint(Position));
-	}
-
-	for (int PolyIndex = 0; PolyIndex < Polygons->npolys; ++PolyIndex)
-	{
-		const unsigned short* Polygon = &Polygons->polys[PolyIndex * Polygons->nvp * 2];
-		const unsigned short* Neighbors = Polygon + Polygons->nvp;
-		int VertexCount = 0;
-		while (VertexCount < Polygons->nvp && Polygon[VertexCount] != RC_MESH_NULL_IDX)
-		{
-			++VertexCount;
-		}
-
-		for (int Index = 1; Index + 1 < VertexCount; ++Index)
-		{
-			DebugGeometry.TriangleIndices.Add(Polygon[0]);
-			DebugGeometry.TriangleIndices.Add(Polygon[Index + 1]);
-			DebugGeometry.TriangleIndices.Add(Polygon[Index]);
-		}
-
-		for (int EdgeIndex = 0; EdgeIndex < VertexCount; ++EdgeIndex)
-		{
-			const unsigned short Neighbor = Neighbors[EdgeIndex];
-			const bool bBoundary = Neighbor == RC_MESH_NULL_IDX || (Neighbor & 0x8000) != 0;
-			if (!bBoundary && Neighbor < PolyIndex)
-			{
-				continue; // 공유 경계는 한쪽 폴리곤에서만 추가
-			}
-
-			TArray<FVector>& Edges = bBoundary ? DebugGeometry.BoundaryEdges : DebugGeometry.PolyEdges;
-			Edges.Add(DebugGeometry.Vertices[Polygon[EdgeIndex]]);
-			Edges.Add(DebugGeometry.Vertices[Polygon[(EdgeIndex + 1) % VertexCount]]);
-		}
 	}
 
 	NavMesh.reset(Mesh.release());
 	NavQuery.reset(Query.release());
-	NavMeshDataBytes = static_cast<uint64>(DataSize);
-
-	HTR_LOG(Info, "Built test NavMesh: {} polygons, {} bytes", Polygons->npolys, DataSize);
+	NavMeshDataBytes = TotalBytes;
+	DebugGeometry = std::move(Geometry);
+	HTR_LOG(Info, "Built tiled NavMesh: {}/{} tiles, {} polygons, {} bytes", BuiltTiles, TileCount, TotalPolygons, TotalBytes);
 }
 
 FNavPathResult FNavigationSubsystem::FindPath(const FVector& Start, const FVector& End) const
