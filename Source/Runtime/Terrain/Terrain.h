@@ -12,6 +12,7 @@
 #include "Terrain.generated.h"
 
 class UTerrainCollisionComponent;
+struct FRay;
 class UTerrainComponent;
 
 
@@ -59,6 +60,10 @@ public:
 	// D(NavMesh) 입력. LOD0 전체 그리드를 월드 좌표 메시로 돌려준다. 높이 데이터가 없으면 빈 배열.
 	// 감김은 위(+Z)가 앞면. Recast로 넘길 때는 삼각형마다 2·3번째 인덱스를 바꾼다 (좌표계 det −1).
 	void GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const;
+
+	// 에디터 클릭 선택용. 로컬 레이(액터 기준)로 LOD0 삼각형과 교차한다.
+	// 청크 AABB로 먼저 거르고, 통과한 청크의 쿼드만 검사한다. InOutNearestT보다 가까울 때만 갱신
+	bool LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const;
 
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
