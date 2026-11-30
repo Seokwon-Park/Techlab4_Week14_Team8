@@ -2,11 +2,13 @@
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/HeightmapImporter.h"
+#include "Terrain/HeightmapExporter.h"
 #include "Components/TerrainCollisionComponent.h"
 #include "Render/RenderDevice.h"
 #include "Terrain/TerrainSubsystem.h"
 #include "Engine/World.h"
 #include "Collision/Ray.h"
+#include "Math/Frustum.h"
 
 ATerrain::ATerrain()
 {
@@ -91,6 +93,8 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 			BuildChunk(ChunkX, ChunkY, Chunks[ChunkY * CountX + ChunkX]);
 
 	// 지형 전체 바운드의 높이도 청크 바운드에서 다시 모은다 (컬링·선택이 쓴다)
+	const float PrevMinZ = LocalBounds.Min.Z;
+	const float PrevMaxZ = LocalBounds.Max.Z;
 	float MinZ = FLT_MAX;
 	float MaxZ = -FLT_MAX;
 	for (const FTerrainChunk& Chunk : Chunks)
@@ -102,12 +106,34 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	LocalBounds.Max.Z = MaxZ;
 	if (TerrainComponent)
 		TerrainComponent->OnTransformDirty();
+
+	// 그림자는 캐시된다 (r.Shadow.CacheWholeSceneShadows). 고친 범위를 알려 주지 않으면 옛 지형 모양의 그림자가 남아
+	// 솟은 자리가 통째로 그늘져 보인다. 높이는 고치기 전·후를 모두 덮게 잡는다.
+	if (UWorld* World = GetWorld())
+	{
+		const FVector Location = GetActorLocation();
+		const float Cell = Coordinates.GetWorldCellSize();
+		const FVector BoxMin(Location.X + MinX * Cell, Location.Y + MinY * Cell, Location.Z + std::min(PrevMinZ, MinZ));
+		const FVector BoxMax(Location.X + MaxX * Cell, Location.Y + MaxY * Cell, Location.Z + std::max(PrevMaxZ, MaxZ));
+		World->GetScene().InvalidateShadowsInBounds(FAABB{ (BoxMin + BoxMax) * 0.5f, (BoxMax - BoxMin) * 0.5f });
+	}
 }
 
 void ATerrain::OnHeightEditFinished()
 {
 	if (CollisionComponent)
 		CollisionComponent->RecreatePhysicsState();
+}
+
+bool ATerrain::SaveHeightmapIfModified(FString& OutError)
+{
+	if (!bHeightsModified || !HasHeightData())
+		return true;
+	if (!FHeightmapExporter::Export(HeightmapPath, Coordinates.SizeX, Coordinates.SizeY, Heights, OutError))
+		return false;
+	bHeightsModified = false;
+	HTR_LOG(Info, "[Terrain] {}: saved heightmap '{}'", GetName(), HeightmapPath);
+	return true;
 }
 
 bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
@@ -398,6 +424,7 @@ bool ATerrain::HasHeightData() const
 bool ATerrain::LoadHeightmap()
 {
 	Heights.Empty();
+	bHeightsModified = false;   // 파일에서 다시 읽으면 저장 안 된 편집은 버려진다
 
 	FHeightmapImportData Data;
 	FString Error;
