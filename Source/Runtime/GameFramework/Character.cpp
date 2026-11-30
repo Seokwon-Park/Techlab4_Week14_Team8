@@ -2,6 +2,8 @@
 #include "Components/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PathFollowingComponent.h"
+#include "Input/InputActionValue.h"
 #include "Character.h"
 
 ACharacter::ACharacter()
@@ -15,6 +17,38 @@ ACharacter::ACharacter()
 	SkeletalMeshComponent->SetupAttachment(CapsuleComponent);
 
 	CharacterMovementComponent = CreateDefaultSubobject<UCharacterMovementComponent>("CharacterMovementComponent");
+	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>("PathFollowingComponent");
+}
+
+bool ACharacter::RequestMoveTo(const FVector& Goal)
+{
+	return CharacterMovementComponent->IsActive() && PathFollowingComponent->RequestMoveTo(Goal);
+}
+
+void ACharacter::StopPathFollowing()
+{
+	PathFollowingComponent->AbortMove();
+}
+
+void ACharacter::DisableMovement()
+{
+	StopPathFollowing();
+	CharacterMovementComponent->StopMovementImmediately();
+	CharacterMovementComponent->Deactivate();
+}
+
+void ACharacter::Move(const FInputActionValue& Value)
+{
+	if (!CharacterMovementComponent->IsActive())
+	{
+		return;
+	}
+
+	const FVector2 Axis = Value.Get<FVector2>();
+	if (Axis.X != 0.0f || Axis.Y != 0.0f)
+		PathFollowingComponent->AbortMove();
+
+	Super::Move(Value);
 }
 
 void ACharacter::AddControllerYawInput(float Value)
@@ -46,7 +80,7 @@ void ACharacter::Jump()
 
 bool ACharacter::CanJump() const
 {
-	return CharacterMovementComponent && CharacterMovementComponent->IsMovingOnGround();
+	return CharacterMovementComponent && CharacterMovementComponent->IsActive() && CharacterMovementComponent->IsMovingOnGround();
 }
 
 bool ACharacter::IsFalling() const
