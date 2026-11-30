@@ -3,7 +3,6 @@
 #include "GameFramework/PlayerController.h"
 #include "TopDownPlayerController.generated.h"
 
-class UPathFollowingComponent;
 class UInputMappingContext;
 struct FHitResult;
 struct FInputActionValue;
@@ -15,7 +14,6 @@ class ATopDownPlayerController : public APlayerController
 	GENERATED_BODY()
 public:
 	ATopDownPlayerController();
-	UPathFollowingComponent* GetPathFollowingComponent() const { return PathFollowingComponent; }
 
 	UPROPERTY(EditAnywhere)
 	FString ClickMoveMappingContextPath = "Content/Input/IMC_ClickMove.inputcontext";
@@ -32,6 +30,5 @@ private:
 	void OnCameraRotate(const FInputActionValue& Value);
 	bool GetHitResultUnderCursor(FHitResult& OutHit) const;
 
-	UPathFollowingComponent* PathFollowingComponent = nullptr;
 	UInputMappingContext* ClickMoveMappingContext = nullptr;
 };

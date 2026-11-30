@@ -47,6 +47,10 @@ public:
 
 	FVector GetNormal(int32 X, int32 Y) const { return Coordinates.ComputeNormal(Heights, X, Y); }
 
+	// 월드 좌표 바운드 회전·스케일이 없어서 로컬 바운드에 액터 위치만 더한다.
+	FBox GetWorldBounds() const;
+	FBox GetChunkWorldBounds(int32 ChunkIndex) const;
+
 	// 렌더 컬링용 지형 AABB (액터 기준 로컬). LoadHeightmap에서 계산한다.
 	const FBox& GetLocalBounds() const { return LocalBounds; }
 
@@ -66,6 +70,10 @@ public:
 	bool BuildRenderResources();
 	const TArray<FTerrainChunk>& GetChunks() const { return Chunks; }
 	int32 GetChunkLOD(int32 ChunkIndex) const;
+	int32 GetLODCount() const { return LODCount; }	// LOD 수 = min(log2(ChunkQuads) + 1, TerrainMaxLODCount) (64쿼드면 64→8, LOD 0~3)
+	FTerrainIndexRange GetIndexRange(int32 LOD, uint32 EdgeMask) const;
+	// 이 지형이 가진 GPU 버퍼 크기 합 (청크 VB들 + 공유 IB). Release 후 0이어야 한다
+	uint64 GetGPUBytes() const;
 
 protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
@@ -76,6 +84,8 @@ protected:
 	FBox LocalBounds{};
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
+	TArray<FTerrainIndexRange> IndexRanges;
+	int32 LODCount = 0;
 	TArray<FTerrainChunk> Chunks;
 
 	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);
