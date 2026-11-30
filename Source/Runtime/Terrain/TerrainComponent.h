@@ -22,6 +22,8 @@ public:
 
 	int32 GetVisibleChunkCount() const;
 	bool IsChunkVisible(int32 ChunkIndex) const;
+	// 매 프레임 렌더 전에 지운다. BVH가 지형을 통째로 컬링하면 Submit이 안 불려 지난 값이 남기 때문
+	void ResetChunkVisibility();
 
 private:
 	ATerrain* GetTerrain() const;

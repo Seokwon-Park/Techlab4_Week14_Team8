@@ -87,3 +87,12 @@ bool UTerrainComponent::IsChunkVisible(int32 ChunkIndex) const
 {
 	return ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && ChunkVisible[ChunkIndex] != 0;
 }
+
+void UTerrainComponent::ResetChunkVisibility()
+{
+	VisibleChunkCount = 0;
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
+	{
+		ChunkVisible[ChunkIndex] = 0;
+	}
+}
