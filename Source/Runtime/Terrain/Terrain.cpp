@@ -68,6 +68,8 @@ void ATerrain::Release()
 {
 	Chunks.Empty();
 	SharedIndexBuffer.reset();
+	IndexRanges.Empty();
+	LODCount = 0;
 }
 
 FBox ATerrain::GetWorldBounds() const
@@ -104,19 +106,53 @@ bool ATerrain::BuildRenderResources()
 	}
 
 	const int32 Quads = Coordinates.ChunkQuads;
-	// 공유 LOD0 IB. 청크 로컬 번호(LY * VertsPerSide + LX) 기준이라 모든 청크가 같이 쓴다.
-	TArray<uint32> Indices;
-	Indices.Reserve(static_cast<uint32>(Quads * Quads * 6));
-	for (int32 Y = 0; Y < Quads; ++Y)
-	{
-		for (int32 X = 0; X < Quads; ++X)
-		{
-			AppendTerrainQuadIndices(Indices,
-				Coordinates.ChunkVertexIndex(X, Y),          // LeftDown
-				Coordinates.ChunkVertexIndex(X + 1, Y),      // RightDown
-				Coordinates.ChunkVertexIndex(X, Y + 1),      // LeftUp
-				Coordinates.ChunkVertexIndex(X + 1, Y + 1)); // RightUp
 
+	// LOD 수: 64 → 32 → 16 → 8 쿼드 (ChunkQuads는 2^n, 계약). 과제 요구에 맞춰 TerrainMaxLODCount개까지만 만든다
+	LODCount = 0;
+	for (int32 Q = Quads; Q >= 1 && LODCount < TerrainMaxLODCount; Q >>= 1)
+		++LODCount;
+	const int32 MaxLOD = LODCount - 1;
+
+	// 공유 IB. 모든 (LOD, 이웃 마스크) 패턴을 [LOD][Mask] 순서로 이어 붙인다.
+	// 청크 로컬 번호(LY * VertsPerSide + LX) 기준이라 모든 청크가 같이 쓴다.
+	TArray<uint32> Indices;
+	IndexRanges.SetNum(LODCount * static_cast<int32>(TerrainEdgeMaskCount));
+	for (int32 LOD = 0; LOD < LODCount; ++LOD)
+	{
+		const int32 Step = 1 << LOD;          // 이 LOD가 건너뛰는 정점 간격
+		const int32 CoarseStep = Step * 2;    // 한 단계 거친 이웃의 간격
+
+		for (uint32 Mask = 0; Mask < TerrainEdgeMaskCount; ++Mask)
+		{
+			// 가장 거친 LOD는 더 거친 이웃이 없다. 스냅하면 모서리 정점이 망가지므로 마스크를 무시한다.
+			const uint32 EdgeMask = (LOD == MaxLOD) ? 0u : Mask;
+
+			// Stitching: 거친 이웃 쪽 모서리의 홀수 정점을 바로 앞(작은 좌표) 짝수 정점으로 스냅한다.
+			// 그 정점을 쓰던 삼각형 하나는 넓이 0이 되고 옆 삼각형이 늘어나 자리를 덮는다.
+			// 대각선이 LeftDown-RightUp(AppendTerrainQuadIndices)일 때 네 모서리 모두 틈 없이 덮인다.
+			auto Vertex = [&](int32 X, int32 Y) -> uint32
+			{
+				if (Y == 0     && (EdgeMask & TerrainEdge_South) && X % CoarseStep != 0) X -= Step;
+				if (Y == Quads && (EdgeMask & TerrainEdge_North) && X % CoarseStep != 0) X -= Step;
+				if (X == 0     && (EdgeMask & TerrainEdge_West)  && Y % CoarseStep != 0) Y -= Step;
+				if (X == Quads && (EdgeMask & TerrainEdge_East)  && Y % CoarseStep != 0) Y -= Step;
+				return static_cast<uint32>(Coordinates.ChunkVertexIndex(X, Y));
+			};
+
+			FTerrainIndexRange& Range = IndexRanges[LOD * static_cast<int32>(TerrainEdgeMaskCount) + static_cast<int32>(Mask)];
+			Range.Start = static_cast<uint32>(Indices.Num());
+			for (int32 Y = 0; Y < Quads; Y += Step)
+			{
+				for (int32 X = 0; X < Quads; X += Step)
+				{
+					AppendTerrainQuadIndices(Indices,
+						Vertex(X, Y),                 // LeftDown
+						Vertex(X + Step, Y),          // RightDown
+						Vertex(X, Y + Step),          // LeftUp
+						Vertex(X + Step, Y + Step));  // RightUp
+				}
+			}
+			Range.Count = static_cast<uint32>(Indices.Num()) - Range.Start;
 		}
 	}
 	SharedIndexBuffer = Device->CreateStaticIndexBuffer(Indices.GetData(), Indices.Num());
@@ -180,9 +216,8 @@ void ATerrain::BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk)
 
 int32 ATerrain::GetChunkLOD(int32 ChunkIndex) const
 {
-	if (ChunkIndex < 0 || ChunkIndex >= Chunks.Num())
-		return 0;
-	return 0;
+	// LOD는 뷰마다 컴포넌트가 고른다. 여기서는 마지막으로 그린 뷰의 값을 돌려준다
+	return TerrainComponent ? TerrainComponent->GetChunkLOD(ChunkIndex) : 0;
 }
 
 bool ATerrain::HasHeightData() const
@@ -258,4 +293,16 @@ void ATerrain::PostEditChangeProperty(const FProperty& Property)
 		if (CollisionComponent)
 			CollisionComponent->RecreatePhysicsState();
 	}
+}
+
+FTerrainIndexRange ATerrain::GetIndexRange(int32 LOD, uint32 EdgeMask) const
+{
+	const int32 Index = LOD * static_cast<int32>(TerrainEdgeMaskCount) + static_cast<int32>(EdgeMask);
+
+	if (LOD < 0 || LOD >= LODCount || EdgeMask >= TerrainEdgeMaskCount)
+	{
+		return IndexRanges.Num() > 0 ? IndexRanges[0] : FTerrainIndexRange{};
+	}
+
+	return IndexRanges[Index];
 }

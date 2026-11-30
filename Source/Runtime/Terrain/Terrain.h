@@ -70,6 +70,8 @@ public:
 	bool BuildRenderResources();
 	const TArray<FTerrainChunk>& GetChunks() const { return Chunks; }
 	int32 GetChunkLOD(int32 ChunkIndex) const;
+	int32 GetLODCount() const { return LODCount; }	// LOD 수 = min(log2(ChunkQuads) + 1, TerrainMaxLODCount) (64쿼드면 64→8, LOD 0~3)
+	FTerrainIndexRange GetIndexRange(int32 LOD, uint32 EdgeMask) const;
 
 protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
@@ -80,6 +82,8 @@ protected:
 	FBox LocalBounds{};
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
+	TArray<FTerrainIndexRange> IndexRanges;
+	int32 LODCount = 0;
 	TArray<FTerrainChunk> Chunks;
 
 	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);
