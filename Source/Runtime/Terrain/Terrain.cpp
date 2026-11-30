@@ -65,6 +65,51 @@ void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& Out
 	}
 }
 
+void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	if (!HasHeightData() || Chunks.IsEmpty() || !FRenderDevice::Get())
+		return;
+
+	const int32 Quads = Coordinates.ChunkQuads;
+	const int32 CountX = Coordinates.GetChunkCountX();
+	const int32 CountY = Coordinates.GetChunkCountY();
+	if (Quads <= 0 || CountX * CountY != Chunks.Num())
+		return;
+
+	// 노멀은 이웃 샘플로 계산하므로 1칸 넓힌다. 청크 경계의 샘플은 양쪽 청크가 같이 쓴다.
+	MinX = std::max(MinX - 1, 0);
+	MinY = std::max(MinY - 1, 0);
+	MaxX = std::min(MaxX + 1, Coordinates.SizeX - 1);
+	MaxY = std::min(MaxY + 1, Coordinates.SizeY - 1);
+	const int32 ChunkMinX = std::max(0, (MinX - 1) / Quads);
+	const int32 ChunkMinY = std::max(0, (MinY - 1) / Quads);
+	const int32 ChunkMaxX = std::min(CountX - 1, MaxX / Quads);
+	const int32 ChunkMaxY = std::min(CountY - 1, MaxY / Quads);
+
+	for (int32 ChunkY = ChunkMinY; ChunkY <= ChunkMaxY; ++ChunkY)
+		for (int32 ChunkX = ChunkMinX; ChunkX <= ChunkMaxX; ++ChunkX)
+			BuildChunk(ChunkX, ChunkY, Chunks[ChunkY * CountX + ChunkX]);
+
+	// 지형 전체 바운드의 높이도 청크 바운드에서 다시 모은다 (컬링·선택이 쓴다)
+	float MinZ = FLT_MAX;
+	float MaxZ = -FLT_MAX;
+	for (const FTerrainChunk& Chunk : Chunks)
+	{
+		MinZ = std::min(MinZ, Chunk.Bounds.Min.Z);
+		MaxZ = std::max(MaxZ, Chunk.Bounds.Max.Z);
+	}
+	LocalBounds.Min.Z = MinZ;
+	LocalBounds.Max.Z = MaxZ;
+	if (TerrainComponent)
+		TerrainComponent->OnTransformDirty();
+}
+
+void ATerrain::OnHeightEditFinished()
+{
+	if (CollisionComponent)
+		CollisionComponent->RecreatePhysicsState();
+}
+
 bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
 {
 	if (!HasHeightData())
