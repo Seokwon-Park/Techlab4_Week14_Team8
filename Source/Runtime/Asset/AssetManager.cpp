@@ -477,20 +477,21 @@ void UAssetManager::CreateDefaultTextures() {
 			const float MidGlow = std::exp(-std::pow(Dist / 0.56f, 2.0f));
 			const float OuterGlow = std::exp(-std::pow(Dist / 0.85f, 2.0f));
 			const float EdgeFade = 1.0f - SmoothStep(0.76f, 1.0f, Dist);
-			// 반투명 빛 띠 느낌 (너무 탁하거나 고체 막대처럼 보이지 않게)
-			const float CrossAlpha = std::clamp((0.44f * Core + 0.34f * MidGlow + 0.14f * OuterGlow) * EdgeFade * 0.88f, 0.0f, 0.78f);
+			// 이니셜D 스타일: 선명하고 굵은 진홍색 코어 + 부드러운 붉은 외곽 글로우
+			const float BroadCore = 1.0f - SmoothStep(0.18f, 0.52f, Dist);
+			const float CrossAlpha = std::clamp((0.68f * BroadCore + 0.28f * MidGlow + 0.18f * OuterGlow) * EdgeFade, 0.0f, 0.95f);
 
 			for (uint32 X = 0; X < Width; ++X)
 			{
 				const float U = (static_cast<float>(X) + 0.5f) / static_cast<float>(Width); // 0 = 꼬리, 1 = 머리(테일라이트)
-				const float TailFade = SmoothStep(0.0f, 0.28f, U);
-				const float HeadFade = SmoothStep(0.0f, 0.06f, 1.0f - U); // 머리 끝 직각 절단면 방지
-				const float HeadBoost = 1.0f + 0.30f * SmoothStep(0.70f, 1.0f, U);
+				const float TailFade = SmoothStep(0.0f, 0.30f, U);
+				const float HeadFade = SmoothStep(0.0f, 0.05f, 1.0f - U); // 머리 끝 직각 절단면 방지
+				const float HeadBoost = 1.0f + 0.45f * SmoothStep(0.65f, 1.0f, U);
 
-				// 테일라이트 LED와 동일한 순수 크림슨/루비 레드 (G를 낮추고 B를 소량 넣어 주황/살구빛 제거)
-				const float R = (0.75f * OuterGlow + 1.15f * MidGlow + 1.50f * Core) * HeadBoost;
-				const float G = (0.004f * OuterGlow + 0.012f * MidGlow + 0.055f * Core) * HeadBoost;
-				const float B = (0.020f * OuterGlow + 0.045f * MidGlow + 0.165f * Core) * HeadBoost;
+				// 분홍/보라 기운을 뺀 강렬하고 깊은 순수 크림슨 레드
+				const float R = (0.90f * OuterGlow + 1.45f * MidGlow + 2.10f * BroadCore) * HeadBoost;
+				const float G = (0.002f * OuterGlow + 0.006f * MidGlow + 0.018f * BroadCore) * HeadBoost;
+				const float B = (0.003f * OuterGlow + 0.008f * MidGlow + 0.022f * BroadCore) * HeadBoost;
 				const float A = CrossAlpha * TailFade * HeadFade;
 
 				Pixels[Y * Width + X] = FVector4(R, G, B, A);

@@ -12,7 +12,7 @@ static_assert(sizeof(FDecalData) == 80);
 
 struct alignas(16) FTireMark
 {
-	static constexpr int32 MaxCount = 320;
+	static constexpr int32 MaxCount = 640;
 
 	FVector4 CenterAndDepth;
 	FVector4 AlongAndLength;

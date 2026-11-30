@@ -1068,7 +1068,7 @@ void FSceneRenderer::ExecuteTireMarksPass(const FScene& Scene, FShaderProgram* S
 		const FVector HalfBounds(Mark.CenterAndDepth.W + Mark.AlongAndLength.W + Mark.AcrossAndWidth.W);
 		if (Opacity <= 0.0f || !IsAABBInFrustum({ Center, HalfBounds }, View.Frustum)) continue;
 		Visible[Count] = Mark;
-		Visible[Count++].NormalAndOpacity.W = Opacity;
+		Visible[Count++].NormalAndOpacity.W = Mark.NormalAndOpacity.W * Opacity;
 	}
 	RenderData.RenderStats.DecalCount += Scene.GetTireMarks().Num();
 	if (!Count) return;

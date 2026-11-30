@@ -13,16 +13,22 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Particles/Acceleration/ParticleModuleAccelerationConstant.h"
+#include "Particles/Acceleration/ParticleModuleAccelerationDrag.h"
 #include "Particles/Color/ParticleModuleColorOverLife.h"
 #include "Particles/Lifetime/ParticleModuleLifetime.h"
+#include "Particles/Location/ParticleModuleLocation.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleLODLevel.h"
 #include "Particles/ParticleModuleRequired.h"
 #include "Particles/ParticleSystem.h"
+#include "Particles/Rotation/ParticleModuleRotation.h"
+#include "Particles/RotationRate/ParticleModuleRotationRate.h"
 #include "Particles/Size/ParticleModuleSize.h"
 #include "Particles/Size/ParticleModuleSizeByLife.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
 #include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
+#include "Particles/Velocity/ParticleModuleVelocity.h"
 #include "Physics/BodyInstance.h"
 #include "Physics/PhysicsScene.h"
 #include "Physics/PhysXConversion.h"
@@ -121,6 +127,7 @@ struct AVehiclePawn::FVehiclePhysics
 	PxRigidDynamic* ChassisBody = nullptr;
 	bool bAvanteN = false;
 	bool bHondaNSX = false;
+	bool bToyotaAE86 = false;
 	float OriginalMass = 0.0f;
 	PxTransform OriginalCenterOfMass{PxIdentity};
 	PxVec3 OriginalInertiaTensor{0.0f};
@@ -160,6 +167,44 @@ struct AVehiclePawn::FVehiclePhysics
 	USpotLightComponent* Taillights[2]{};
 	UParticleSystemComponent* TailRibbons[2]{};
 	UParticleSystem* TailRibbonTemplate = nullptr;
+	// Drift Tire Smoke (rear wheels L/R) & Skidmark Slip State
+	UParticleSystemComponent* DriftSmoke[2]{};
+	UParticleSystem* DriftSmokeTemplate = nullptr;
+	bool bDriftSmokeActive[2]{};
+	float WheelDriftIntensity[WheelCount]{};
+	// #3 Hazard / Brake / Reverse lights
+	bool bHazardLightsOn = false;
+	bool bPrevZKeyDown = false;
+	float HazardTimer = 0.0f;
+	// #5 Exhaust Backfire (flame burst + orange flash light)
+	UParticleSystemComponent* ExhaustBackfire = nullptr;
+	UParticleSystem* BackfireTemplate = nullptr;
+	UPointLightComponent* ExhaustFlashLight = nullptr;
+	float BackfireTimer = 0.0f;
+	bool bBackfireActive = false;
+	int32 PrevGear = 1;
+	float PrevRpmRatio = 0.0f;
+	bool bPrevAccelerate = false;
+	// #6 Collision Metallic Sparks
+	UParticleSystemComponent* CollisionSparks = nullptr;
+	UParticleSystem* SparkTemplate = nullptr;
+	float SparkTimer = 0.0f;
+	bool bSparksActive = false;
+	float CollisionShake = 0.0f;
+	// #8 Dynamic FOV / Shake, #9 Drift Look-Ahead, #10 Weight Transfer (Squat/Dive/Roll)
+	float SmoothedFov = 70.0f;
+	float SmoothedDriftYaw = 0.0f;
+	float LiveForwardSpeed = 0.0f;
+	float LiveSideSpeed = 0.0f;
+	float PrevForwardSpeed = 0.0f;
+	float LiveAccelG = 0.0f;
+	float LiveLatG = 0.0f;
+	float VisualBodyPitchDeg = 0.0f;
+	float VisualBodyRollDeg = 0.0f;
+	// Animated AE86 Pop-Up Headlights ('L' key opens -90 deg <-> closes 0 deg flush!)
+	UStaticMeshComponent* PopUpHeadlights[2]{};
+	FVector PopUpBaseLoc[2]{};
+	float PopUpOpenAlpha = 1.0f;
 	bool bSavedDefaultArm = false;
 	float DefaultArmLength = 6.5f;
 	FVector DefaultTargetOffset{0.0f, 0.0f, 1.3f};
@@ -229,6 +274,7 @@ AVehiclePawn::AVehiclePawn()
 	UStaticMeshComponent* Chassis = CreateDefaultSubobject<UStaticMeshComponent>("Chassis");
 	SetRootComponent(Chassis);
 	Chassis->SetSimulatePhysics(true);
+	Chassis->bReceivesDecals = false;
 
 	const char* WheelNames[WheelCount] = {"WheelFL", "WheelFR", "WheelRL", "WheelRR"};
 	UStaticMesh* Cylinder = UAssetManager::GetAssetByPath<UStaticMesh>("Cylinder");
@@ -238,6 +284,7 @@ AVehiclePawn::AVehiclePawn()
 		WheelMesh->SetStaticMesh(Cylinder);
 		WheelMesh->SetupAttachment(Chassis);
 		WheelMesh->bGenerateOverlapEvents = false;
+		WheelMesh->bReceivesDecals = false;
 		WheelMesh->SetVisibility(false);
 		WheelMeshes[Index] = WheelMesh;
 	}
@@ -308,9 +355,11 @@ void AVehiclePawn::BeginPlay()
 	const UStaticMesh* ChassisMesh = Chassis->GetStaticMesh();
 	const bool bAvanteN = ChassisMesh && ChassisMesh->GetPath().ends_with("/AvanteN_Body_Static.fbx.bin");
 	const bool bHondaNSX = ChassisMesh && ChassisMesh->GetPath().ends_with("/HondaNSX_Body_Static.fbx.bin");
-	const bool bTunedCar = bAvanteN || bHondaNSX;
+	const bool bToyotaAE86 = ChassisMesh && ChassisMesh->GetPath().ends_with("/AE86_Body_Static.fbx.bin");
+	const bool bTunedCar = bAvanteN || bHondaNSX || bToyotaAE86;
 	State->bAvanteN = bTunedCar;
 	State->bHondaNSX = bHondaNSX;
+	State->bToyotaAE86 = bToyotaAE86;
 	if (bTunedCar || bRacingOpponent)
 		State->Friction->setTypePairFriction(0, 0, 1.45f);
 	State->ChassisBody = Body;
@@ -341,17 +390,18 @@ void AVehiclePawn::BeginPlay()
 	Wheels->setChassisMass(Body->getMass());
 
 	PxVehicleWheelData Wheel;
-	Wheel.mRadius = bHondaNSX ? 0.3293f : WheelRadius;
-	Wheel.mWidth = bHondaNSX ? 0.2896f : (bAvanteN ? 0.23f : WheelWidth);
+	Wheel.mRadius = bToyotaAE86 ? 0.3305f : (bHondaNSX ? 0.3293f : WheelRadius);
+	Wheel.mWidth = bToyotaAE86 ? 0.2175f : (bHondaNSX ? 0.2896f : (bAvanteN ? 0.23f : WheelWidth));
 	Wheel.mMOI = 0.5f * Wheel.mMass * Wheel.mRadius * Wheel.mRadius;
 
-	const float X = bHondaNSX ? 1.31715f : (bAvanteN ? 1.38677f : Box.halfExtents.x * 0.8f);
-	const float Y = bHondaNSX ? 0.79531f : (bAvanteN ? 0.80915f : Box.halfExtents.y * (bUseIntegratedWheelMesh ? 0.84f : 1.0f) +
-		(bUseIntegratedWheelMesh ? 0.0f : Wheel.mWidth * 0.5f));
-	const float Z = bHondaNSX ? -0.26090f : (bAvanteN ? -0.39166f : -Box.halfExtents.z + (bUseIntegratedWheelMesh ? WheelRadius : 0.0f));
+	const float FrontX = bToyotaAE86 ? 1.2651f : (bHondaNSX ? 1.31715f : (bAvanteN ? 1.38677f : Box.halfExtents.x * 0.8f));
+	const float RearX = bToyotaAE86 ? 1.1433f : FrontX;
+	const float Y = bToyotaAE86 ? 0.6934f : (bHondaNSX ? 0.79531f : (bAvanteN ? 0.80915f : Box.halfExtents.y * (bUseIntegratedWheelMesh ? 0.84f : 1.0f) +
+		(bUseIntegratedWheelMesh ? 0.0f : Wheel.mWidth * 0.5f)));
+	const float Z = bToyotaAE86 ? -0.3206f : (bHondaNSX ? -0.26090f : (bAvanteN ? -0.39166f : -Box.halfExtents.z + (bUseIntegratedWheelMesh ? WheelRadius : 0.0f)));
 	const PxVec3 WheelPositions[] = {
-		{ X, -Y, Z}, { X, Y, Z}, // 앞 왼쪽, 앞 오른쪽
-		{-X, -Y, Z}, {-X, Y, Z}  // 뒤 왼쪽, 뒤 오른쪽
+		{  FrontX, -Y, Z}, {  FrontX, Y, Z}, // 앞 왼쪽, 앞 오른쪽
+		{ -RearX,  -Y, Z}, { -RearX,  Y, Z}  // 뒤 왼쪽, 뒤 오른쪽
 	};
 
 	const PxVec3 WheelOrigin = bTunedCar ? PxVec3(0.0f) : ShapeCenter;
@@ -400,7 +450,7 @@ void AVehiclePawn::BeginPlay()
 	}
 
 	PxVehicleAckermannGeometryData Steering;
-	Steering.mAxleSeparation = 2.0f * X;
+	Steering.mAxleSeparation = FrontX + RearX;
 	Steering.mFrontWidth = 2.0f * Y;
 	Steering.mRearWidth = 2.0f * Y;
 
@@ -650,39 +700,80 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	}
 
 	FScene& RenderScene = GetWorld()->GetScene();
-	if (bRacingDemo && !bRacingOpponent && RenderScene.TireMarkTexture)
+	if (!bRacingOpponent && !RenderScene.TireMarkTexture)
 	{
-		const float SideSpeed = State.ChassisBody->getLinearVelocity().dot(State.ChassisBody->getGlobalPose().q.getBasisVector1());
+		RenderScene.TireMarkTexture = UAssetManager::GetAssetByPath<UTexture2D>("Content/Effects/Textures/T_TireSkidMark.png");
+	}
+	if (!bRacingOpponent)
+	{
+		const PxVec3 LinVel = State.ChassisBody->getLinearVelocity();
+		const float GroundSpeed = LinVel.magnitude();
+		const float SideSpeed = LinVel.dot(State.ChassisBody->getGlobalPose().q.getBasisVector1());
+		const float TireHalfWidth = (State.bToyotaAE86 || State.bHondaNSX) ? 0.135f : 0.115f;
+
 		for (uint32 Index = 0; Index < WheelCount; ++Index)
 		{
 			const PxWheelQueryResult& Wheel = State.WheelResults[Index];
-			const bool bSliding = PxAbs(SideSpeed) > 2.0f && PxAbs(Wheel.lateralSlip) > 0.13f;
-			const bool bLockedRear = bHandbrake && Index >= 2 && PxAbs(Wheel.longitudinalSlip) > 0.25f;
-			if (Wheel.isInAir || !Wheel.tireContactShape || Wheel.tireContactNormal.z < 0.65f ||
-				PxAbs(ForwardSpeed) < 4.0f || (!bSliding && !bLockedRear))
+			const float AbsLatSlip = PxAbs(Wheel.lateralSlip);
+			const float AbsLongSlip = PxAbs(Wheel.longitudinalSlip);
+			const float AbsSideSpeed = PxAbs(SideSpeed);
+
+			const bool bGrounded = !Wheel.isInAir && Wheel.tireContactShape && Wheel.tireContactNormal.z >= 0.65f;
+			if (!bGrounded || GroundSpeed < 2.2f)
+			{
+				State.bHasTirePoint[Index] = false;
+				State.WheelDriftIntensity[Index] = 0.0f;
+				continue;
+			}
+
+			// Trigger skidmarks & tire smoke ONLY during actual drifting (lateral slide + slip angle) or handbrake slides!
+			float LatIntensity = 0.0f;
+			if (AbsSideSpeed > 2.2f && AbsLatSlip > 0.16f)
+			{
+				const float FromSide = PxClamp((AbsSideSpeed - 2.0f) / 5.0f, 0.0f, 1.0f);
+				const float FromSlip = PxClamp((AbsLatSlip - 0.14f) / 0.35f, 0.0f, 1.0f);
+				LatIntensity = PxClamp(FromSide * 0.6f + FromSlip * 0.4f, 0.0f, 1.0f);
+			}
+			const float HandbrakeIntensity = (bHandbrake && Index >= 2 && GroundSpeed > 3.5f)
+				? PxClamp((GroundSpeed - 3.0f) / 7.0f, 0.45f, 1.0f)
+				: 0.0f;
+
+			const float SlipIntensity = PxClamp(PxMax(LatIntensity, HandbrakeIntensity), 0.0f, 1.0f);
+			State.WheelDriftIntensity[Index] = SlipIntensity;
+
+			// FR (AE86) drift skidmarks come from the rear drive wheels (Index >= 2) only!
+			if (Index < 2 || SlipIntensity <= 0.08f)
 			{
 				State.bHasTirePoint[Index] = false;
 				continue;
 			}
-			const PxVec3 Point = Wheel.tireContactPoint;
-			if (State.bHasTirePoint[Index])
+
+			if (RenderScene.TireMarkTexture)
 			{
-				const PxVec3 Delta = Point - State.LastTirePoints[Index];
-				const PxVec3 Normal = Wheel.tireContactNormal;
-				const PxVec3 Tangent = Delta - Normal * Delta.dot(Normal);
-				const float Distance = Tangent.magnitude();
-				if (Distance < 0.35f) continue;
-				if (Distance < 2.0f)
+				const PxVec3 Point = Wheel.tireContactPoint;
+				if (State.bHasTirePoint[Index])
 				{
-					const PxVec3 Along = Tangent / Distance;
-					const PxVec3 Center = (Point + State.LastTirePoints[Index]) * 0.5f;
-					RenderScene.AddTireMark({ FVector4(P2UVector(Center), 0.12f),
-						FVector4(P2UVector(Along), Distance * 0.5f + 0.045f),
-						FVector4(P2UVector(Normal.cross(Along)), 0.115f), FVector4(P2UVector(Normal), 1.0f) });
+					const PxVec3 Delta = Point - State.LastTirePoints[Index];
+					const PxVec3 Normal = Wheel.tireContactNormal;
+					const PxVec3 Tangent = Delta - Normal * Delta.dot(Normal);
+					const float Distance = Tangent.magnitude();
+					if (Distance < 0.26f) continue;
+					if (Distance < 2.2f)
+					{
+						const PxVec3 Along = Tangent / Distance;
+						const PxVec3 Center = (Point + State.LastTirePoints[Index]) * 0.5f;
+						const float MarkOpacity = 0.38f + 0.57f * SlipIntensity;
+						RenderScene.AddTireMark({
+							FVector4(P2UVector(Center), 0.14f),
+							FVector4(P2UVector(Along), Distance * 0.5f + 0.055f),
+							FVector4(P2UVector(Normal.cross(Along)), TireHalfWidth),
+							FVector4(P2UVector(Normal), MarkOpacity)
+						});
+					}
 				}
+				State.LastTirePoints[Index] = Point;
+				State.bHasTirePoint[Index] = true;
 			}
-			State.LastTirePoints[Index] = Point;
-			State.bHasTirePoint[Index] = true;
 		}
 	}
 
@@ -692,7 +783,11 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 		HTR_LOG(Info, "Vehicle grounded wheels: {}/4", GroundedWheels);
 	}
 
-	// Update thread-safe HUD telemetry snapshot inside physics lock
+	// Update thread-safe HUD telemetry snapshot + live kinematics for backfire, camera & weight transfer
+	const PxVec3 CurLinVel = State.ChassisBody->getLinearVelocity();
+	const PxQuat CurRot = State.ChassisBody->getGlobalPose().q;
+	const float SignedFwdSpeed = CurLinVel.dot(CurRot.getBasisVector0());
+	const float SignedSideSpeed = CurLinVel.dot(CurRot.getBasisVector1());
 	const float LiveSpeedKmh = PxAbs(State.Drive->computeForwardSpeed()) * 3.6f;
 	const float MaxOmega = PxMax(State.Drive->mDriveSimData.getEngineData().mMaxOmega, 1.0f);
 	const float EngineOmega = State.Drive->mDriveDynData.getEngineRotationSpeed();
@@ -702,6 +797,32 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	if (CurGear == PxVehicleGearsData::eREVERSE) DisplayGear = -1;
 	else if (CurGear == PxVehicleGearsData::eNEUTRAL) DisplayGear = 0;
 	else DisplayGear = static_cast<int32>(CurGear) - static_cast<int32>(PxVehicleGearsData::eFIRST) + 1;
+
+	// Compute longitudinal & lateral G-forces for #10 Weight Transfer (Squat/Dive/Roll)
+	const float InvDt = (StepDelta > 1e-4f) ? (1.0f / StepDelta) : 60.0f;
+	const float RawAccelG = PxClamp((SignedFwdSpeed - State.PrevForwardSpeed) * InvDt / 9.81f, -2.0f, 2.0f);
+	const float YawRate = State.ChassisBody->getAngularVelocity().dot(CurRot.getBasisVector2());
+	const float RawLatG = PxClamp((SignedFwdSpeed * YawRate) / 9.81f, -2.5f, 2.5f);
+	State.PrevForwardSpeed = SignedFwdSpeed;
+	State.LiveForwardSpeed = SignedFwdSpeed;
+	State.LiveSideSpeed = SignedSideSpeed;
+	State.LiveAccelG = RawAccelG;
+	State.LiveLatG = RawLatG;
+
+	// #5 Exhaust Backfire trigger: high-RPM upshift, high-RPM throttle lift-off, or mid/high-speed downshift!
+	if (!bRacingOpponent && LiveSpeedKmh > 25.0f)
+	{
+		const bool bHighRpmUpshift = (DisplayGear > State.PrevGear && State.PrevGear >= 1 && State.PrevRpmRatio > 0.70f);
+		const bool bHighRpmLiftOff = (State.bPrevAccelerate && !bAccelerate && State.PrevRpmRatio > 0.74f);
+		const bool bFastDownshift  = (DisplayGear < State.PrevGear && DisplayGear >= 1 && LiveSpeedKmh > 42.0f);
+		if (bHighRpmUpshift || bHighRpmLiftOff || bFastDownshift)
+		{
+			State.BackfireTimer = 0.13f;
+		}
+	}
+	State.PrevGear = DisplayGear;
+	State.PrevRpmRatio = NormRpm;
+	State.bPrevAccelerate = bAccelerate;
 
 	State.RawTelemetry.SpeedKmh = LiveSpeedKmh;
 	State.RawTelemetry.RpmRatio = NormRpm;
@@ -720,9 +841,9 @@ void AVehiclePawn::SyncWheelMeshes(float)
 
 	const float ChassisScale = GetRootComponent()->GetWorldScale3D().X;
 	const bool bAvanteN = State.bAvanteN;
-	const bool bHondaNSX = State.bHondaNSX;
+	const bool bMeterScaleCar = State.bHondaNSX || State.bToyotaAE86;
 	const PxQuat MeshBasis = bAvanteN ? PxQuat(PxIdentity) : PxQuat(-PxHalfPi, PxVec3(1.0f, 0.0f, 0.0f));
-	const FVector MeshScale = bHondaNSX
+	const FVector MeshScale = bMeterScaleCar
 		? FVector(1.0f, 1.0f, 1.0f)
 		: (bAvanteN
 			? FVector(AvanteNMeshScale, AvanteNMeshScale, AvanteNMeshScale)
@@ -762,6 +883,16 @@ void AVehiclePawn::HandleChassisContact(const FVector& Point, const FVector& Inw
 	}
 
 	const float Scale = GetActorScale3D().X;
+	// #6 Collision Metallic Sparks + #8 Collision Camera Shake!
+	if (!bRacingOpponent)
+	{
+		if (State.CollisionSparks)
+		{
+			State.CollisionSparks->SetRelativeLocation(Point / std::max(Scale, 0.01f));
+			State.SparkTimer = 0.20f;
+		}
+		State.CollisionShake = PxMax(State.CollisionShake, PxClamp(ImpactSpeed * 0.14f, 0.08f, 0.32f));
+	}
 	const FVector DentCenter = Point + FVector(0.0f, 0.0f, 0.13f);
 	const float Radius = 0.95f;
 	const float Depth = FMath::Clamp(ImpactSpeed * 0.045f, 0.04f, 0.24f);
@@ -832,27 +963,139 @@ void AVehiclePawn::Tick(float DeltaTime)
 			ApplyVehicleLightState();
 		}
 		State.bPrevLKeyDown = bLDown;
+
+		// #3 Hazard lights toggle ('Z' key)
+		const bool bZDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::Z));
+		if (bZDown && !State.bPrevZKeyDown)
+		{
+			State.bHazardLightsOn = !State.bHazardLightsOn;
+			State.HazardTimer = 0.0f;
+		}
+		State.bPrevZKeyDown = bZDown;
 	}
 
-	// Keep taillight brightness responsive to braking & activate red ribbon trails when moving with lights ON
-	if (State.bLightsOn)
+	// #3 Brake / Reverse / Hazard lights real-time updates
 	{
 		const bool bBrakeGlow = State.RawTelemetry.bBraking || State.RawTelemetry.bHandbraking;
-		const float TailIntensity = bBrakeGlow ? 4.8f : 1.8f;
+		const bool bReversing = (State.RawTelemetry.Gear == -1);
+		if (State.bHazardLightsOn) State.HazardTimer += DeltaTime;
+		const bool bHazardFlashOn = State.bHazardLightsOn && (std::fmod(State.HazardTimer, 0.62f) < 0.31f);
+
+		// Rear spotlight: bright white when reversing, strong crimson when braking, dim crimson when lights ON
+		const FColor RearColor = bReversing ? FColor(245, 250, 255, 255) : FColor(255, 22, 42, 255);
+		const float RearIntensity = bReversing ? 3.8f : (bBrakeGlow ? 5.6f : (State.bLightsOn ? 1.8f : 0.0f));
 		for (USpotLightComponent* Tail : State.Taillights)
 		{
-			if (Tail) Tail->SetIntensity(TailIntensity);
+			if (!Tail) continue;
+			Tail->SetLightColor(RearColor);
+			Tail->SetIntensity(RearIntensity);
 		}
-		const bool bShouldEmit = State.RawTelemetry.SpeedKmh > 5.0f;
-		if (bShouldEmit != State.bRibbonsEmitting)
+
+		// Update 3D taillight brake brightness & hazard blinker emissive on Chassis
+		if (UStaticMesh* Mesh = ChassisComponent->GetStaticMesh())
 		{
-			State.bRibbonsEmitting = bShouldEmit;
-			for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+			const TArray<FStaticMaterialSlot>& Slots = Mesh->GetMeshData().MaterialSlots;
+			for (int32 i = 0; i < Slots.Num(); ++i)
 			{
-				if (!Ribbon) continue;
-				if (bShouldEmit) Ribbon->Activate(false);
-				else Ribbon->Deactivate();
+				const FString& SlotName = Slots[i].Name;
+				if (SlotName == "rear_taillight_led" || SlotName == "taillights" || SlotName == "taillight")
+				{
+					if (UMaterial* Mat = Cast<UMaterial>(ChassisComponent->GetMaterial(i)))
+					{
+						if (bBrakeGlow)
+						{
+							// Deep vivid crimson red when braking (prevents ACES whiteout!)
+							Mat->BaseColor = FVector4(1.0f, 0.05f, 0.03f, 1.0f);
+							Mat->EmissiveIntensity = 5.5f;
+						}
+						else if (State.bLightsOn)
+						{
+							Mat->BaseColor = FVector4(1.0f, 0.32f, 0.28f, 1.0f);
+							Mat->EmissiveIntensity = 1.6f;
+						}
+						else
+						{
+							Mat->BaseColor = FVector4(1.0f, 1.0f, 1.0f, 1.0f);
+							Mat->EmissiveIntensity = 0.0f;
+						}
+					}
+				}
+				else if (SlotName == "turnlight" || SlotName == "blinker" || SlotName == "warnings")
+				{
+					if (UMaterial* Mat = Cast<UMaterial>(ChassisComponent->GetMaterial(i)))
+						Mat->EmissiveIntensity = bHazardFlashOn ? 4.8f : (State.bLightsOn ? 0.45f : 0.0f);
+				}
 			}
+		}
+
+		// Restore crimson ribbon trail whenever moving with lights ON
+		if (State.bLightsOn)
+		{
+			const bool bShouldEmit = State.RawTelemetry.SpeedKmh > 5.0f;
+			if (bShouldEmit != State.bRibbonsEmitting)
+			{
+				State.bRibbonsEmitting = bShouldEmit;
+				for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+				{
+					if (!Ribbon) continue;
+					if (bShouldEmit) Ribbon->Activate(false);
+					else Ribbon->Deactivate();
+				}
+			}
+		}
+	}
+
+	// #5 Exhaust Backfire flame burst + orange flash light
+	if (State.BackfireTimer > 0.0f)
+	{
+		State.BackfireTimer = std::max(0.0f, State.BackfireTimer - DeltaTime);
+		if (State.ExhaustBackfire && !State.bBackfireActive)
+		{
+			State.bBackfireActive = true;
+			State.ExhaustBackfire->Activate(false);
+		}
+		if (State.ExhaustFlashLight)
+		{
+			const float Flicker = 0.7f + 0.3f * std::sin(State.HudTime * 140.0f);
+			State.ExhaustFlashLight->SetIntensity(9.5f * Flicker);
+		}
+	}
+	else
+	{
+		if (State.ExhaustBackfire && State.bBackfireActive)
+		{
+			State.bBackfireActive = false;
+			State.ExhaustBackfire->Deactivate();
+		}
+		if (State.ExhaustFlashLight) State.ExhaustFlashLight->SetIntensity(0.0f);
+	}
+
+	// #6 Collision Metallic Sparks burst
+	if (State.SparkTimer > 0.0f)
+	{
+		State.SparkTimer = std::max(0.0f, State.SparkTimer - DeltaTime);
+		if (State.CollisionSparks && !State.bSparksActive)
+		{
+			State.bSparksActive = true;
+			State.CollisionSparks->Activate(false);
+		}
+	}
+	else if (State.CollisionSparks && State.bSparksActive)
+	{
+		State.bSparksActive = false;
+		State.CollisionSparks->Deactivate();
+	}
+
+	// Trigger billowing rear tire drift smoke when rear tires are sliding or handbraking
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (!State.DriftSmoke[i]) continue;
+		const bool bShouldSmoke = State.WheelDriftIntensity[2 + i] > 0.14f;
+		if (bShouldSmoke != State.bDriftSmokeActive[i])
+		{
+			State.bDriftSmokeActive[i] = bShouldSmoke;
+			if (bShouldSmoke) State.DriftSmoke[i]->Activate(false);
+			else State.DriftSmoke[i]->Deactivate(); // Let existing smoke plumes linger & fade naturally!
 		}
 	}
 
@@ -875,10 +1118,88 @@ void AVehiclePawn::Tick(float DeltaTime)
 	State.SmoothedTelemetry.bBraking = State.RawTelemetry.bBraking;
 	State.SmoothedTelemetry.bHandbraking = State.RawTelemetry.bHandbraking;
 
+	// #8 Dynamic FOV + Camera Shake & #9 Drift Look-Ahead Swing!
+	if (!bRacingOpponent)
+	{
+		const float SpeedRatio = PxClamp(State.SmoothedTelemetry.SpeedKmh / 160.0f, 0.0f, 1.0f);
+		const float BoostFov = State.RawTelemetry.bBoosting ? 6.0f : 0.0f;
+		const float TargetFov = 70.0f + 14.0f * SpeedRatio + BoostFov;
+		State.SmoothedFov += (TargetFov - State.SmoothedFov) * (1.0f - std::exp(-7.0f * DeltaTime));
+
+		// #9 Drift look-ahead yaw (swing camera smoothly toward actual velocity slip direction in chase modes!)
+		const float RearDrift = PxMax(State.WheelDriftIntensity[2], State.WheelDriftIntensity[3]);
+		float TargetDriftYaw = 0.0f;
+		if ((State.CameraMode == 0 || State.CameraMode == 1) && State.LiveForwardSpeed > 4.0f && RearDrift > 0.10f)
+		{
+			const float SlipDeg = std::atan2(State.LiveSideSpeed, State.LiveForwardSpeed) * (180.0f / PxPi);
+			TargetDriftYaw = PxClamp(SlipDeg * 0.45f, -15.0f, 15.0f);
+		}
+		State.SmoothedDriftYaw += (TargetDriftYaw - State.SmoothedDriftYaw) * (1.0f - std::exp(-5.5f * DeltaTime));
+
+		// #8 Procedural road rumble + drift vibration + collision impact shake
+		State.CollisionShake *= std::exp(-9.0f * DeltaTime);
+		const float RoadAmp = 0.008f * SpeedRatio * SpeedRatio + 0.016f * RearDrift + State.CollisionShake;
+		const FVector ShakeOffset(
+			0.0f,
+			RoadAmp * std::sin(State.HudTime * 41.0f + 0.7f),
+			RoadAmp * std::cos(State.HudTime * 53.0f));
+
+		for (UActorComponent* Comp : GetComponents())
+		{
+			if (UCameraComponent* Cam = Cast<UCameraComponent>(Comp))
+			{
+				Cam->SetFieldOfView(State.SmoothedFov);
+				Cam->SetRelativeRotation(FRotator(0.0f, State.SmoothedDriftYaw, 0.0f));
+			}
+			else if (USpringArmComponent* Arm = Cast<USpringArmComponent>(Comp))
+			{
+				const FVector BaseSocket = (State.CameraMode == 0 && State.bSavedDefaultArm)
+					? State.DefaultSocketOffset
+					: FVector(0.0f, 0.0f, 0.0f);
+				Arm->SocketOffset = BaseSocket + ShakeOffset;
+			}
+		}
+	}
+
+	// #10 Weight Transfer (Squat on launch/boost, Dive on braking, Body Roll in corners!)
+	const float TargetPitchDeg = PxClamp(
+		-State.LiveAccelG * 2.1f - (State.RawTelemetry.bBoosting ? 1.1f : 0.0f) + (State.RawTelemetry.bBraking ? 1.4f : 0.0f),
+		-2.4f, 2.8f);
+	const float TargetRollDeg = PxClamp(-State.LiveLatG * 2.4f, -3.4f, 3.4f);
+	const float WeightLerp = 1.0f - std::exp(-9.5f * DeltaTime);
+	State.VisualBodyPitchDeg += (TargetPitchDeg - State.VisualBodyPitchDeg) * WeightLerp;
+	State.VisualBodyRollDeg  += (TargetRollDeg  - State.VisualBodyRollDeg)  * WeightLerp;
+	const FQuat WeightRot = FQuat::MakeFromEuler(
+		State.VisualBodyRollDeg * (PxPi / 180.0f),
+		State.VisualBodyPitchDeg * (PxPi / 180.0f),
+		0.0f);
+
 	const FTransform Chassis = InterpolatePose(State.PreviousPose.Chassis, State.CurrentPose.Chassis, Alpha);
-	ChassisComponent->SetRenderTransformOverride(Chassis);
-	if (bUseIntegratedWheelMesh) return;
+	const FTransform VisualChassis(Chassis.Rotation * WeightRot, Chassis.Location, Chassis.Scale);
+	ChassisComponent->SetRenderTransformOverride(VisualChassis);
 	const FMatrix ChassisMatrix = Chassis.GetLocalMatrix();
+	const FMatrix VisualChassisMatrix = VisualChassis.GetLocalMatrix();
+
+	// Smoothly animate AE86 Pop-Up Headlights using exact FBX Take 001 range (0 deg = CLOSED flush, -90 deg = OPEN!)
+	const float TargetPopUp = State.bLightsOn ? 1.0f : 0.0f;
+	const float PopUpStep = DeltaTime * 2.8f; // ~0.35s classic motor flip speed!
+	if (State.PopUpOpenAlpha < TargetPopUp) State.PopUpOpenAlpha = std::min(TargetPopUp, State.PopUpOpenAlpha + PopUpStep);
+	else if (State.PopUpOpenAlpha > TargetPopUp) State.PopUpOpenAlpha = std::max(TargetPopUp, State.PopUpOpenAlpha - PopUpStep);
+	const float SmoothPop = State.PopUpOpenAlpha * State.PopUpOpenAlpha * (3.0f - 2.0f * State.PopUpOpenAlpha);
+	const float PopPitchRad = SmoothPop * (-90.0f * (PxPi / 180.0f));
+	const FQuat PopLocalRot = FQuat::MakeFromEuler(0.0f, PopPitchRad, 0.0f);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (State.PopUpHeadlights[i])
+		{
+			State.PopUpHeadlights[i]->SetRenderTransformOverride(FTransform(
+				VisualChassis.Rotation * PopLocalRot,
+				VisualChassisMatrix.TransformPosition(State.PopUpBaseLoc[i]),
+				VisualChassis.Scale));
+		}
+	}
+
+	if (bUseIntegratedWheelMesh) return;
 	for (uint32 Index = 0; Index < WheelCount; ++Index)
 	{
 		const FTransform Wheel = InterpolatePose(State.PreviousPose.Wheels[Index], State.CurrentPose.Wheels[Index], Alpha);
@@ -898,6 +1219,10 @@ void AVehiclePawn::EndPlay()
 			Chassis->OnComponentContact.Remove(VehiclePhysics->ContactHandle);
 		for (UVehicleWheelMeshComponent* Wheel : WheelMeshes)
 			Wheel->ClearRenderTransformOverride();
+		for (UStaticMeshComponent*& Pop : VehiclePhysics->PopUpHeadlights)
+		{
+			if (Pop) { Pop->ClearRenderTransformOverride(); Pop = nullptr; }
+		}
 		for (USpotLightComponent*& Head : VehiclePhysics->Headlights)
 		{
 			if (Head) { DestroyComponent(Head); Head = nullptr; }
@@ -914,6 +1239,42 @@ void AVehiclePawn::EndPlay()
 		{
 			VehiclePhysics->TailRibbonTemplate->DeleteEmitters();
 			VehiclePhysics->TailRibbonTemplate = nullptr;
+		}
+		for (UParticleSystemComponent*& Smoke : VehiclePhysics->DriftSmoke)
+		{
+			if (Smoke) { Smoke->ResetParticles(); DestroyComponent(Smoke); Smoke = nullptr; }
+		}
+		if (VehiclePhysics->DriftSmokeTemplate)
+		{
+			VehiclePhysics->DriftSmokeTemplate->DeleteEmitters();
+			VehiclePhysics->DriftSmokeTemplate = nullptr;
+		}
+		if (VehiclePhysics->ExhaustBackfire)
+		{
+			VehiclePhysics->ExhaustBackfire->ResetParticles();
+			DestroyComponent(VehiclePhysics->ExhaustBackfire);
+			VehiclePhysics->ExhaustBackfire = nullptr;
+		}
+		if (VehiclePhysics->BackfireTemplate)
+		{
+			VehiclePhysics->BackfireTemplate->DeleteEmitters();
+			VehiclePhysics->BackfireTemplate = nullptr;
+		}
+		if (VehiclePhysics->ExhaustFlashLight)
+		{
+			DestroyComponent(VehiclePhysics->ExhaustFlashLight);
+			VehiclePhysics->ExhaustFlashLight = nullptr;
+		}
+		if (VehiclePhysics->CollisionSparks)
+		{
+			VehiclePhysics->CollisionSparks->ResetParticles();
+			DestroyComponent(VehiclePhysics->CollisionSparks);
+			VehiclePhysics->CollisionSparks = nullptr;
+		}
+		if (VehiclePhysics->SparkTemplate)
+		{
+			VehiclePhysics->SparkTemplate->DeleteEmitters();
+			VehiclePhysics->SparkTemplate = nullptr;
 		}
 		FPhysicsScene& Scene = *VehiclePhysics->Scene;
 		Scene.OnPreStep.Remove(VehiclePhysics->PreStepHandle);
@@ -1068,7 +1429,10 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 	FVehiclePhysics& State = *VehiclePhysics;
 
 	// 1) Front Headlights: 2x crisp bright white SpotLights pointing forward-down onto the road
-	const FVector HeadPos[2] = { FVector(2.14f, -0.70f, 0.02f), FVector(2.14f, 0.70f, 0.02f) };
+	const FVector HeadPos[2] = {
+		State.bToyotaAE86 ? FVector(2.06f, -0.52f, 0.08f) : FVector(2.14f, -0.70f, 0.02f),
+		State.bToyotaAE86 ? FVector(2.06f,  0.52f, 0.08f) : FVector(2.14f,  0.70f, 0.02f)
+	};
 	const FRotator HeadRot[2] = { FRotator(-6.0f, -2.0f, 0.0f), FRotator(-6.0f, 2.0f, 0.0f) };
 	const char* HeadNames[2] = { "VehicleHeadlightL", "VehicleHeadlightR" };
 	for (int32 i = 0; i < 2; ++i)
@@ -1076,7 +1440,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 		if (auto* Spot = Cast<USpotLightComponent>(AddComponent(USpotLightComponent::StaticClass(), FName(HeadNames[i]))))
 		{
 			Spot->SetRelativeLocationAndRotation(HeadPos[i], HeadRot[i]);
-			Spot->SetLightColor(FColor(242, 248, 255, 255));
+			Spot->SetLightColor(FColor(248, 246, 232, 255));
 			Spot->SetIntensity(18.0f);
 			Spot->SetAttenuationRadius(38.0f);
 			Spot->SetInnerConeAngle(14.0f);
@@ -1086,6 +1450,18 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			State.Headlights[i] = Spot;
 		}
 	}
+
+	// Find optional hinged Pop-Up Headlight child meshes (Toyota AE86 Trueno)
+	const char* PopNames[2] = { "PopUpHeadlightL", "PopUpHeadlightR" };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (auto* Pop = Cast<UStaticMeshComponent>(FindComponentByName(FName(PopNames[i]))))
+		{
+			State.PopUpHeadlights[i] = Pop;
+			State.PopUpBaseLoc[i] = Pop->GetRelativeLocation();
+		}
+	}
+	State.PopUpOpenAlpha = 1.0f;
 
 	// 2) Rear Taillights: compute exact L/R positions from the chassis mesh's rear_taillight_led geometry
 	FVector TailPos[2] = { FVector(-2.22f, -0.68f, 0.16f), FVector(-2.22f, 0.68f, 0.16f) };
@@ -1100,7 +1476,9 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			int32 TailSlotIndex = -1;
 			for (int32 s = 0; s < MeshData.MaterialSlots.Num(); ++s)
 			{
-				if (MeshData.MaterialSlots[s].Name == "rear_taillight_led")
+				if (MeshData.MaterialSlots[s].Name == "rear_taillight_led" ||
+					MeshData.MaterialSlots[s].Name == "taillights" ||
+					MeshData.MaterialSlots[s].Name == "taillight")
 				{
 					TailSlotIndex = s;
 					break;
@@ -1153,7 +1531,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 						AvgHeight += (SideMax[i].Z - SideMin[i].Z);
 					}
 					AvgHeight *= 0.5f;
-					RibbonWidth = PxClamp(AvgHeight * ScaleZ * 2.1f, 0.13f, 0.19f);
+					RibbonWidth = PxClamp(AvgHeight * ScaleZ * 2.8f, 0.26f, 0.34f);
 				}
 			}
 		}
@@ -1200,7 +1578,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 	LOD->Modules.Add(SpawnMod);
 
 	auto* LifeMod = NewObject<UParticleModuleLifetime>();
-	LifeMod->Lifetime = FRawDistributionFloat::MakeConstant(0.55f);
+	LifeMod->Lifetime = FRawDistributionFloat::MakeConstant(0.68f);
 	LOD->Modules.Add(LifeMod);
 
 	auto* SizeMod = NewObject<UParticleModuleSize>();
@@ -1209,13 +1587,13 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 
 	auto* SizeByLifeMod = NewObject<UParticleModuleSizeByLife>();
 	SizeByLifeMod->LifeMultiplier = FRawDistributionVector::MakeConstantCurve(
-		FVector(1.0f, 1.0f, 1.0f), FVector(0.60f, 0.60f, 0.60f));
+		FVector(1.0f, 1.0f, 1.0f), FVector(0.72f, 0.72f, 0.72f));
 	LOD->Modules.Add(SizeByLifeMod);
 
 	auto* ColorMod = NewObject<UParticleModuleColorOverLife>();
 	ColorMod->ColorOverLife = FRawDistributionVector::MakeConstantCurve(
-		FVector(1.0f, 1.0f, 1.0f), FVector(0.75f, 0.50f, 0.70f));
-	ColorMod->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(0.92f, 0.0f);
+		FVector(1.0f, 1.0f, 1.0f), FVector(0.88f, 0.08f, 0.08f));
+	ColorMod->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(0.96f, 0.0f);
 	LOD->Modules.Add(ColorMod);
 
 	Emitter->LODLevels.Add(LOD);
@@ -1233,6 +1611,232 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			PSC->SetTemplate(RibbonSys);
 			PSC->Deactivate();
 			State.TailRibbons[i] = PSC;
+		}
+	}
+
+	// 4) Drift Tire Smoke Particle System (world-space billowing AlphaBlend soft clouds from rear tires)
+	if (GetWorld() && !GetWorld()->GetScene().TireMarkTexture)
+	{
+		GetWorld()->GetScene().TireMarkTexture =
+			UAssetManager::GetAssetByPath<UTexture2D>("Content/Effects/Textures/T_TireSkidMark.png");
+	}
+	{
+		UParticleSystem* SmokeSys = NewObject<UParticleSystem>();
+		UParticleEmitter* SmokeEmitter = NewObject<UParticleEmitter>();
+		UParticleLODLevel* SmokeLOD = NewObject<UParticleLODLevel>();
+
+		auto* SmokeReq = NewObject<UParticleModuleRequired>();
+		SmokeReq->Texture = UAssetManager::GetAssetByPath<UTexture2D>("Content/Effects/Textures/T_DriftSmoke.png");
+		SmokeReq->bAdditive = false; // AlphaBlend soft cloud puffs (visible on both dark asphalt and bright floors)
+		SmokeReq->bUseLocalSpace = false; // World space so smoke billows and trails behind the drifting car
+		SmokeReq->SortMode = PSORTMODE_DistanceToView;
+		SmokeReq->EmitterDuration = 1.0f;
+		SmokeReq->EmitterLoops = 0;
+		SmokeLOD->RequiredModule = SmokeReq;
+
+		auto* SmokeSpawn = NewObject<UParticleModuleSpawn>();
+		SmokeSpawn->Rate = 55.0f;
+		SmokeLOD->Modules.Add(SmokeSpawn); // Must be in Modules so PostEditStructure() binds SpawnModule!
+
+		auto* SmokeLife = NewObject<UParticleModuleLifetime>();
+		SmokeLife->Lifetime = FRawDistributionFloat::MakeUniform(0.95f, 1.70f);
+		SmokeLOD->Modules.Add(SmokeLife);
+
+		auto* SmokeLoc = NewObject<UParticleModuleLocation>();
+		SmokeLoc->StartLocation = FRawDistributionVector::MakeUniform(
+			FVector(-0.14f, -0.10f, 0.04f), FVector(0.14f, 0.10f, 0.14f));
+		SmokeLOD->Modules.Add(SmokeLoc);
+
+		auto* SmokeVel = NewObject<UParticleModuleVelocity>();
+		SmokeVel->StartVelocity = FRawDistributionVector::MakeUniform(
+			FVector(-1.20f, -1.20f, 0.42f), FVector(1.20f, 1.20f, 1.25f));
+		SmokeLOD->Modules.Add(SmokeVel);
+
+		auto* SmokeAccel = NewObject<UParticleModuleAccelerationConstant>();
+		SmokeAccel->Acceleration = FVector(0.0f, 0.0f, 0.60f); // Warm tire smoke gently rises
+		SmokeLOD->Modules.Add(SmokeAccel);
+
+		auto* SmokeDrag = NewObject<UParticleModuleAccelerationDrag>();
+		SmokeDrag->DragCoefficient = FRawDistributionFloat::MakeConstant(1.40f); // Air drag makes clouds linger & billow
+		SmokeLOD->Modules.Add(SmokeDrag);
+
+		auto* SmokeSize = NewObject<UParticleModuleSize>();
+		SmokeSize->StartSize = FRawDistributionVector::MakeUniform(
+			FVector(0.50f, 0.50f, 0.50f), FVector(0.78f, 0.78f, 0.78f));
+		SmokeLOD->Modules.Add(SmokeSize);
+
+		auto* SmokeSizeLife = NewObject<UParticleModuleSizeByLife>();
+		SmokeSizeLife->LifeMultiplier = FRawDistributionVector::MakeConstantCurve(
+			FVector(1.0f, 1.0f, 1.0f), FVector(4.0f, 4.0f, 4.0f));
+		SmokeLOD->Modules.Add(SmokeSizeLife);
+
+		auto* SmokeRot = NewObject<UParticleModuleRotation>();
+		SmokeRot->StartRotation = FRawDistributionFloat::MakeUniform(0.0f, 1.0f);
+		SmokeLOD->Modules.Add(SmokeRot);
+
+		auto* SmokeRotRate = NewObject<UParticleModuleRotationRate>();
+		SmokeRotRate->StartRotationRate = FRawDistributionFloat::MakeUniform(-0.18f, 0.18f);
+		SmokeLOD->Modules.Add(SmokeRotRate);
+
+		auto* SmokeColor = NewObject<UParticleModuleColorOverLife>();
+		// Medium warm-grey tire smoke so it reads clearly on BOTH bright white floors and dark asphalt!
+		SmokeColor->ColorOverLife = FRawDistributionVector::MakeConstantCurve(
+			FVector(0.58f, 0.58f, 0.60f), FVector(0.74f, 0.74f, 0.76f));
+		SmokeColor->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(0.72f, 0.0f);
+		SmokeLOD->Modules.Add(SmokeColor);
+
+		SmokeEmitter->LODLevels.Add(SmokeLOD);
+		SmokeSys->Emitters.Add(SmokeEmitter);
+		SmokeSys->PostEditStructure();
+		State.DriftSmokeTemplate = SmokeSys;
+
+		const std::array<FVector, 2> SmokePos = State.bToyotaAE86
+			? std::array<FVector, 2>{ FVector(-1.14f, -0.69f, -0.58f), FVector(-1.14f, 0.69f, -0.58f) }
+			: (State.bHondaNSX
+				? std::array<FVector, 2>{ FVector(-1.34f, -0.85f, -0.56f), FVector(-1.34f, 0.85f, -0.56f) }
+				: (State.bAvanteN
+					? std::array<FVector, 2>{ FVector(-136.0f, -82.0f, -20.0f), FVector(-136.0f, 82.0f, -20.0f) }
+					: std::array<FVector, 2>{ FVector(-1.25f, -0.75f, -0.45f), FVector(-1.25f, 0.75f, -0.45f) }));
+
+		const char* SmokeNames[2] = { "VehicleDriftSmokeRL", "VehicleDriftSmokeRR" };
+		for (int32 i = 0; i < 2; ++i)
+		{
+			if (auto* PSC = Cast<UParticleSystemComponent>(AddComponent(UParticleSystemComponent::StaticClass(), FName(SmokeNames[i]))))
+			{
+				PSC->SetRelativeLocation(SmokePos[i]);
+				PSC->SetAutoActivate(false);
+				PSC->SetTemplate(SmokeSys);
+				PSC->Deactivate();
+				State.DriftSmoke[i] = PSC;
+				State.bDriftSmokeActive[i] = false;
+			}
+		}
+	}
+
+	// 5) #5 Exhaust Backfire (blue-core/orange-tip flame burst + momentary orange flash light at left-rear muffler)
+	{
+		UParticleSystem* BfSys = NewObject<UParticleSystem>();
+		UParticleEmitter* BfEmitter = NewObject<UParticleEmitter>();
+		UParticleLODLevel* BfLOD = NewObject<UParticleLODLevel>();
+
+		auto* BfReq = NewObject<UParticleModuleRequired>();
+		BfReq->Texture = UAssetManager::GetAssetByPath<UTexture2D>("Content/Effects/Textures/T_BackfireFlame.png");
+		BfReq->bAdditive = true;
+		BfReq->bUseLocalSpace = true; // Streams straight out of the moving tailpipe
+		BfReq->EmitterDuration = 1.0f;
+		BfReq->EmitterLoops = 0;
+		BfLOD->RequiredModule = BfReq;
+
+		auto* BfSpawn = NewObject<UParticleModuleSpawn>();
+		BfSpawn->Rate = 110.0f;
+		BfLOD->Modules.Add(BfSpawn);
+
+		auto* BfLife = NewObject<UParticleModuleLifetime>();
+		BfLife->Lifetime = FRawDistributionFloat::MakeUniform(0.08f, 0.15f);
+		BfLOD->Modules.Add(BfLife);
+
+		auto* BfVel = NewObject<UParticleModuleVelocity>();
+		BfVel->StartVelocity = FRawDistributionVector::MakeUniform(
+			FVector(-7.5f, -0.35f, -0.15f), FVector(-4.2f, 0.35f, 0.45f));
+		BfLOD->Modules.Add(BfVel);
+
+		auto* BfSize = NewObject<UParticleModuleSize>();
+		BfSize->StartSize = FRawDistributionVector::MakeUniform(
+			FVector(0.18f, 0.18f, 0.18f), FVector(0.32f, 0.32f, 0.32f));
+		BfLOD->Modules.Add(BfSize);
+
+		auto* BfSizeLife = NewObject<UParticleModuleSizeByLife>();
+		BfSizeLife->LifeMultiplier = FRawDistributionVector::MakeConstantCurve(
+			FVector(1.0f, 1.0f, 1.0f), FVector(1.9f, 1.9f, 1.9f));
+		BfLOD->Modules.Add(BfSizeLife);
+
+		auto* BfColor = NewObject<UParticleModuleColorOverLife>();
+		BfColor->ColorOverLife = FRawDistributionVector::MakeConstantCurve(
+			FVector(1.8f, 1.5f, 1.2f), FVector(1.4f, 0.35f, 0.05f));
+		BfColor->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(1.0f, 0.0f);
+		BfLOD->Modules.Add(BfColor);
+
+		BfEmitter->LODLevels.Add(BfLOD);
+		BfSys->Emitters.Add(BfEmitter);
+		BfSys->PostEditStructure();
+		State.BackfireTemplate = BfSys;
+
+		const FVector MufflerPos = State.bToyotaAE86 ? FVector(-2.10f, -0.48f, -0.32f)
+			: (State.bHondaNSX ? FVector(-2.22f, 0.0f, -0.28f) : FVector(-2.10f, -0.48f, -0.30f));
+
+		if (auto* PSC = Cast<UParticleSystemComponent>(AddComponent(UParticleSystemComponent::StaticClass(), FName("VehicleExhaustBackfire"))))
+		{
+			PSC->SetRelativeLocation(MufflerPos);
+			PSC->SetAutoActivate(false);
+			PSC->SetTemplate(BfSys);
+			PSC->Deactivate();
+			State.ExhaustBackfire = PSC;
+		}
+		if (auto* Pt = Cast<UPointLightComponent>(AddComponent(UPointLightComponent::StaticClass(), FName("VehicleExhaustFlash"))))
+		{
+			Pt->SetRelativeLocation(MufflerPos + FVector(-0.18f, 0.0f, 0.05f));
+			Pt->SetLightColor(FColor(255, 130, 35, 255));
+			Pt->SetIntensity(0.0f);
+			Pt->SetAttenuationRadius(2.8f);
+			Pt->SetCastShadows(false);
+			State.ExhaustFlashLight = Pt;
+		}
+	}
+
+	// 6) #6 Collision Metallic Sparks (gravity-driven golden spark shower on hard impacts!)
+	{
+		UParticleSystem* SpSys = NewObject<UParticleSystem>();
+		UParticleEmitter* SpEmitter = NewObject<UParticleEmitter>();
+		UParticleLODLevel* SpLOD = NewObject<UParticleLODLevel>();
+
+		auto* SpReq = NewObject<UParticleModuleRequired>();
+		SpReq->Texture = UAssetManager::GetAssetByPath<UTexture2D>("Content/Effects/Textures/T_Spark.png");
+		SpReq->bAdditive = true;
+		SpReq->bUseLocalSpace = false;
+		SpReq->EmitterDuration = 1.0f;
+		SpReq->EmitterLoops = 0;
+		SpLOD->RequiredModule = SpReq;
+
+		auto* SpSpawn = NewObject<UParticleModuleSpawn>();
+		SpSpawn->Rate = 180.0f;
+		SpLOD->Modules.Add(SpSpawn);
+
+		auto* SpLife = NewObject<UParticleModuleLifetime>();
+		SpLife->Lifetime = FRawDistributionFloat::MakeUniform(0.25f, 0.55f);
+		SpLOD->Modules.Add(SpLife);
+
+		auto* SpVel = NewObject<UParticleModuleVelocity>();
+		SpVel->StartVelocity = FRawDistributionVector::MakeUniform(
+			FVector(-4.5f, -4.5f, 1.0f), FVector(4.5f, 4.5f, 5.5f));
+		SpLOD->Modules.Add(SpVel);
+
+		auto* SpGrav = NewObject<UParticleModuleAccelerationConstant>();
+		SpGrav->Acceleration = FVector(0.0f, 0.0f, -9.8f);
+		SpLOD->Modules.Add(SpGrav);
+
+		auto* SpSize = NewObject<UParticleModuleSize>();
+		SpSize->StartSize = FRawDistributionVector::MakeUniform(
+			FVector(0.06f, 0.06f, 0.06f), FVector(0.14f, 0.14f, 0.14f));
+		SpLOD->Modules.Add(SpSize);
+
+		auto* SpColor = NewObject<UParticleModuleColorOverLife>();
+		SpColor->ColorOverLife = FRawDistributionVector::MakeConstantCurve(
+			FVector(2.2f, 1.7f, 0.7f), FVector(1.4f, 0.35f, 0.02f));
+		SpColor->AlphaOverLife = FRawDistributionFloat::MakeConstantCurve(1.0f, 0.0f);
+		SpLOD->Modules.Add(SpColor);
+
+		SpEmitter->LODLevels.Add(SpLOD);
+		SpSys->Emitters.Add(SpEmitter);
+		SpSys->PostEditStructure();
+		State.SparkTemplate = SpSys;
+
+		if (auto* PSC = Cast<UParticleSystemComponent>(AddComponent(UParticleSystemComponent::StaticClass(), FName("VehicleCollisionSparks"))))
+		{
+			PSC->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
+			PSC->SetAutoActivate(false);
+			PSC->SetTemplate(SpSys);
+			PSC->Deactivate();
+			State.CollisionSparks = PSC;
 		}
 	}
 
@@ -1282,11 +1886,25 @@ void AVehiclePawn::ApplyVehicleLightState()
 					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
 						Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
 				}
-				else if (Slots[i].Name == "rear_taillight_led")
+				else if (Slots[i].Name == "rear_taillight_led" || Slots[i].Name == "taillights" || Slots[i].Name == "taillight")
 				{
 					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
-						Mat->EmissiveIntensity = bOn ? 2.6f : 0.0f;
+						Mat->EmissiveIntensity = bOn ? 2.4f : 0.0f;
 				}
+			}
+		}
+	}
+	// Toggle emissive on hinged Pop-Up Headlight lamp & lens materials (AE86)
+	for (UStaticMeshComponent* Pop : State.PopUpHeadlights)
+	{
+		if (!Pop || !Pop->GetStaticMesh()) continue;
+		const TArray<FStaticMaterialSlot>& Slots = Pop->GetStaticMesh()->GetMeshData().MaterialSlots;
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			if (Slots[i].Name == "phares" || Slots[i].Name == "vitre phares" || Slots[i].Name == "bulb" || Slots[i].Name == "glass")
+			{
+				if (UMaterial* Mat = Cast<UMaterial>(Pop->GetMaterial(i)))
+					Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
 			}
 		}
 	}
