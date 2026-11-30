@@ -283,6 +283,7 @@ void UEditorEngine::InitPanels()
 
 	// 편집 모드 툴킷 (UE5 Landscape / Foliage 모드). 모드를 켤 때만 Details 옆 탭으로 열린다.
 	LandscapeModePanel = LevelEditorTab->AddPanel<FLandscapeModePanel>();
+	LandscapeEdMode.SetUndoHistory(&UndoHistory);
 	LevelEditorTab->AddPanel<FFoliageModePanel>();
 
 	// GameMode의 클래스 이름 칸은 Details와 Blueprint 에디터에서 클래스 고르기 콤보로 그린다 (UE의 TSubclassOf).

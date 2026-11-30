@@ -2,6 +2,8 @@
 #include "Editor/EditorModes/LandscapeEdMode.h"
 
 #include "Editor/EditorModes/LandscapeModePanel.h"
+#include "Editor/HitoriEd/EditorEngine.h"
+#include "Editor/HitoriEd/EditorUndo.h"
 #include "Collision/Ray.h"
 #include "Debug/DrawDebugHelpers.h"
 #include "Engine/World.h"
@@ -38,6 +40,56 @@ namespace
 
 	const FVector4 BrushOuterColor(0.25f, 0.6f, 1.0f, 1.0f);
 	const FVector4 BrushInnerColor(1.0f, 1.0f, 1.0f, 0.6f);
+
+	// 브러시 획 하나의 실행 취소. 바뀐 사각형 범위의 전/후 높이만 들고 있다 (지형 전체가 아니라).
+	// 지형은 이름으로 다시 찾는다 (다른 편집의 실행 취소로 액터가 다시 만들어져도 안전하게)
+	class FLandscapeHeightUndoCommand : public IEditorUndoCommand
+	{
+	public:
+		FLandscapeHeightUndoCommand(FName InActorName, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY,
+			TArray<uint16> InBefore, TArray<uint16> InAfter, const char* InDescription)
+			: ActorName(InActorName), MinX(InMinX), MinY(InMinY), MaxX(InMaxX), MaxY(InMaxY)
+			, Before(std::move(InBefore)), After(std::move(InAfter)), Description(InDescription) {}
+
+		const char* GetDescription() const override { return Description; }
+		void Undo(UEditorEngine& Editor) override { Apply(Editor, Before); }
+		void Redo(UEditorEngine& Editor) override { Apply(Editor, After); }
+
+	private:
+		void Apply(UEditorEngine& Editor, const TArray<uint16>& Region) const
+		{
+			ATerrain* Terrain = Cast<ATerrain>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
+			if (!Terrain || !Terrain->HasHeightData())
+				return;
+			const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+			if (MaxX >= Coords.SizeX || MaxY >= Coords.SizeY)
+				return;   // 그 사이에 지형 크기가 바뀌었다
+			TArray<uint16>& Heights = Terrain->GetMutableHeights();
+			const int32 Width = MaxX - MinX + 1;
+			for (int32 Y = MinY; Y <= MaxY; ++Y)
+				for (int32 X = MinX; X <= MaxX; ++X)
+					Heights[Coords.SampleIndex(X, Y)] = Region[(Y - MinY) * Width + (X - MinX)];
+			Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+			Terrain->OnHeightEditFinished();
+			Terrain->MarkHeightsModified();
+		}
+
+		FName ActorName;
+		int32 MinX, MinY, MaxX, MaxY;
+		TArray<uint16> Before;
+		TArray<uint16> After;
+		const char* Description;
+	};
+
+	const char* StrokeDescription(int32 Tool)
+	{
+		switch (Tool)
+		{
+		case Smooth: return "Landscape Smooth";
+		case Flatten: return "Landscape Flatten";
+		default: return "Landscape Sculpt";
+		}
+	}
 }
 
 ATerrain* FLandscapeEdMode::FindTerrain(UWorld* World)
@@ -128,6 +180,9 @@ void FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 	LastHit = Hit;
 
 	const TArray<uint16>& Heights = Terrain.GetHeights();
+	StartHeights = Heights;
+	bTouched = false;
+	StrokeTool = Panel.GetSculptTool();
 	WorkHeights.SetNum(Heights.Num());
 	for (int32 I = 0; I < Heights.Num(); ++I)
 		WorkHeights[I] = static_cast<float>(Heights[I]);
@@ -140,11 +195,34 @@ void FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 
 void FLandscapeEdMode::EndStroke()
 {
-	if (bStroking && StrokeTerrain)
+	if (bStroking && StrokeTerrain && bTouched)
+	{
 		StrokeTerrain->OnHeightEditFinished();   // 충돌을 새 높이로
+
+		// 바뀐 범위의 전/후 높이를 실행 취소 한 단계로 쌓는다
+		if (UndoHistory && UndoHistory->CanRecord())
+		{
+			const FTerrainCoordinates Coords = StrokeTerrain->GetCoordinates();
+			const TArray<uint16>& Now = StrokeTerrain->GetHeights();
+			TArray<uint16> Before, After;
+			const int32 Count = (TouchedMaxX - TouchedMinX + 1) * (TouchedMaxY - TouchedMinY + 1);
+			Before.Reserve(Count);
+			After.Reserve(Count);
+			for (int32 Y = TouchedMinY; Y <= TouchedMaxY; ++Y)
+				for (int32 X = TouchedMinX; X <= TouchedMaxX; ++X)
+				{
+					Before.Add(StartHeights[Coords.SampleIndex(X, Y)]);
+					After.Add(Now[Coords.SampleIndex(X, Y)]);
+				}
+			UndoHistory->Push(MakeUnique<FLandscapeHeightUndoCommand>(FName(StrokeTerrain->GetName()),
+				TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY, std::move(Before), std::move(After), StrokeDescription(StrokeTool)));
+		}
+	}
 	bStroking = false;
+	bTouched = false;
 	StrokeTerrain = nullptr;
 	WorkHeights.Empty();
+	StartHeights.Empty();
 }
 
 void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
@@ -231,6 +309,19 @@ void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool b
 			Heights[Index] = static_cast<uint16>(std::lround(WorkHeights[Index]));
 		}
 	Terrain.RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+	Terrain.MarkHeightsModified();
+
+	// 이번 획이 바꾼 범위를 넓힌다 (실행 취소에 이 범위만 담는다)
+	if (!bTouched)
+	{
+		TouchedMinX = MinX; TouchedMinY = MinY; TouchedMaxX = MaxX; TouchedMaxY = MaxY;
+		bTouched = true;
+	}
+	else
+	{
+		TouchedMinX = std::min(TouchedMinX, MinX); TouchedMinY = std::min(TouchedMinY, MinY);
+		TouchedMaxX = std::max(TouchedMaxX, MaxX); TouchedMaxY = std::max(TouchedMaxY, MaxY);
+	}
 }
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)

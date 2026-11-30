@@ -7,7 +7,8 @@
 //   3) 왼쪽 버튼을 누르고 있으면 도구를 적용한다: Sculpt(Shift = 내리기) / Smooth / Flatten
 //      높이는 획 동안 float 사본에 쌓고 uint16으로 되돌려 쓴다 (프레임당 변화가 1단위보다 작아도 사라지지 않게)
 //   4) 바뀐 범위의 청크만 다시 만들고, 버튼을 놓으면 충돌(PxHeightField)을 다시 만든다
-// 아직 없는 것: 저장(하이트맵 파일 쓰기), 실행 취소, Paint 탭, 나머지 Sculpt 도구, Alpha/Pattern 브러시
+//   5) 획 하나 = 실행 취소 한 단계 (바뀐 범위의 전/후 높이). 높이를 고친 지형은 레벨을 저장할 때 하이트맵 파일에 쓴다
+// 아직 없는 것: Paint 탭, 나머지 Sculpt 도구, Alpha/Pattern 브러시
 #pragma once
 
 #include "Containers/Array.h"
@@ -15,6 +16,7 @@
 
 class ATerrain;
 class UWorld;
+class FEditorUndoHistory;
 class FLandscapeModePanel;
 struct FRay;
 
@@ -24,8 +26,11 @@ public:
 	// true면 이번 프레임 마우스를 이 모드가 썼다 (피킹·기즈모를 건너뛴다)
 	bool Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel);
 
-	// 모드를 끄거나 월드가 바뀔 때. 진행 중인 획을 끝낸다
+	// 모드를 끄거나 월드가 바뀔 때. 진행 중인 획을 끝내고 실행 취소 단계로 남긴다
 	void EndStroke();
+
+	// 획을 실행 취소 단계로 쌓을 곳 (에디터 엔진의 UndoHistory)
+	void SetUndoHistory(FEditorUndoHistory* InHistory) { UndoHistory = InHistory; }
 
 private:
 	static ATerrain* FindTerrain(UWorld* World);
@@ -42,4 +47,11 @@ private:
 	TArray<float> WorkHeights;     // 획 동안의 높이 (원본 uint16 단위, 소수 포함)
 	float FlattenTargetRaw = 0.0f; // Flatten 목표 높이 (원본 단위)
 	FVector LastHit = FVector::ZeroVector;
+
+	// 실행 취소용: 획 시작 때의 높이와, 획 동안 바뀐 그리드 범위
+	TArray<uint16> StartHeights;
+	bool bTouched = false;
+	int32 TouchedMinX = 0, TouchedMinY = 0, TouchedMaxX = 0, TouchedMaxY = 0;
+	int32 StrokeTool = 0;
+	FEditorUndoHistory* UndoHistory = nullptr;
 };

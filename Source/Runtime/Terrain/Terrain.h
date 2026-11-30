@@ -79,6 +79,11 @@ public:
 	void RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	// 브러시 획 하나가 끝났을 때: 지형 충돌(PxHeightField)을 새 높이로 다시 만든다.
 	void OnHeightEditFinished();
+	// 높이를 고쳤지만 아직 HeightmapPath 파일에 쓰지 않았다. 레벨을 저장할 때 SaveHeightmapIfModified가 쓴다.
+	void MarkHeightsModified() { bHeightsModified = true; }
+	bool AreHeightsModified() const { return bHeightsModified; }
+	// 고친 높이를 HeightmapPath 파일(.png / .r16 / .raw)에 쓴다. 고친 게 없으면 아무것도 하지 않고 true
+	bool SaveHeightmapIfModified(FString& OutError);
 
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
@@ -108,6 +113,8 @@ protected:
 	UTerrainCollisionComponent* CollisionComponent = nullptr;
 	UTerrainComponent* TerrainComponent = nullptr;
 	FBox LocalBounds{};
+
+	bool bHeightsModified = false;   // [B] 저장 안 된 Landscape 편집이 있다
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
 	TArray<FTerrainIndexRange> IndexRanges;
