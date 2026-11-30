@@ -128,6 +128,7 @@ void ATerrain::Release()
 	SharedIndexBuffer.reset();
 	IndexRanges.Empty();
 	LODCount = 0;
+	QuadLevels.Empty();
 	TerrainMaterial.Release();
 }
 
@@ -148,6 +149,66 @@ FBox ATerrain::GetChunkWorldBounds(int32 ChunkIndex) const
 	const FBox& ChunkLocalBounds = Chunks[ChunkIndex].Bounds;
 	return FBox{ ChunkLocalBounds.Min + Location, ChunkLocalBounds.Max + Location };
 
+}
+
+// 레벨 0은 청크 Bounds 그대로, 위 레벨은 아래 2×2를 합친다.
+// 청크 수가 2의 거듭제곱이 아니면(예: 12×12) 가장자리 노드는 자식이 1~3개뿐이다. 범위 밖 자식은 건너뛴다
+void ATerrain::BuildQuadTree()
+{
+	QuadLevels.Empty();
+	const int32 CountX = Coordinates.GetChunkCountX();
+	const int32 CountY = Coordinates.GetChunkCountY();
+	if (CountX <= 0 || CountY <= 0 || Chunks.Num() != CountX * CountY)
+		return;
+
+	FQuadLevel& Leaf = QuadLevels.AddDefaulted_GetRef();
+	Leaf.CountX = CountX;
+	Leaf.CountY = CountY;
+	Leaf.Bounds.SetNum(Chunks.Num());
+	for (int32 i = 0; i < Chunks.Num(); ++i)
+		Leaf.Bounds[i] = Chunks[i].Bounds;
+
+	while (QuadLevels.Last().CountX > 1 || QuadLevels.Last().CountY > 1)
+	{
+		// AddDefaulted가 배열을 다시 잡을 수 있어서 아래 레벨은 번호로 꺼낸다
+		const int32 ChildLevel = QuadLevels.Num() - 1;
+		FQuadLevel Parent;
+		Parent.CountX = (QuadLevels[ChildLevel].CountX + 1) / 2;
+		Parent.CountY = (QuadLevels[ChildLevel].CountY + 1) / 2;
+		Parent.Bounds.SetNum(Parent.CountX * Parent.CountY);
+
+		const FQuadLevel& Child = QuadLevels[ChildLevel];
+		for (int32 Y = 0; Y < Parent.CountY; ++Y)
+		{
+			for (int32 X = 0; X < Parent.CountX; ++X)
+			{
+				FBox Merged{ FVector(FLT_MAX, FLT_MAX, FLT_MAX), FVector(-FLT_MAX, -FLT_MAX, -FLT_MAX) };
+				for (int32 DY = 0; DY < 2; ++DY)
+				{
+					for (int32 DX = 0; DX < 2; ++DX)
+					{
+						const int32 CX = X * 2 + DX;
+						const int32 CY = Y * 2 + DY;
+						if (CX >= Child.CountX || CY >= Child.CountY)
+							continue;
+						const FBox& B = Child.Bounds[CY * Child.CountX + CX];
+						Merged.Min = FVector(std::min(Merged.Min.X, B.Min.X), std::min(Merged.Min.Y, B.Min.Y), std::min(Merged.Min.Z, B.Min.Z));
+						Merged.Max = FVector(std::max(Merged.Max.X, B.Max.X), std::max(Merged.Max.Y, B.Max.Y), std::max(Merged.Max.Z, B.Max.Z));
+					}
+				}
+				Parent.Bounds[Y * Parent.CountX + X] = Merged;
+			}
+		}
+		QuadLevels.Add(std::move(Parent));
+	}
+}
+
+FBox ATerrain::GetQuadNodeWorldBounds(int32 Level, int32 X, int32 Y) const
+{
+	const FQuadLevel& Node = QuadLevels[Level];
+	const FBox& Local = Node.Bounds[Y * Node.CountX + X];
+	const FVector Location = GetActorLocation();
+	return FBox{ Local.Min + Location, Local.Max + Location };
 }
 
 bool ATerrain::BuildRenderResources()
@@ -226,6 +287,8 @@ bool ATerrain::BuildRenderResources()
 			BuildChunk(ChunkX, ChunkY, Chunks.AddDefaulted_GetRef());
 		}
 	}
+
+	BuildQuadTree();
 
 	// [B] 청크와 같은 수명으로 Splat 머티리얼을 읽는다. 실패해도 지형은 DefaultMaterial로 그려진다
 	TerrainMaterial.Load(Material);

@@ -8,6 +8,7 @@
 #include "TerrainComponent.generated.h"
 
 class ATerrain;
+struct FFrustumPlanes;
 
 UCLASS()
 class UTerrainComponent : public UPrimitiveComponent
@@ -28,6 +29,8 @@ public:
 	void ResetChunkVisibility();
 	// 마지막으로 그린 뷰에서 고른 청크 LOD (B의 LOD 컬러, ATerrain::GetChunkLOD가 쓴다)
 	int32 GetChunkLOD(int32 ChunkIndex) const;
+	// 이번 뷰에서 쿼드트리가 검사한 노드 박스 수 (청크를 하나씩 검사하면 청크 수와 같다)
+	int32 GetQuadNodesTested() const { return QuadNodesTested; }
 
 private:
 	ATerrain* GetTerrain() const;
@@ -36,6 +39,9 @@ private:
 	void UpdateChunkLODs(const ATerrain& Terrain, const FVector& CameraPosition);
 	// 이웃이 나보다 거친 방향의 비트(ETerrainEdge)를 켠 4비트 마스크
 	uint32 ComputeEdgeMask(const ATerrain& Terrain, int32 ChunkIndex) const;
+	// 쿼드트리 컬링. 밖이면 아래를 통째로 버리고, 완전히 안이면 아래 청크를 검사 없이 전부 보이게 한다
+	void CullQuadNode(const ATerrain& Terrain, const FFrustumPlanes& Frustum, int32 Level, int32 X, int32 Y, uint32 PlaneMask);
+	void MarkQuadNodeVisible(const ATerrain& Terrain, int32 Level, int32 X, int32 Y);
 
 	// LOD0 거리 = 청크 한 변 길이 × 이 값. 거리가 두 배가 될 때마다 LOD가 1 오른다
 	UPROPERTY(EditAnywhere) float LODDistanceScale = 1.0f;
@@ -44,4 +50,5 @@ private:
 	// TArray<bool>은 std::vector<bool>이라 원소 참조가 안 돼서 uint8로 둔다 (0 = 컬링, 1 = 그림)
 	TArray<uint8> ChunkVisible;
 	int32 VisibleChunkCount = 0;
+	int32 QuadNodesTested = 0;
 };
