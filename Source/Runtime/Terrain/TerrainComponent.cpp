@@ -61,22 +61,21 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 
 	const FFrustumPlanes Frustum = ExtractFrustumPlanes(ViewContext.ViewProjection);
 
-	// 1) 지형 전체를 먼저 검사한다. 완전히 안쪽이면 청크 검사를 건너뛰고,
-	//    지형이 이미 안쪽에 있는 평면은 마스크에서 지워져 청크가 다시 검사하지 않는다.
-	uint32 TerrainMask = FrustumAllPlanesMask;
-	const EFrustumTest TerrainTest = ClassifyBoxInFrustum(Terrain->GetWorldBounds(), Frustum, TerrainMask);
+	// 쿼드트리 컬링: 루트(지형 전체)부터 내려가며 ChunkVisible을 채운다.
+	// 부모가 이미 안쪽에 있는 평면은 마스크에서 지워져 자식이 다시 검사하지 않는다
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
+		ChunkVisible[ChunkIndex] = 0;
+	QuadNodesTested = 0;
+	const int32 RootLevel = Terrain->GetQuadLevelCount() - 1;
+	if (RootLevel >= 0)
+		CullQuadNode(*Terrain, Frustum, RootLevel, 0, 0, FrustumAllPlanesMask);
+	else
+		for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
+			ChunkVisible[ChunkIndex] = 1;   // 트리가 없으면(청크 수가 격자와 안 맞음) 컬링 없이 전부 그린다
 
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
-		// 2) 청크 검사
-		bool bVisible = (TerrainTest == EFrustumTest::Inside);
-		if (TerrainTest == EFrustumTest::Intersect)
-		{
-			uint32 ChunkMask = TerrainMask;   // 청크마다 지형 마스크에서 다시 시작한다
-			bVisible = ClassifyBoxInFrustum(Terrain->GetChunkWorldBounds(ChunkIndex), Frustum, ChunkMask) != EFrustumTest::Outside;
-		}
-		ChunkVisible[ChunkIndex] = bVisible ? 1 : 0;
-		if (!bVisible)
+		if (!ChunkVisible[ChunkIndex])
 			continue;
 
 		++VisibleChunkCount;   // 청크당 패킷 1개 = 지형 드로우 콜 수
@@ -101,6 +100,50 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 	}
 }
 
+void UTerrainComponent::CullQuadNode(const ATerrain& Terrain, const FFrustumPlanes& Frustum,
+	int32 Level, int32 X, int32 Y, uint32 PlaneMask)
+{
+	++QuadNodesTested;
+	const EFrustumTest Test = ClassifyBoxInFrustum(Terrain.GetQuadNodeWorldBounds(Level, X, Y), Frustum, PlaneMask);
+	if (Test == EFrustumTest::Outside)
+		return;   // 이 노드 아래 청크는 전부 화면 밖
+
+	if (Level == 0 || Test == EFrustumTest::Inside)
+	{
+		MarkQuadNodeVisible(Terrain, Level, X, Y);   // 리프이거나, 완전히 안쪽이라 더 검사할 필요가 없다
+		return;
+	}
+
+	// 걸쳐 있으면 2×2 자식으로. 가장자리 노드는 자식이 범위를 넘을 수 있다 (청크 수가 2^n이 아닐 때)
+	const int32 ChildLevel = Level - 1;
+	const int32 ChildCountX = Terrain.GetQuadNodeCountX(ChildLevel);
+	const int32 ChildCountY = Terrain.GetQuadNodeCountY(ChildLevel);
+	for (int32 DY = 0; DY < 2; ++DY)
+	{
+		for (int32 DX = 0; DX < 2; ++DX)
+		{
+			const int32 CX = X * 2 + DX;
+			const int32 CY = Y * 2 + DY;
+			if (CX < ChildCountX && CY < ChildCountY)
+				CullQuadNode(Terrain, Frustum, ChildLevel, CX, CY, PlaneMask);   // 마스크는 값으로 넘겨 형제끼리 섞이지 않는다
+		}
+	}
+}
+
+// 노드 (Level, X, Y)는 청크 [X << Level, (X + 1) << Level) × [Y << Level, (Y + 1) << Level) 범위를 덮는다
+void UTerrainComponent::MarkQuadNodeVisible(const ATerrain& Terrain, int32 Level, int32 X, int32 Y)
+{
+	const int32 CountX = Terrain.GetQuadNodeCountX(0);
+	const int32 CountY = Terrain.GetQuadNodeCountY(0);
+	const int32 BeginX = X << Level;
+	const int32 BeginY = Y << Level;
+	const int32 EndX = std::min((X + 1) << Level, CountX);
+	const int32 EndY = std::min((Y + 1) << Level, CountY);
+	for (int32 ChunkY = BeginY; ChunkY < EndY; ++ChunkY)
+		for (int32 ChunkX = BeginX; ChunkX < EndX; ++ChunkX)
+			ChunkVisible[ChunkY * CountX + ChunkX] = 1;
+}
+
 int32 UTerrainComponent::GetVisibleChunkCount() const
 {
 	return VisibleChunkCount;
@@ -114,6 +157,7 @@ bool UTerrainComponent::IsChunkVisible(int32 ChunkIndex) const
 void UTerrainComponent::ResetChunkVisibility()
 {
 	VisibleChunkCount = 0;
+	QuadNodesTested = 0;
 	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
 	{
 		ChunkVisible[ChunkIndex] = 0;
