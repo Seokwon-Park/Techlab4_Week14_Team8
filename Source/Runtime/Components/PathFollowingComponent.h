@@ -18,7 +18,7 @@ enum class EPathFollowingResult : uint8
 	Aborted,
 };
 
-// 컨트롤러에 붙어서 빙의한 폰을 경로를 따라 움직인다
+// 소유한 Pawn을 NavMesh 경로를 따라 움직인다
 UCLASS()
 class UPathFollowingComponent : public UActorComponent
 {
@@ -50,6 +50,7 @@ private:
 	FNavPathResult Path;
 	FVector RequestedGoal;
 	int32 SegmentIndex = 0;
+	uint32 NavigationRevision = 0;
 	bool bMoving = false;
 	EPathFollowingResult LastResult = EPathFollowingResult::Invalid;
 

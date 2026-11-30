@@ -1,7 +1,7 @@
 #include "EnginePCH.h"
 #include "GameFramework/TopDownPlayerController.h"
 #include "GameFramework/Pawn.h"
-#include "Components/PathFollowingComponent.h"
+#include "GameFramework/Character.h"
 #include "Collision/HitResult.h"
 #include "Collision/Ray.h"
 #include "Engine/Engine.h"
@@ -22,7 +22,6 @@ namespace
 
 ATopDownPlayerController::ATopDownPlayerController()
 {
-	PathFollowingComponent = CreateDefaultSubobject<UPathFollowingComponent>("PathFollowingComponent");
 	bShowMouseCursor = true;
 }
 
@@ -75,6 +74,6 @@ bool ATopDownPlayerController::GetHitResultUnderCursor(FHitResult& OutHit) const
 void ATopDownPlayerController::OnSetDestination()
 {
 	FHitResult Hit;
-	if (GetHitResultUnderCursor(Hit) && PathFollowingComponent)
-		PathFollowingComponent->RequestMoveTo(Hit.ImpactPoint);
+	if (ACharacter* Character = Cast<ACharacter>(GetPawn()); Character && GetHitResultUnderCursor(Hit))
+		Character->RequestMoveTo(Hit.ImpactPoint);
 }
