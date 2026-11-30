@@ -17,6 +17,7 @@
 #include "GameFramework/Actor.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace1D.h"
+#include "Animation/BlendSpace2D.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetManager.h"
 #include <PxScene.h>
@@ -114,6 +115,7 @@ void USkeletalMeshComponent::TickComponent(float DeltaTime)
 		if (auto* Instance = Cast<UAnimSingleNodeInstance>(AnimInstance))
 		{
 			Instance->SetBlendSpaceInput(BlendSpaceInput);
+			Instance->SetBlendSpaceInputY(BlendSpaceInputY);
 		}
 
 		AnimInstance->UpdateAnimation(DeltaTime);
@@ -502,7 +504,9 @@ void USkeletalMeshComponent::SerializeSingleAnimation(FStructuredArchive::FRecor
 		return;
 
 	// AssetManager 캐시로 불러온다 (디테일 패널이 고를 때와 같은 객체)
-	UAnimationAsset* Loaded = BlendSpaceFile::IsBlendSpacePath(Path)
+	UAnimationAsset* Loaded = BlendSpaceFile::IsBlendSpace2DPath(Path)
+		? static_cast<UAnimationAsset*>(UAssetManager::LoadBlendSpace2D(Path))
+		: BlendSpaceFile::IsBlendSpacePath(Path)
 		? static_cast<UAnimationAsset*>(UAssetManager::LoadBlendSpace(Path))
 		: static_cast<UAnimationAsset*>(UAssetManager::LoadAnimSequence(Path));
 	if (!Loaded)
@@ -1634,7 +1638,7 @@ UAnimSingleNodeInstance* USkeletalMeshComponent::GetSingleNodeInstance() const
 
 void USkeletalMeshComponent::SetAnimation(UAnimationAsset* NewAnimToPlay)
 {
-	if (NewAnimToPlay && !Cast<UAnimSequence>(NewAnimToPlay) && !Cast<UBlendSpace1D>(NewAnimToPlay))
+	if (NewAnimToPlay && !Cast<UAnimSequence>(NewAnimToPlay) && !Cast<UBlendSpace1D>(NewAnimToPlay) && !Cast<UBlendSpace2D>(NewAnimToPlay))
 	{
 		HTR_LOG(Warning, "SetAnimation: unsupported animation asset type");
 		return;
@@ -1652,6 +1656,7 @@ void USkeletalMeshComponent::SetAnimation(UAnimationAsset* NewAnimToPlay)
 
 	SingleNodeInstance->SetAnimationAsset(NewAnimToPlay);
 	SingleNodeInstance->SetBlendSpaceInput(BlendSpaceInput);
+	SingleNodeInstance->SetBlendSpaceInputY(BlendSpaceInputY);
 
 	RefreshAnimationPose();
 }
@@ -1681,7 +1686,7 @@ bool USkeletalMeshComponent::IsPlaying() const
 
 void USkeletalMeshComponent::PlayAnimation(UAnimationAsset* NewAnimToPlay, bool bLooping)
 {
-	if (NewAnimToPlay && !Cast<UAnimSequence>(NewAnimToPlay) && !Cast<UBlendSpace1D>(NewAnimToPlay))
+	if (NewAnimToPlay && !Cast<UAnimSequence>(NewAnimToPlay) && !Cast<UBlendSpace1D>(NewAnimToPlay) && !Cast<UBlendSpace2D>(NewAnimToPlay))
 	{
 		return;
 	}
@@ -1702,6 +1707,7 @@ void USkeletalMeshComponent::RefreshAnimationPose()
 	if (auto* Instance = GetSingleNodeInstance())
 	{
 		Instance->SetBlendSpaceInput(BlendSpaceInput);
+		Instance->SetBlendSpaceInputY(BlendSpaceInputY);
 	}
 
 	FPoseContext Pose(AnimInstance, GetBones());

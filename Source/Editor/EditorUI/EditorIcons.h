@@ -159,6 +159,13 @@ enum class EEditorIcon : uint8
 	ZoomFit,
 	Anchor,
 	Grid,
+	WidgetBorder,
+	WidgetCheckBox,
+	WidgetSlider,
+	WidgetHorizontalBox,
+	WidgetOverlay,
+	WidgetSpacer,
+	WidgetUser,
 
 	Count
 };

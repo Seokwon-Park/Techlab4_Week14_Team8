@@ -17,7 +17,7 @@ protected:
 
 private:
 	char Search[64] = "";
-	bool bCollapsed[4] = {};   // 카테고리별 접힘 (Common, Panel, Misc)
+	bool bCollapsed[8] = {};   // 카테고리별 접힘 (Common, Panel, Primitive, User Created, Misc)
 };
 
 // 위젯 트리입니다. 끌어서 다른 패널 아래로 옮길 수 있습니다.

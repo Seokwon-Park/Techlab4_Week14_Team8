@@ -1,11 +1,12 @@
 #include "EnginePCH.h"
 #include "AnimSingleNodeInstance.h"
 #include "UObject/Casts.h"
+#include "BlendSpace2D.h"
 #include <cmath>
 
 void UAnimSingleNodeInstance::SetAnimationAsset(UAnimationAsset* InAsset, bool bLoop, float InPlayRate)
 {
-	if (InAsset && !Cast<UAnimSequence>(InAsset) && !Cast<UBlendSpace1D>(InAsset))
+	if (InAsset && !Cast<UAnimSequence>(InAsset) && !Cast<UBlendSpace1D>(InAsset) && !Cast<UBlendSpace2D>(InAsset))
 	{
 		return;
 	}
@@ -35,6 +36,14 @@ void UAnimSingleNodeInstance::SetBlendSpaceInput(float Value)
 	if (std::isfinite(Value))
 	{
 		SingleNode.SetBlendSpaceInput(Value);
+	}
+}
+
+void UAnimSingleNodeInstance::SetBlendSpaceInputY(float Value)
+{
+	if (std::isfinite(Value))
+	{
+		SingleNode.SetBlendSpaceInputY(Value);
 	}
 }
 

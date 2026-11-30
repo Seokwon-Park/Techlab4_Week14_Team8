@@ -168,6 +168,13 @@ namespace
 		"ZoomFit",
 		"Anchor",
 		"Grid",
+		"WidgetBorder",
+		"WidgetCheckBox",
+		"WidgetSlider",
+		"WidgetHorizontalBox",
+		"WidgetOverlay",
+		"WidgetSpacer",
+		"WidgetUser",
 	};
 	static_assert(IM_ARRAYSIZE(IconFileNames) == static_cast<int>(EEditorIcon::Count), "아이콘 파일 이름 표를 enum과 맞춰야 한다");
 
