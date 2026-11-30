@@ -14,6 +14,11 @@
 #include "Script/LuaActorRef.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Asset/AssetManager.h"
+#include "Animation/AnimSequence.h"
+#include "Collision/HitResult.h"
+#include "Collision/Ray.h"
+#include "Physics/PhysicsScene.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "LevelSequence/LevelSequenceActor.h"
@@ -270,6 +275,47 @@ namespace LuaBindingsDetail
 			{
 				auto* Character = Cast<ACharacter>(&Deref(Ref));
 				return Character && Character->RequestMoveTo(Goal);
+			},
+			"StopPathFollowing", [](const FLuaActorRef& Ref)
+			{
+				if (auto* Character = Cast<ACharacter>(&Deref(Ref)))
+					Character->StopPathFollowing();
+			},
+			"DisableMovement", [](const FLuaActorRef& Ref)
+			{
+				if (auto* Character = Cast<ACharacter>(&Deref(Ref)))
+					Character->DisableMovement();
+			},
+			"PlayAnimation", [](const FLuaActorRef& Ref, const FString& Path)
+			{
+				auto* Character = Cast<ACharacter>(&Deref(Ref));
+				if (!Character || !Character->SkeletalMeshComponent)
+					return false;
+				UAnimSequence* Sequence = UAssetManager::LoadAnimSequence(Path);
+				if (!Sequence)
+					return false;
+				Character->SkeletalMeshComponent->PlayAnimation(Sequence, false);
+				return true;
+			},
+			"HasLineOfSightTo", [](const FLuaActorRef& Ref, const FLuaActorRef& TargetRef)
+			{
+				AActor& Actor = Deref(Ref);
+				AActor& Target = Deref(TargetRef);
+				UWorld* World = Actor.GetWorld();
+				FPhysicsScene* Physics = World && Target.GetWorld() == World ? World->GetPhysicsScene() : nullptr;
+				if (!Physics)
+					return false;
+
+				const FVector Origin = Actor.GetActorLocation();
+				const FVector Delta = Target.GetActorLocation() - Origin;
+				const float Distance = Delta.Size();
+				if (Distance <= 0.0001f)
+					return true;
+
+				const FRay Ray{ Origin, Delta.GetSafeNormal() };
+				FHitResult Hit;
+				return !Physics->Raycast(Ray, Distance, Hit, &Actor, true)
+					|| (Hit.HitComponent && Hit.HitComponent->GetOwner() == &Target);
 			}
 		);
 

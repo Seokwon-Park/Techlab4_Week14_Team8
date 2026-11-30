@@ -45,7 +45,11 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 		return;
 	}
 
-	UMaterial* Material = UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
+	// [B] Splat 머티리얼이 읽혀 있으면 그것으로, 아니면 기본 머티리얼(흰 지형)로 그린다
+	const FTerrainMaterial& TerrainMaterial = Terrain->GetTerrainMaterial();
+	UMaterial* Material = TerrainMaterial.IsLoaded() ? TerrainMaterial.GetRenderMaterial() : nullptr;
+	if (!Material)
+		Material = UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
 	if (!Material)
 	{
 		return;
@@ -91,6 +95,9 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 		Packet.IndexCount = Range.Count;
 		// 정렬 키는 하위 2비트(0~3)만 본다. 순서에만 영향이 있고 그리는 결과는 같다.
 		Packet.LODIndex = static_cast<uint8>(LOD);
+		// [B] 청크 LOD와 지형 디버그 뷰를 머티리얼에 넘긴다. 정적 표의 칸이라 이 프레임이 끝나도 살아 있다
+		Packet.MaterialParamData = FTerrainMaterial::GetChunkDrawKey(LOD,
+			ViewContext.bShowTerrainLODColor, ViewContext.bShowTerrainWireframe);
 	}
 }
 

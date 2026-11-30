@@ -98,6 +98,9 @@ void FRenderer::DrawMeshes(std::span<const FMeshDrawBatch> Batches)
 	for (const FMeshDrawBatch& Batch : Batches)
 	{
 		BindBatch(Batch);
+		// [Week14 B] 지형 머티리얼: 추가 텍스처·상수를 묶는다 (자기 셰이더가 아니면 아무것도 하지 않는다)
+		if (Batch.PassOverride)
+			Batch.PassOverride->BindForDraw(Batch);
 		if (PreviousTextureCount > Batch.Textures.Num())
 			RenderCommand::UnbindShaderResources(static_cast<uint32>(Batch.Textures.Num()),
 				PreviousTextureCount - static_cast<uint32>(Batch.Textures.Num()),
@@ -131,6 +134,8 @@ void FRenderer::DrawMeshes(std::span<const FMeshDrawBatch> Batches)
 			BindObject(Batch, Item);
 			RenderCommand::DrawIndexed(Item.IndexCount, Item.StartIndex);
 		}
+		if (Batch.PassOverride)
+			Batch.PassOverride->UnbindAfterDraw(Batch);
 	}
 }
 

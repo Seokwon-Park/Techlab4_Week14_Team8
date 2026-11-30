@@ -128,6 +128,7 @@ void ATerrain::Release()
 	SharedIndexBuffer.reset();
 	IndexRanges.Empty();
 	LODCount = 0;
+	TerrainMaterial.Release();
 }
 
 FBox ATerrain::GetWorldBounds() const
@@ -225,6 +226,9 @@ bool ATerrain::BuildRenderResources()
 			BuildChunk(ChunkX, ChunkY, Chunks.AddDefaulted_GetRef());
 		}
 	}
+
+	// [B] 청크와 같은 수명으로 Splat 머티리얼을 읽는다. 실패해도 지형은 DefaultMaterial로 그려진다
+	TerrainMaterial.Load(Material);
 
 	HTR_LOG(Info, "[Terrain] {}: built {} chunk(s), {} indices", GetName(), Chunks.Num(), Indices.Num());
 	return true;
@@ -351,6 +355,11 @@ void ATerrain::PostEditChangeProperty(const FProperty& Property)
 		if (CollisionComponent)
 			CollisionComponent->RecreatePhysicsState();
 	}
+	// [B] 텍스처 경로만 바뀌었으면 청크는 그대로 두고 머티리얼만 다시 읽는다
+	else if (Property.Name == "Material" && HasHeightData())
+	{
+		TerrainMaterial.Load(Material);
+	}
 }
 
 FTerrainIndexRange ATerrain::GetIndexRange(int32 LOD, uint32 EdgeMask) const
@@ -375,6 +384,7 @@ uint64 ATerrain::GetGPUBytes() const
 	}
 	if (SharedIndexBuffer)
 		Bytes += SharedIndexBuffer->GetBufferSize();
-	// TODO: Splat 텍스처(SRV)가 생기면 여기에 더한다
+	// [B] Splat 머티리얼의 상수 버퍼. 텍스처는 에셋 매니저 소유라 세지 않는다
+	Bytes += TerrainMaterial.GetGPUBytes();
 	return Bytes;
 }

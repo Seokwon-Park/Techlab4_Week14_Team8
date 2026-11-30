@@ -188,6 +188,8 @@ void FSceneRenderer::InitViews(FRenderer* Renderer)
 
 	CachedViewContext.bShowSkeletalMesh = ViewFamily.EngineShowFlags.SkeletalMeshes;
 	CachedViewContext.bShowParticles = ViewFamily.EngineShowFlags.Particles;
+	CachedViewContext.bShowTerrainWireframe = ViewFamily.EngineShowFlags.TerrainWireframe;
+	CachedViewContext.bShowTerrainLODColor = ViewFamily.EngineShowFlags.TerrainLODColor;
 
 	// 월드 프리미티브 수집 및 절두체 컬링
 	GatherRenderPackets(World->GetScene(), RenderData, CachedViewContext, &View.Frustum, Renderer);
@@ -1068,7 +1070,7 @@ void FSceneRenderer::ExecuteTireMarksPass(const FScene& Scene, FShaderProgram* S
 		const FVector HalfBounds(Mark.CenterAndDepth.W + Mark.AlongAndLength.W + Mark.AcrossAndWidth.W);
 		if (Opacity <= 0.0f || !IsAABBInFrustum({ Center, HalfBounds }, View.Frustum)) continue;
 		Visible[Count] = Mark;
-		Visible[Count++].NormalAndOpacity.W = Opacity;
+		Visible[Count++].NormalAndOpacity.W = Mark.NormalAndOpacity.W * Opacity;
 	}
 	RenderData.RenderStats.DecalCount += Scene.GetTireMarks().Num();
 	if (!Count) return;

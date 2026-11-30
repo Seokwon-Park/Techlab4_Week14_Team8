@@ -163,6 +163,11 @@ void FBPGraph::RemoveNode(int32 NodeId)
 			Nodes.RemoveAt(Index);
 }
 
+bool IsImplicitConversion(const FBPPin& From, const FBPPin& To)
+{
+	return From.Type == EBPPinType::Int && To.Type == EBPPinType::Float;
+}
+
 bool FBPGraph::CanConnect(int32 PinA, int32 PinB, FString* OutReason) const
 {
 	auto Fail = [OutReason](const char* Reason) { if (OutReason) *OutReason = Reason; return false; };
@@ -176,7 +181,7 @@ bool FBPGraph::CanConnect(int32 PinA, int32 PinB, FString* OutReason) const
 		return Fail("Both pins are on the same node");
 	if (A->bOutput == B->bOutput)
 		return Fail(A->bOutput ? "Both pins are outputs" : "Both pins are inputs");
-	if (A->Type != B->Type)
+	if (A->Type != B->Type && !IsImplicitConversion(A->bOutput ? *A : *B, A->bOutput ? *B : *A))
 		return Fail("Pin types do not match");
 	return true;
 }
@@ -246,6 +251,7 @@ const char* BPPinTypeName(EBPPinType Type)
 	case EBPPinType::String: return "String";
 	case EBPPinType::Vector: return "Vector";
 	case EBPPinType::Object: return "Object";
+	case EBPPinType::Int:    return "Integer";
 	}
 	return "Float";
 }
@@ -642,6 +648,7 @@ namespace
 		{
 		case EBPPinType::Bool:   return Value.Bool;
 		case EBPPinType::Float:  return Value.Float;
+		case EBPPinType::Int:    return Value.Int;
 		case EBPPinType::String: return Value.String;
 		case EBPPinType::Vector: return FJsonObject::array({ Value.Vector.X, Value.Vector.Y, Value.Vector.Z });
 		default:                 return nullptr;
@@ -654,6 +661,7 @@ namespace
 		{
 		case EBPPinType::Bool:   if (Json.is_boolean()) Value.Bool = Json.get<bool>(); break;
 		case EBPPinType::Float:  if (Json.is_number()) Value.Float = Json.get<float>(); break;
+		case EBPPinType::Int:    if (Json.is_number()) Value.Int = static_cast<int32>(Json.get<double>()); break;
 		case EBPPinType::String: if (Json.is_string()) Value.String = Json.get<std::string>(); break;
 		case EBPPinType::Vector:
 			if (Json.is_array() && Json.size() == 3)
@@ -689,7 +697,7 @@ namespace
 
 	EBPPinType PinTypeFromName(const FString& Name)
 	{
-		for (EBPPinType Type : { EBPPinType::Bool, EBPPinType::Float, EBPPinType::String, EBPPinType::Vector, EBPPinType::Object })
+		for (EBPPinType Type : { EBPPinType::Bool, EBPPinType::Int, EBPPinType::Float, EBPPinType::String, EBPPinType::Vector, EBPPinType::Object })
 			if (Name == BPPinTypeName(Type))
 				return Type;
 		return EBPPinType::Float;
@@ -1950,6 +1958,17 @@ void FBlueprintExecContext::Return(const TArray<FBPValue>& Values)
 	bReturned = true;
 }
 
+namespace
+{
+	// Int 출력이 Float 입력에 이어져 있으면 float로 바꿔 넘긴다 (UE의 자동 변환 노드와 같다).
+	FBPValue ConvertForPin(const FBPValue& Value, const FBPPin& Pin)
+	{
+		if (Pin.Type == EBPPinType::Float && Value.Type == EBPPinType::Int)
+			return FBPValue::MakeFloat(static_cast<float>(Value.Int));
+		return Value;
+	}
+}
+
 FBPValue FBlueprintExecContext::GetInput(const FBPNode& Node, const FString& PinName)
 {
 	const FBPPin* Pin = Node.FindPin(PinName, false);
@@ -1978,12 +1997,12 @@ FBPValue FBlueprintExecContext::GetInput(const FBPNode& Node, const FString& Pin
 			}
 			FBPValue Value = Def->Evaluate(*this, *FromNode, *FromPin);
 			--Depth;
-			return Value;
+			return ConvertForPin(Value, *Pin);
 		}
 		// 실행 노드의 출력: 그 노드가 실행될 때 남긴 값
 		for (const FStoredOutput& Output : Outputs)
 			if (Output.PinId == FromPin->Id)
-				return Output.Value;
+				return ConvertForPin(Output.Value, *Pin);
 		return DefaultOf(Pin->Type);
 	}
 	return Pin->Default;

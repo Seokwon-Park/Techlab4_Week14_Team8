@@ -8,6 +8,7 @@
 #include "Render/Buffer.h"
 #include "Render/Vertex.h"
 #include "Render/VertexFactory.h"
+#include "Terrain/TerrainMaterial.h"
 #include "Terrain.generated.h"
 
 class UTerrainCollisionComponent;
@@ -80,9 +81,14 @@ public:
 	// 이 지형이 가진 GPU 버퍼 크기 합 (청크 VB들 + 공유 IB). Release 후 0이어야 한다
 	uint64 GetGPUBytes() const;
 
+	// [B] Splat 머티리얼. BuildRenderResources가 읽고 Release가 놓는다. 읽기 전이면 IsLoaded() == false
+	const FTerrainMaterial& GetTerrainMaterial() const { return TerrainMaterial; }
+
 protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
 	UPROPERTY(EditAnywhere) FTerrainCoordinates Coordinates;
+	UPROPERTY(EditAnywhere) FTerrainMaterialDesc Material;   // [B] 텍스처 경로 묶음. .scene에 저장된다
+	FTerrainMaterial TerrainMaterial;                          // [B] GPU 쪽 (저장하지 않는다)
 	TArray<uint16> Heights;
 	UTerrainCollisionComponent* CollisionComponent = nullptr;
 	UTerrainComponent* TerrainComponent = nullptr;

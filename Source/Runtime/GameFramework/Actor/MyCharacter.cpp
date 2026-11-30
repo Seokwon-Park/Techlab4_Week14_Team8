@@ -73,6 +73,9 @@ void AMyCharacter::BeginPlay()
 
 void AMyCharacter::Attack()
 {
+	if (!CharacterMovementComponent->IsActive())
+		return;
+
 	UAnimInstance* AnimInstance = SkeletalMeshComponent->GetAnimInstance();
 	if (UMyAnimInstance* MyInstance = Cast<UMyAnimInstance>(AnimInstance))
 	{
