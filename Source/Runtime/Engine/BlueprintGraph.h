@@ -39,6 +39,7 @@ enum class EBPPinType : uint8
 	String,
 	Vector,
 	Object,   // 액터나 컴포넌트 참조
+	Int,      // 정수 (int32). Int 출력은 Float 입력에 이을 수 있다 (자동 변환, UE와 같다). 반대는 Truncate/Round 노드로
 };
 
 struct FBPValue
@@ -46,12 +47,14 @@ struct FBPValue
 	EBPPinType Type = EBPPinType::Float;
 	bool Bool = false;
 	float Float = 0.0f;
+	int32 Int = 0;
 	FString String;
 	FVector Vector = FVector(0.0f, 0.0f, 0.0f);
 	UObject* Object = nullptr;
 
 	static FBPValue MakeBool(bool V) { FBPValue R; R.Type = EBPPinType::Bool; R.Bool = V; return R; }
 	static FBPValue MakeFloat(float V) { FBPValue R; R.Type = EBPPinType::Float; R.Float = V; return R; }
+	static FBPValue MakeInt(int32 V) { FBPValue R; R.Type = EBPPinType::Int; R.Int = V; return R; }
 	static FBPValue MakeString(const FString& V) { FBPValue R; R.Type = EBPPinType::String; R.String = V; return R; }
 	static FBPValue MakeVector(const FVector& V) { FBPValue R; R.Type = EBPPinType::Vector; R.Vector = V; return R; }
 	static FBPValue MakeObject(UObject* V) { FBPValue R; R.Type = EBPPinType::Object; R.Object = V; return R; }
@@ -122,6 +125,7 @@ struct FBPGraph
 	bool HasNodeOfType(const FString& Type) const;
 	void RemoveNode(int32 NodeId);
 	// 두 핀을 잇는다. 순서는 상관없다. 이을 수 없으면 false.
+	// 타입이 같아야 하고, 예외로 Int 출력 -> Float 입력은 된다 (값을 읽을 때 float로 바꾼다).
 	bool CanConnect(int32 PinA, int32 PinB, FString* OutReason = nullptr) const;
 	bool Connect(int32 PinA, int32 PinB);
 	void RemoveLink(int32 LinkId);
@@ -302,6 +306,7 @@ public:
 	FBPValue GetInput(const FBPNode& Node, const FString& PinName);
 	float GetFloat(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).Float; }
 	bool GetBool(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).Bool; }
+	int32 GetInt(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).Int; }
 	FVector GetVector(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).Vector; }
 	FString GetString(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).String; }
 	UObject* GetObject(const FBPNode& Node, const FString& PinName) { return GetInput(Node, PinName).Object; }
