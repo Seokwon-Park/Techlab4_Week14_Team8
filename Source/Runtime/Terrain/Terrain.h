@@ -65,6 +65,14 @@ public:
 	// 청크 AABB로 먼저 거르고, 통과한 청크의 쿼드만 검사한다. InOutNearestT보다 가까울 때만 갱신
 	bool LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const;
 
+	// [B] 에디터 Landscape 모드의 높이 편집. 높이를 고친 뒤 RebuildChunksInRegion으로 그 범위의 청크를 다시 만든다.
+	TArray<uint16>& GetMutableHeights() { return Heights; }
+	// 그리드 샘플 범위 [MinX..MaxX] x [MinY..MaxY]가 바뀌었다. 걸친 청크의 정점 버퍼와 바운드를 다시 만든다.
+	// 노멀이 이웃 샘플을 읽으므로 1칸 넓혀서 본다. 충돌은 비싸서 여기서 만들지 않는다 (OnHeightEditFinished).
+	void RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	// 브러시 획 하나가 끝났을 때: 지형 충돌(PxHeightField)을 새 높이로 다시 만든다.
+	void OnHeightEditFinished();
+
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
 	void Release();

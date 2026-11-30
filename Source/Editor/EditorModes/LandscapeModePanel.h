@@ -30,6 +30,10 @@ public:
 	int GetPaintTool() const { return PaintTool; }
 	int GetPaintLayer() const { return PaintLayer; }
 	const FBrushSettings& GetBrush() const { return Brush; }
+	int GetSmoothKernelRadius() const { return SmoothKernelRadius; }
+	int GetFlattenMode() const { return FlattenMode; }                // 0 Both, 1 Raise, 2 Lower
+	bool UsesFlattenTarget() const { return bFlattenTarget; }
+	float GetFlattenTargetHeight() const { return FlattenTargetHeight; } // cm
 
 protected:
 	void DrawContents() override;
