@@ -28,6 +28,9 @@
 #include "Editor/HitoriEd/EditorEngine.h"
 #include "Editor/Settings/SettingsPanel.h"
 #include "Input/InputSystem.h"
+#include "Terrain/Terrain.h"
+#include "Terrain/TerrainComponent.h"
+#include "Terrain/TerrainSubsystem.h"
 #include <cmath>
 #include <cstdio>
 #include <imgui_internal.h>
@@ -369,6 +372,32 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 			Lines.Add({ "  No physics scene", ValueColor });
 		}
 		Lines.Add({ std::format("  NvCloth backend  {}", NvClothSDK::GetBackendName()), ValueColor });
+	}
+
+	if (FStatOverlay::IsEnabled(EStatFlags::Terrain))
+	{
+		Lines.Add({ "Terrain", TitleColor });
+
+		// 지형 접근은 서브시스템 GetTerrain() 하나로만 한다
+		const UWorld* World = Client->GetWorld();
+		const FTerrainSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
+		const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
+		const UTerrainComponent* Component = Terrain ? Terrain->GetTerrainComponent() : nullptr;
+
+		if (Component)
+		{
+			const int32 Total = Terrain->GetChunks().Num();
+			const int32 Drawn = Component->GetVisibleChunkCount();
+			// 컬링 결과는 마지막으로 그린 뷰 기준이다 (뷰포트가 여러 개면 섞인다)
+			Lines.Add({ std::format("  Chunks Drawn   {} / {}", Drawn, Total), ValueColor });
+			Lines.Add({ std::format("  Chunks Culled  {}", Total - Drawn), ValueColor });
+			Lines.Add({ std::format("  Draw Calls     {}", Drawn), ValueColor });   // 청크당 패킷 1개
+		}
+		else
+		{
+			// 던전처럼 지형이 없는 레벨
+			Lines.Add({ "  Chunks Drawn   0 / 0", ValueColor });
+		}
 	}
 
 	if (FStatOverlay::IsEnabled(EStatFlags::Memory)) {
