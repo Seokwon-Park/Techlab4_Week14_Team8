@@ -52,6 +52,8 @@ public:
 	void SetCreateWidgetCallback(std::function<void(const FString&)> InCallback) { OnCreateWidget = std::move(InCallback); }
 	// OBJ 또는 베이크된 FBX 메시를 더블클릭하면 Viewer를 엽니다.
 	void SetOpenMeshCallback(std::function<void(const FString&)> InCallback) { OnOpenMesh = std::move(InCallback); }
+	// .scene 파일을 더블클릭하면 불린다 (레벨 에디터가 연다)
+	void SetOpenLevelCallback(std::function<void(const FString&)> InCallback) { OnOpenLevel = std::move(InCallback); }
 	// 툴바 Import / Save All 버튼이 부른다.
 	void SetImportCallback(std::function<void(EFbxImportMode)> InCallback) { OnImportFbx = std::move(InCallback); }
 	void SetSaveAllCallback(std::function<void()> InCallback) { OnSaveAll = std::move(InCallback); }
@@ -99,6 +101,7 @@ private:
 	std::function<void(const FString&)> OnOpenWidget;
 	std::function<void(const FString&)> OnCreateWidget;
 	std::function<void(const FString&)> OnOpenMesh;
+	std::function<void(const FString&)> OnOpenLevel;
 	std::function<void(EFbxImportMode)> OnImportFbx;
 	std::function<void()> OnSaveAll;
 
@@ -108,6 +111,7 @@ private:
 	bool bOpenCreateParticle = false;
 	bool bOpenCreateInputAction = false;
 	bool bOpenCreateInputContext = false;
+	bool bOpenCreateLevel = false;
 	char CreateMenuSearch[64] = {};
 	bool bOpenNewFolder = false;
 	bool bOpenCreateBlueprint = false;

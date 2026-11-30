@@ -232,7 +232,6 @@ FVector4 GetTerrainLODDebugColor(int32 LODLevel)
 	return FVector4(0.8f, 0.3f,1.0f, 1.0f); // 그 이상 보라
 }
 
-// ── 뷰포트가 부르는 쪽 ─────────────────────────────────────────────
 void DrawWorldDebugToLineBatcher(const UWorld* World, FLineBatcher& LineBatcher, const FEngineShowFlags& ViewFlags, EDebugDepthPriority Depth)
 {
 	FDebugDrawSubsystem* Queue = GetQueue(World);

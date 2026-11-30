@@ -14,6 +14,7 @@
 #include "Engine/Level.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
 
 #include "Render/Renderer.h"
 #include "Render/SceneRenderer.h"
@@ -235,7 +236,19 @@ void UEditorEngine::TickPIEInput(float DeltaTime)
 	}
 	float MouseX = static_cast<float>(FInputSystem::GetMouseDeltaX());
 	float MouseY = static_cast<float>(FInputSystem::GetMouseDeltaY());
-	if (bGameMouseCaptured)
+	if (bGameMouseCaptured && ShouldShowPIEMouseCursor())
+	{
+		// 커서 모드: 캡처 시작 시점에 컨트롤러가 아직 없어 숨겼을 수 있으니 다시 보이게 한다.
+		// 커서는 PIE 영역에 가두기만 하고, 이동량은 WM_MOUSEMOVE 좌표 차를 그대로 쓴다.
+		if (bPIECursorHidden)
+		{
+			::ShowCursor(TRUE);
+			bPIECursorHidden = false;
+		}
+		if (bCaptureStartedThisFrame || !RecenterPIEMouseCapture())
+			MouseX = MouseY = 0.0f;
+	}
+	else if (bGameMouseCaptured)
 	{
 		// 캡처 중에는 WM_MOUSEMOVE 좌표 차 대신 "지난 프레임에 놓아 둔 중앙에서 얼마나 움직였나"를 쓴다.
 		// 커서가 가장자리에 닿아 이동량이 0이 되는 일이 없고, 어느 창이 메시지를 받든 상관없다.
@@ -286,10 +299,18 @@ bool UEditorEngine::RecenterPIEMouseCapture()
 	// 패널 이동·크기 변경을 따라가도록 매 프레임 다시 가둔다
 	const RECT Clip{ Left, Top, Right, Bottom };
 	::ClipCursor(&Clip);
+	if (ShouldShowPIEMouseCursor())
+		return true;
 	PIECaptureCenterX = (Left + Right) / 2;
 	PIECaptureCenterY = (Top + Bottom) / 2;
 	::SetCursorPos(PIECaptureCenterX, PIECaptureCenterY);
 	return true;
+}
+
+bool UEditorEngine::ShouldShowPIEMouseCursor() const
+{
+	const APlayerController* Controller = PlayWorld ? PlayWorld->GetPlayerController() : nullptr;
+	return Controller && Controller->bShowMouseCursor;
 }
 
 void UEditorEngine::BeginPIEMouseCapture()
@@ -297,7 +318,11 @@ void UEditorEngine::BeginPIEMouseCapture()
 	bPendingPIEMouseCapture = false;
 	if (bGameMouseCaptured || !RecenterPIEMouseCapture()) return;
 	bGameMouseCaptured = true;
-	::ShowCursor(FALSE);
+	if (!ShouldShowPIEMouseCursor())
+	{
+		::ShowCursor(FALSE);
+		bPIECursorHidden = true;
+	}
 	// 숨은 커서가 에디터 UI(툴바, 패널)를 누르거나 hover하지 않게 한다
 	ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
 }
@@ -308,7 +333,11 @@ void UEditorEngine::EndPIEMouseCapture()
 	if (!bGameMouseCaptured) return;
 	bGameMouseCaptured = false;
 	::ClipCursor(nullptr);
-	::ShowCursor(TRUE);
+	if (bPIECursorHidden)
+	{
+		::ShowCursor(TRUE);
+		bPIECursorHidden = false;
+	}
 	ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
 
 	// 캡처 중 SetCursorPos가 만든 이동이 풀린 직후 델타로 튀지 않게 현재 위치로 맞춘다

@@ -28,6 +28,7 @@
 #include "Editor/HitoriEd/EditorEngine.h"
 #include "Editor/Settings/SettingsPanel.h"
 #include "Input/InputSystem.h"
+#include "GameFramework/Actor/VehiclePawn.h"
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/TerrainSubsystem.h"
@@ -46,6 +47,198 @@ constexpr float StatOverlayPadding = 6.0f;
 constexpr ImU32 StatOverlayBackgroundColor = IM_COL32(0, 0, 0, 140);
 constexpr ImU32 TitleColor = IM_COL32(255, 210, 60, 255);
 constexpr ImU32 ValueColor = IM_COL32(235, 235, 235, 255);
+
+void DrawArcBand(ImDrawList* DrawList, const ImVec2& Center, float InnerR, float OuterR,
+	float StartRad, float EndRad, int32 Segments, ImU32 FillCol, ImU32 BorderCol, float BorderThickness)
+{
+	if (Segments < 2) return;
+	for (int32 i = 0; i < Segments; ++i)
+	{
+		const float t0 = static_cast<float>(i) / static_cast<float>(Segments);
+		const float t1 = static_cast<float>(i + 1) / static_cast<float>(Segments);
+		const float a0 = StartRad + (EndRad - StartRad) * t0;
+		const float a1 = StartRad + (EndRad - StartRad) * t1;
+		const float c0 = std::cos(a0), s0 = std::sin(a0);
+		const float c1 = std::cos(a1), s1 = std::sin(a1);
+		ImVec2 p0(Center.x + c0 * InnerR, Center.y + s0 * InnerR);
+		ImVec2 p1(Center.x + c0 * OuterR, Center.y + s0 * OuterR);
+		ImVec2 p2(Center.x + c1 * OuterR, Center.y + s1 * OuterR);
+		ImVec2 p3(Center.x + c1 * InnerR, Center.y + s1 * InnerR);
+		DrawList->AddQuadFilled(p0, p1, p2, p3, FillCol);
+	}
+	if (BorderThickness > 0.0f && (BorderCol >> 24) > 0)
+	{
+		DrawList->PathArcTo(Center, OuterR, StartRad, EndRad, Segments);
+		DrawList->PathStroke(BorderCol, 0, BorderThickness);
+		DrawList->PathArcTo(Center, InnerR, StartRad, EndRad, Segments);
+		DrawList->PathStroke(BorderCol, 0, BorderThickness * 0.8f);
+		const float cs = std::cos(StartRad), ss = std::sin(StartRad);
+		const float ce = std::cos(EndRad), se = std::sin(EndRad);
+		DrawList->AddLine({Center.x + cs * InnerR, Center.y + ss * InnerR},
+			{Center.x + cs * OuterR, Center.y + ss * OuterR}, BorderCol, BorderThickness * 0.8f);
+		DrawList->AddLine({Center.x + ce * InnerR, Center.y + se * InnerR},
+			{Center.x + ce * OuterR, Center.y + se * OuterR}, BorderCol, BorderThickness * 0.8f);
+	}
+}
+
+void DrawVehicleSpeedometerHUD(ImDrawList* DrawList, const ImVec2& ViewMin, const ImVec2& ViewMax,
+	const FVehicleHudTelemetry& T)
+{
+	const float ViewW = ViewMax.x - ViewMin.x;
+	const float ViewH = ViewMax.y - ViewMin.y;
+	if (ViewW < 260.0f || ViewH < 200.0f) return;
+
+	const float S = std::clamp(std::min(ViewW, ViewH) / 720.0f, 0.70f, 1.35f);
+	const float R = 96.0f * S;
+	const ImVec2 Center(ViewMax.x - 146.0f * S, ViewMax.y - 126.0f * S);
+
+	constexpr float Deg2Rad = 3.14159265359f / 180.0f;
+	constexpr float StartRad = 128.0f * Deg2Rad;  // 0 RPM (bottom-left)
+	constexpr float SweepRad = 240.0f * Deg2Rad;  // 0 -> 8 RPM clockwise (30 deg per 1000 RPM)
+	constexpr float RedlineStartRad = StartRad + SweepRad * (7.0f / 8.0f);
+	constexpr float EndRad = StartRad + SweepRad;
+
+	// Soft dark translucent radial vignette behind the dial for legibility on bright scenes
+	DrawList->AddCircleFilled(Center, R * 1.18f, IM_COL32(10, 10, 14, 72), 48);
+	DrawList->AddCircleFilled(Center, R * 0.96f, IM_COL32(12, 12, 18, 88), 48);
+
+	// Outer tachometer arc: 0..7 crisp light grey, 7..8 vibrant crimson-pink redline
+	DrawList->PathArcTo(Center, R, StartRad, RedlineStartRad, 48);
+	DrawList->PathStroke(IM_COL32(185, 190, 200, 190), 0, 2.2f * S);
+	DrawList->PathArcTo(Center, R, RedlineStartRad, EndRad, 16);
+	DrawList->PathStroke(IM_COL32(242, 42, 108, 120), 0, 7.0f * S);
+	DrawList->PathArcTo(Center, R, RedlineStartRad, EndRad, 16);
+	DrawList->PathStroke(IM_COL32(248, 52, 118, 245), 0, 3.2f * S);
+
+	// Major & minor ticks + RPM digits (0..8)
+	ImFont* Font = ImGui::GetFont();
+	const float NumFontSize = 13.5f * S;
+	for (int32 i = 0; i <= 16; ++i)
+	{
+		const float Frac = static_cast<float>(i) / 16.0f;
+		const float Ang = StartRad + SweepRad * Frac;
+		const bool bMajor = (i % 2 == 0);
+		const bool bRed = (i >= 14);
+		const float ca = std::cos(Ang), sa = std::sin(Ang);
+		const float InnerTickR = R - (bMajor ? 9.5f : 5.0f) * S;
+		const ImU32 TickCol = bRed ? IM_COL32(248, 52, 118, 245)
+			: (bMajor ? IM_COL32(215, 220, 228, 215) : IM_COL32(160, 165, 175, 130));
+		DrawList->AddLine(
+			{Center.x + ca * InnerTickR, Center.y + sa * InnerTickR},
+			{Center.x + ca * R, Center.y + sa * R},
+			TickCol, (bMajor ? 2.0f : 1.2f) * S);
+
+		if (bMajor)
+		{
+			char Label[4];
+			std::snprintf(Label, sizeof(Label), "%d", i / 2);
+			const ImVec2 Sz = Font->CalcTextSizeA(NumFontSize, FLT_MAX, 0.0f, Label);
+			const float NumR = R - 20.5f * S;
+			const ImVec2 Pos(Center.x + ca * NumR - Sz.x * 0.5f, Center.y + sa * NumR - Sz.y * 0.5f);
+			DrawList->AddText(Font, NumFontSize, {Pos.x + 1.0f, Pos.y + 1.0f}, IM_COL32(0, 0, 0, 150), Label);
+			DrawList->AddText(Font, NumFontSize, Pos,
+				bRed ? IM_COL32(248, 62, 124, 255) : IM_COL32(215, 220, 230, 225), Label);
+		}
+	}
+
+	// Curved status badges above center gear circle: BST (left) & ABS (right)
+	const float BadgeInnerR = R * 0.36f;
+	const float BadgeOuterR = R * 0.53f;
+	const float BstA0 = 222.0f * Deg2Rad, BstA1 = 266.0f * Deg2Rad;
+	const float AbsA0 = 274.0f * Deg2Rad, AbsA1 = 318.0f * Deg2Rad;
+	const bool bAbsActive = T.bBraking || T.bHandbraking;
+
+	DrawArcBand(DrawList, Center, BadgeInnerR, BadgeOuterR, BstA0, BstA1, 10,
+		T.bBoosting ? IM_COL32(225, 48, 118, 165) : IM_COL32(24, 26, 32, 145),
+		T.bBoosting ? IM_COL32(255, 120, 175, 245) : IM_COL32(110, 115, 125, 90), 1.4f * S);
+	DrawArcBand(DrawList, Center, BadgeInnerR, BadgeOuterR, AbsA0, AbsA1, 10,
+		bAbsActive ? IM_COL32(30, 185, 225, 175) : IM_COL32(24, 26, 32, 145),
+		bAbsActive ? IM_COL32(120, 238, 255, 250) : IM_COL32(110, 115, 125, 90), 1.4f * S);
+
+	const float BadgeFontSize = 10.5f * S;
+	auto DrawBadgeLabel = [&](float MidAng, const char* Text, ImU32 Col) {
+		const ImVec2 Sz = Font->CalcTextSizeA(BadgeFontSize, FLT_MAX, 0.0f, Text);
+		const float MidR = (BadgeInnerR + BadgeOuterR) * 0.5f;
+		const ImVec2 Pos(Center.x + std::cos(MidAng) * MidR - Sz.x * 0.5f,
+			Center.y + std::sin(MidAng) * MidR - Sz.y * 0.5f);
+		DrawList->AddText(Font, BadgeFontSize, Pos, Col, Text);
+	};
+	DrawBadgeLabel((BstA0 + BstA1) * 0.5f, "BST", T.bBoosting ? IM_COL32(255, 225, 240, 255) : IM_COL32(135, 140, 150, 150));
+	DrawBadgeLabel((AbsA0 + AbsA1) * 0.5f, "ABS", bAbsActive ? IM_COL32(210, 252, 255, 255) : IM_COL32(135, 140, 150, 150));
+
+	// Dynamic trailing sweep glow behind the animated RPM needle
+	const float Rpm = std::clamp(T.RpmRatio, 0.0f, 1.0f);
+	const float NeedleAng = StartRad + SweepRad * Rpm;
+	const bool bInRedline = Rpm >= (7.0f / 8.0f);
+	const float TrailSpan = std::min(Rpm * SweepRad, 32.0f * Deg2Rad);
+	if (TrailSpan > 0.01f)
+	{
+		constexpr int32 TrailSteps = 10;
+		for (int32 i = 0; i < TrailSteps; ++i)
+		{
+			const float t0 = static_cast<float>(i) / static_cast<float>(TrailSteps);
+			const float t1 = static_cast<float>(i + 1) / static_cast<float>(TrailSteps);
+			const float a0 = NeedleAng - TrailSpan * (1.0f - t0);
+			const float a1 = NeedleAng - TrailSpan * (1.0f - t1);
+			const int32 Alpha = static_cast<int32>(t1 * t1 * (bInRedline ? 145.0f : 95.0f));
+			const ImU32 TrailCol = bInRedline ? IM_COL32(250, 58, 128, Alpha) : IM_COL32(225, 238, 255, Alpha);
+			DrawArcBand(DrawList, Center, R * 0.62f, R * 0.99f, a0, a1, 1, TrailCol, 0, 0.0f);
+		}
+	}
+
+	// Floating white-core animated tachometer needle (작대기)
+	const float cn = std::cos(NeedleAng), sn = std::sin(NeedleAng);
+	const ImVec2 NeedleInner(Center.x + cn * (R * 0.54f), Center.y + sn * (R * 0.54f));
+	const ImVec2 NeedleOuter(Center.x + cn * (R * 1.04f), Center.y + sn * (R * 1.04f));
+	DrawList->AddLine(NeedleInner, NeedleOuter,
+		bInRedline ? IM_COL32(255, 65, 135, 155) : IM_COL32(200, 230, 255, 120), 7.5f * S);
+	DrawList->AddLine(NeedleInner, NeedleOuter, IM_COL32(255, 255, 255, 255), 3.0f * S);
+
+	// Center gear ring + gear number
+	const float GearR = 25.0f * S;
+	DrawList->AddCircleFilled(Center, GearR, IM_COL32(18, 20, 26, 175), 32);
+	DrawList->AddCircle(Center, GearR,
+		bInRedline ? IM_COL32(250, 62, 126, 240) : IM_COL32(185, 190, 200, 195), 32, 2.0f * S);
+	char GearBuf[4];
+	if (T.Gear < 0) std::snprintf(GearBuf, sizeof(GearBuf), "R");
+	else if (T.Gear == 0) std::snprintf(GearBuf, sizeof(GearBuf), "N");
+	else std::snprintf(GearBuf, sizeof(GearBuf), "%d", T.Gear);
+	const float GearFontSize = 28.0f * S;
+	const ImVec2 GearSz = Font->CalcTextSizeA(GearFontSize, FLT_MAX, 0.0f, GearBuf);
+	const ImVec2 GearPos(Center.x - GearSz.x * 0.5f, Center.y - GearSz.y * 0.5f);
+	DrawList->AddText(Font, GearFontSize, {GearPos.x + 1.5f, GearPos.y + 1.5f}, IM_COL32(0, 0, 0, 180), GearBuf);
+	DrawList->AddText(Font, GearFontSize, GearPos,
+		bInRedline ? IM_COL32(255, 95, 150, 255) : IM_COL32(252, 252, 255, 255), GearBuf);
+
+	// Giant digital KM/H readout in the bottom-right gap
+	const int32 DisplaySpeed = static_cast<int32>(std::round(std::max(0.0f, T.SpeedKmh)));
+	char SpeedBuf[16];
+	std::snprintf(SpeedBuf, sizeof(SpeedBuf), "%d", DisplaySpeed);
+	const float SpeedFontSize = 54.0f * S;
+	const float UnitFontSize = 14.5f * S;
+	const ImVec2 SpeedSz = Font->CalcTextSizeA(SpeedFontSize, FLT_MAX, 0.0f, SpeedBuf);
+	const ImVec2 UnitSz = Font->CalcTextSizeA(UnitFontSize, FLT_MAX, 0.0f, "KM/H");
+
+	const float RightAnchorX = Center.x + R * 1.15f;
+	const ImVec2 UnitPos(RightAnchorX - UnitSz.x - 2.0f * S, Center.y + R * 0.25f);
+	const ImVec2 SpeedPos(RightAnchorX - SpeedSz.x, Center.y + R * 0.39f);
+
+	DrawList->AddText(Font, UnitFontSize, {UnitPos.x + 1.0f, UnitPos.y + 1.0f}, IM_COL32(0, 0, 0, 175), "KM/H");
+	DrawList->AddText(Font, UnitFontSize, UnitPos, IM_COL32(210, 215, 225, 220), "KM/H");
+	DrawList->AddText(Font, SpeedFontSize, {SpeedPos.x + 2.5f * S, SpeedPos.y + 2.5f * S}, IM_COL32(0, 0, 0, 195), SpeedBuf);
+	DrawList->AddText(Font, SpeedFontSize, SpeedPos, IM_COL32(255, 255, 255, 255), SpeedBuf);
+
+	// Subtle bottom-right camera/light/reset indicator
+	static constexpr const char* CamLabels[4] = { "CHASE", "FAR", "HOOD", "WHEEL" };
+	const char* CamName = CamLabels[std::clamp(T.CameraMode, 0, 3)];
+	char HintBuf[64];
+	std::snprintf(HintBuf, sizeof(HintBuf), "[C] %s  [L] %s  [R] RESET", CamName, T.bLightsOn ? "LIGHT ON" : "LIGHT OFF");
+	const float HintFontSize = 11.5f * S;
+	const ImVec2 HintSz = Font->CalcTextSizeA(HintFontSize, FLT_MAX, 0.0f, HintBuf);
+	const ImVec2 HintPos(RightAnchorX - HintSz.x, SpeedPos.y + SpeedSz.y + 4.0f * S);
+	DrawList->AddText(Font, HintFontSize, {HintPos.x + 1.0f, HintPos.y + 1.0f}, IM_COL32(0, 0, 0, 175), HintBuf);
+	DrawList->AddText(Font, HintFontSize, HintPos, IM_COL32(195, 200, 212, 190), HintBuf);
+}
 } // namespace
 
 // 네 View의 렌더 타깃을 최소 크기로 초기화한다.
@@ -286,6 +479,15 @@ void FViewportsPanel::OnRender() {
 			continue;
 
 		DrawList->AddImage(DisplayTarget->GetSRV(), ViewMin, ViewMax);
+
+		if (bGameViewport)
+		{
+			if (UWorld* GameWorld = GameViewportClient->GetWorld())
+			{
+				if (const AVehiclePawn* Vehicle = Cast<AVehiclePawn>(GameWorld->GetPlayerPawn()))
+					DrawVehicleSpeedometerHUD(DrawList, ViewMin, ViewMax, Vehicle->GetHudTelemetry());
+			}
+		}
 
 		// 마우스 클릭 시 활성 뷰포트 설정
 		const bool bViewHovered = bHovered && ImGui::IsMouseHoveringRect(ViewMin, ViewMax);
