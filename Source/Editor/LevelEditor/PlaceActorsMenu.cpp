@@ -46,6 +46,9 @@ namespace
 			{ "ACharacter",         "Character",           EEditorIcon::ClassCharacter, nullptr },
 			{ "APawn",              "Pawn",                EEditorIcon::ClassPawn,      nullptr },
 			{ "ADefaultPawn",       "Default Pawn",        EEditorIcon::ClassPawn,      nullptr },
+			// [B] Week14 레벨 전환: 입구와 트리거
+			{ "APlayerStart",            "Player Start",             EEditorIcon::ClassPawn,  nullptr },
+			{ "ALevelTransitionTrigger", "Level Transition Trigger", EEditorIcon::ClassActor, nullptr },
 			{ "APointLightActor",   "Point Light",         EEditorIcon::LightPoint,     nullptr },
 			{ "AStaticMeshActor",   "Cube",                EEditorIcon::Local,          "Cube" },
 			{ "AStaticMeshActor",   "Sphere",              EEditorIcon::ShapeSphere,    "Sphere" },

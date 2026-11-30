@@ -11,7 +11,9 @@ class FBlueprintEditor;
 class FBlueprintEditorPanel : public IEditorPanel
 {
 public:
-	FBlueprintEditorPanel(FBlueprintEditor& InEditor, const char* InName);
+	// InIdName: 창을 가리는 고정 이름. 비우면 InName을 쓴다. 함수 그래프 탭은 함수 Id를 넣어
+	// 함수 이름을 바꿔도 같은 창(도킹 위치)이 유지된다.
+	FBlueprintEditorPanel(FBlueprintEditor& InEditor, const char* InName, const char* InIdName = nullptr);
 
 	bool Init() override { return true; }
 	void Tick(float DeltaTime) override {}
@@ -21,6 +23,10 @@ public:
 	const char* GetWindowName() const { return WindowName.c_str(); }
 	void SetDockClass(ImGuiID InClassId) { DockClassId = InClassId; }
 	bool IsDetached(ImGuiID DockSpaceId) const;
+	// 탭에 보이는 이름만 바꾼다 (창 Id는 그대로).
+	void SetDisplayName(const FString& InName);
+	// 다음에 그릴 때 이 도킹 노드에 넣는다 (새로 만든 함수 탭을 EventGraph 옆에 붙인다).
+	void DockOnNextRender(ImGuiID InDockId) { PendingDockId = InDockId; }
 
 protected:
 	virtual void DrawContent() = 0;
@@ -28,8 +34,10 @@ protected:
 
 private:
 	FString PanelName;
+	FString IdName;
 	FString WindowName;
 	ImGuiID DockClassId = 0;
+	ImGuiID PendingDockId = 0;
 };
 
 // 왼쪽 위: 컴포넌트 트리와 [+ Add]
@@ -65,7 +73,8 @@ protected:
 	void DrawContent() override;
 };
 
-// 왼쪽 아래: UE5 My Blueprint. GRAPHS(EventGraph와 이벤트), FUNCTIONS(Construction Script), VARIABLES(컴포넌트).
+// 왼쪽 아래: UE5 My Blueprint. GRAPHS(EventGraph와 이벤트), FUNCTIONS(Construction Script와 BP 함수 [+]),
+// VARIABLES(컴포넌트), LOCAL VARIABLES(포커스된 함수 그래프의 지역 변수 [+]).
 class FBlueprintMyBlueprintPanel : public FBlueprintEditorPanel
 {
 public:
@@ -75,7 +84,17 @@ protected:
 	void DrawContent() override;
 
 private:
+	void DrawFunctions();
+	void DrawLocalVariables();
+
 	char Search[128] = {};
+	// 더블클릭 / 우클릭 Rename으로 이름을 바꾸는 중인 함수·지역 변수
+	int32 RenamingFunctionId = 0;
+	int32 RenamingLocalIndex = -1;
+	char RenameBuffer[128] = {};
+	bool bFocusRename = false;
+	// 지우기 확인 창
+	int32 PendingDeleteFunctionId = 0;
 };
 
 // 오른쪽: 고른 컴포넌트, 액터 자신(Class Defaults), 또는 Class Settings
@@ -90,6 +109,10 @@ protected:
 private:
 	void DrawVariableSection(class UActorComponent* Component);
 	void DrawClassSettings();
+	// BP 함수: 이름, Pure, Inputs / Outputs (이름·타입·기본값)
+	void DrawFunctionDetails(int32 FunctionId);
+	// 지역 변수: 이름, 타입, 기본값
+	void DrawLocalVariableDetails(int32 FunctionId, int32 Index);
 
 	char Search[128] = {};
 	char NameBuffer[256] = {};
@@ -100,17 +123,21 @@ class FBlueprintEditorTab : public FAssetEditorTab
 {
 public:
 	explicit FBlueprintEditorTab(FBlueprintEditor& InEditor);
+	~FBlueprintEditorTab();   // FBlueprintGraphPanel이 완전한 타입인 cpp에서 지운다
 
 	void DrawMenuBar() override;
 	void OnRender(bool bActive) override;
 
 private:
 	void BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2& Size);
+	// BP 함수마다 그래프 탭을 하나씩 둔다. 새 함수는 탭을 만들어 EventGraph 옆에 붙이고, 지운 함수의 탭은 없앤다.
+	void SyncFunctionPanels();
 	// UE5 Blueprint 에디터 위쪽 툴바: Save | Class Settings, Class Defaults | Focus
 	void DrawToolbar();
 
 	FBlueprintEditor& BlueprintEditor;
 	TArray<TUniquePtr<FBlueprintEditorPanel>> Panels;
+	TArray<TUniquePtr<class FBlueprintGraphPanel>> FunctionPanels;
 	ImGuiID DockSpaceId = 0;
 	ImGuiID PanelClassId = 0;
 	bool bLayoutInitialized = false;

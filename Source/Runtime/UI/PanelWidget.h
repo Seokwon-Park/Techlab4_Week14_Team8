@@ -67,3 +67,30 @@ public:
 	UPROPERTY(EditAnywhere)
 	float Spacing = 4.0f;
 };
+
+// 자식을 왼쪽에서 오른쪽으로 늘어놓는다. 자식의 앵커는 무시하고, 폭은 자식의 GetDesiredSize().X를 쓴다.
+UCLASS()
+class UHorizontalBox : public UPanelWidget
+{
+	GENERATED_BODY()
+
+
+public:
+	virtual void SetGeometry(const FUIRect& InRect, float InScale) override;
+	virtual FVector2 GetDesiredSize() const override;
+
+	UPROPERTY(EditAnywhere)
+	float Spacing = 4.0f;
+};
+
+// 자식을 모두 같은 영역에 겹쳐 놓는다 (나중에 추가한 것이 위). 자식의 앵커는 무시하고 영역을 꽉 채운다.
+UCLASS()
+class UOverlay : public UPanelWidget
+{
+	GENERATED_BODY()
+
+
+public:
+	virtual void SetGeometry(const FUIRect& InRect, float InScale) override;
+	virtual FVector2 GetDesiredSize() const override;
+};

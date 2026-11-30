@@ -108,7 +108,7 @@ namespace
 			return EAssetCategory::Folder;
 		// 같은 확장자를 쓰는 에셋이 있어 전용 판별 함수를 먼저 본다.
 		if (AnimSequenceFile::IsAnimSequencePath(PathString)) return EAssetCategory::Animation;
-		if (BlendSpaceFile::IsBlendSpacePath(PathString)) return EAssetCategory::BlendSpace;
+		if (BlendSpaceFile::IsBlendSpacePath(PathString) || BlendSpaceFile::IsBlendSpace2DPath(PathString)) return EAssetCategory::BlendSpace;
 		if (AnimBlueprintFile::IsAnimBlueprintPath(PathString)) return EAssetCategory::AnimBlueprint;
 		if (ParticleSystemFile::IsParticleSystemPath(PathString)) return EAssetCategory::Particle;
 		if (FBlueprint::IsBlueprintPath(PathString)) return EAssetCategory::Blueprint;
@@ -1768,6 +1768,7 @@ namespace
 	// 같은 Submenu끼리 붙여 두고, 하위 메뉴가 UE처럼 이름순으로 보이게 Submenu 이름순으로 둔다
 	const FCreateItem CreateItems[] = {
 		{ "Animation Blueprint",   ECreateAction::AnimBlueprint,       EAssetCategory::AnimBlueprint,       "Animation",      false, "Right-click a Skeletal Mesh to create an Animation Blueprint for it." },
+		{ "Blend Space",           ECreateAction::BlendSpace,          EAssetCategory::BlendSpace,          "Animation",      false, "Right-click a Skeletal Mesh and choose Create BlendSpace 2D." },
 		{ "Blend Space 1D",        ECreateAction::BlendSpace,          EAssetCategory::BlendSpace,          "Animation",      false, "Right-click a Skeletal Mesh to create a Blend Space for it." },
 		{ "Blueprint Class",       ECreateAction::BlueprintClass,      EAssetCategory::Blueprint,           "Blueprint",      true,  nullptr },
 		{ "Particle System",       ECreateAction::ParticleSystem,      EAssetCategory::Particle,            "FX",             true,  nullptr },

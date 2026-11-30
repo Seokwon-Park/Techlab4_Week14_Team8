@@ -21,6 +21,15 @@ class UObject;
 //
 // 노드 종류는 FBlueprintNodeLibrary에 이름(예: "PrintString")으로 등록된다. 파일에는 이 이름과
 // 입력 핀 기본값만 저장하고, 핀 목록은 불러올 때 라이브러리 정의로 다시 만든다.
+//
+// BP 함수 (UE의 Function Graph): BP 하나가 자기 함수를 여러 개 가질 수 있다 (FBPFunction).
+//   - 함수마다 자기 그래프가 있고, 그 안에 시작 노드(FunctionEntry)와 반환 노드(FunctionResult)가 있다.
+//   - 입력(Inputs)은 시작 노드의 출력 핀, 출력(Outputs)은 반환 노드의 입력 핀이 된다.
+//   - 다른 그래프에서는 "CallBPFunction"(Param = 함수 이름) 노드로 부른다. 순수 함수는 "CallBPPureFunction".
+//   - 지역 변수(Locals)는 그 함수 그래프에서만 보이고, 함수를 부를 때마다 기본값으로 새로 만든다.
+//     "GetLocalVar" / "SetLocalVar"(Param = 변수 이름) 노드로 읽고 쓴다.
+// 이 노드들의 핀은 라이브러리만으로는 알 수 없다 (함수 시그니처가 BP마다 다르다). 그래서 핀을 만드는 곳에
+// FBPGraphScope(어느 BP의 어느 함수 그래프인가)를 함께 넘긴다.
 
 enum class EBPPinType : uint8
 {
@@ -70,6 +79,17 @@ struct FBPNode
 	FBPPin* FindPin(const FString& Name, bool bOutput);
 };
 
+struct FBPGraphSet;
+struct FBPFunction;
+
+// 노드 핀을 만들 때 보는 문맥: 이 그래프가 속한 BP 그래프 묶음과, 함수 그래프면 그 함수.
+// 함수 호출 / 시작 / 반환 / 지역 변수 노드의 핀은 이것으로 정한다. 다른 노드는 보지 않는다.
+struct FBPGraphScope
+{
+	const FBPGraphSet* Graphs = nullptr;
+	const FBPFunction* Function = nullptr;
+};
+
 struct FBPLink
 {
 	int32 Id = 0;
@@ -93,7 +113,13 @@ struct FBPGraph
 	bool IsPinLinked(int32 PinId) const;
 
 	// 라이브러리 정의대로 노드를 만들어 넣는다. 모르는 종류면 nullptr.
-	FBPNode* AddNode(const FString& Type, float InX, float InY, const FString& Param = FString());
+	FBPNode* AddNode(const FString& Type, float InX, float InY, const FString& Param = FString(), const FBPGraphScope& Scope = {});
+	// 노드의 핀을 지금 정의대로 다시 만든다. 이름과 방향이 같은 핀은 Id와 기본값을 지킨다.
+	// 정의를 찾지 못하면 false (노드는 그대로). 맞지 않게 된 선은 RemoveInvalidLinks로 지운다.
+	bool ReconstructNode(FBPNode& Node, const FBPGraphScope& Scope);
+	// 없어진 핀이나 타입이 맞지 않게 된 핀에 걸린 선을 지운다.
+	void RemoveInvalidLinks();
+	bool HasNodeOfType(const FString& Type) const;
 	void RemoveNode(int32 NodeId);
 	// 두 핀을 잇는다. 순서는 상관없다. 이을 수 없으면 false.
 	bool CanConnect(int32 PinA, int32 PinB, FString* OutReason = nullptr) const;
@@ -103,15 +129,85 @@ struct FBPGraph
 	void BreakPinLinks(int32 PinId);
 };
 
+// 함수 입력·출력 / 지역 변수 하나. 타입은 Exec이 아닌 데이터 타입이다.
+struct FBPVariable
+{
+	FString Name;
+	EBPPinType Type = EBPPinType::Float;
+	FBPValue Default;   // 입력: 호출 노드 핀의 처음 값, 지역 변수: 함수를 부를 때마다 처음 값. 출력은 쓰지 않는다.
+};
+
+// BP 함수 (UE의 Function Graph). 시그니처(입력·출력)와 지역 변수, 그리고 몸체 그래프.
+struct FBPFunction
+{
+	int32 Id = 0;          // 에디터가 함수를 가리킬 때 쓰는 번호. 이름이 바뀌어도 그대로다 (파일에는 쓰지 않는다)
+	FString Name;
+	bool bPure = false;    // 실행 핀 없이 값만 내는 함수 (UE의 Pure 체크)
+	TArray<FBPVariable> Inputs;
+	TArray<FBPVariable> Outputs;
+	TArray<FBPVariable> Locals;
+	FBPGraph Graph;
+
+	const FBPVariable* FindLocal(const FString& InName) const;
+};
+
 // BP 하나의 그래프 묶음
 struct FBPGraphSet
 {
 	FBPGraph EventGraph;
 	FBPGraph ConstructionScript;
+	TArray<FBPFunction> Functions;
+	int32 NextFunctionId = 1;
 
 	FBPGraphSet();   // 기본 노드 (Event BeginPlay, Event Tick, Construction Script) 를 넣는다
 	bool IsEmpty() const;
+
+	FBPFunction* FindFunction(const FString& Name);
+	const FBPFunction* FindFunction(const FString& Name) const;
+	FBPFunction* FindFunctionById(int32 Id);
+	const FBPFunction* FindFunctionById(int32 Id) const;
+	// 이 그래프의 문맥. Graph가 함수 그래프면 그 함수도 담는다.
+	FBPGraphScope GetScope(const FBPGraph& Graph) const;
+	// 모든 그래프 (EventGraph, Construction Script, 함수 그래프들)
+	TArray<FBPGraph*> GetAllGraphs();
+	TArray<const FBPGraph*> GetAllGraphs() const;
+
+	// ---- 함수 / 지역 변수 편집 (에디터의 My Blueprint, Details가 부른다) ----
+	// 이름은 비었거나 겹치거나 고정 핀 이름("In", "Then")이면 실패하고 OutError에 이유를 쓴다.
+	// 시그니처가 바뀌면 그 함수를 쓰는 노드(호출 / 시작 / 반환 / 지역 변수)의 핀을 다시 만든다.
+
+	// 새 함수를 만든다 (시작 노드 하나). 이름이 겹치면 "NewFunction_1"처럼 번호를 붙인다.
+	FBPFunction& AddFunction(const FString& BaseName = "NewFunction");
+	// 함수와 그 함수를 부르는 노드를 모두 지운다.
+	void RemoveFunction(int32 FunctionId);
+	bool RenameFunction(int32 FunctionId, const FString& NewName, FString* OutError = nullptr);
+	void SetFunctionPure(int32 FunctionId, bool bPure);
+	// 입력/출력을 더한다. 출력을 처음 더하면 반환 노드도 놓는다.
+	void AddFunctionParam(int32 FunctionId, bool bOutput);
+	void RemoveFunctionParam(int32 FunctionId, bool bOutput, int32 Index);
+	bool RenameFunctionParam(int32 FunctionId, bool bOutput, int32 Index, const FString& NewName, FString* OutError = nullptr);
+	void SetFunctionParamType(int32 FunctionId, bool bOutput, int32 Index, EBPPinType Type);
+
+	// 지역 변수. 지우면 그 변수의 Get/Set 노드도 지운다.
+	void AddLocalVariable(int32 FunctionId, const FString& BaseName = "NewVar");
+	void RemoveLocalVariable(int32 FunctionId, int32 Index);
+	bool RenameLocalVariable(int32 FunctionId, int32 Index, const FString& NewName, FString* OutError = nullptr);
+	void SetLocalVariableType(int32 FunctionId, int32 Index, EBPPinType Type);
+
+	// 그 함수를 부르는 노드 수 (지우기 전에 알린다)
+	int32 CountFunctionCalls(const FString& Name) const;
+
+	// 함수와 관련된 노드(호출 / 시작 / 반환 / 지역 변수)의 핀을 모두 지금 시그니처대로 다시 만들고,
+	// 맞지 않게 된 선을 지운다.
+	void RefreshFunctionNodes();
 };
+
+// 핀 타입 이름 ("Float", "Vector" ...). Details의 타입 고르기와 로그에 쓴다.
+const char* BPPinTypeName(EBPPinType Type);
+
+// 이 노드 종류가 BP 함수 / 지역 변수 노드인가 (핀이 FBPGraphScope에 달렸다)
+bool IsBPFunctionCallNode(const FString& Type);   // CallBPFunction, CallBPPureFunction
+bool IsBPLocalVariableNode(const FString& Type);  // GetLocalVar, SetLocalVar
 
 namespace FBlueprintGraphSerializer
 {
@@ -149,6 +245,8 @@ struct FBPNodeDef
 	TArray<FBPPinDef> Pins;
 	bool bConstructionScriptOnly = false;   // Construction Script 그래프에만 놓을 수 있다
 	bool bEventGraphOnly = false;            // EventGraph에만 놓을 수 있다 (이벤트, Delay)
+	bool bFunctionGraphOnly = false;         // 함수 그래프에만 놓을 수 있다 (Return Node, 지역 변수)
+	bool bHiddenInMenu = false;              // 노드 메뉴의 카테고리 목록에 나오지 않는다 (따로 만든 항목으로 놓는다)
 	bool bUnique = false;                    // 그래프에 하나만 (이벤트)
 
 	// Function/Event: 실행한다. 다음 실행 핀은 Ctx.Continue로 고른다.
@@ -174,7 +272,8 @@ namespace FBlueprintNodeLibrary
 	const TArray<const FBPNodeDef*>& GetAll();
 	// 이 노드의 핀 정의. 보통은 정의(FBPNodeDef::Pins) 그대로이고, 함수 호출 노드는 그 함수를 보고 만든다.
 	// 모르는 종류이거나 함수를 찾지 못하면 false.
-	bool GetPinDefs(const FString& Type, const FString& Param, TArray<FBPPinDef>& OutPins);
+	// BP 함수 / 지역 변수 노드는 Scope로 시그니처를 찾는다.
+	bool GetPinDefs(const FString& Type, const FString& Param, TArray<FBPPinDef>& OutPins, const FBPGraphScope& Scope = {});
 	// 노드 제목. "GetComponent"는 컴포넌트 이름, 함수 호출은 "Add Movement Input"처럼 띄어 쓴 함수 이름이다.
 	FString GetTitle(const FBPNode& Node);
 	// 제목 아래 작은 글씨 ("Target is Character"). 없으면 빈 문자열.
@@ -211,12 +310,26 @@ public:
 	void SetOutput(const FBPNode& Node, const FString& PinName, const FBPValue& Value);
 	// 출력 실행 핀에 이어진 노드를 실행한다
 	void Continue(const FBPNode& Node, const FString& ExecPinName);
+
+	// ---- BP 함수 ----
+	// 이 BP의 함수를 부른다. Args는 Inputs 순서, OutReturns는 Outputs 순서로 채운다.
+	// 함수는 새 문맥(지역 변수를 새로 만든다)에서 실행한다. 함수 안에서 실행이 멈추면(Destroy Self 등) 이 문맥도 멈춘다.
+	bool CallFunction(const FString& Name, const TArray<FBPValue>& Args, TArray<FBPValue>& OutReturns);
+	// 함수 문맥에서 지역 변수를 읽고 쓴다. 없으면 기본값 / false.
+	FBPValue GetLocal(const FString& Name) const;
+	bool SetLocal(const FString& Name, const FBPValue& Value);
+	// Return Node: 반환 값을 남기고 함수 실행을 끝낸다.
+	void Return(const TArray<FBPValue>& Values);
+	const FBPFunction* GetFunction() const { return Function; }
+	const FBPGraphSet* GetOwner() const { return Owner.get(); }
+
 	// Delay: Seconds 뒤에 이 노드의 ExecPinName부터 이어서 실행한다
 	void ScheduleDelay(const FBPNode& Node, const FString& ExecPinName, float Seconds);
 
 	void ExecuteNode(const FBPNode& Node);
-	// 실행을 멈췄다: 무한 루프 같은 문제가 생겼거나, Destroy Actor로 자기 자신을 지웠다
-	bool HasFailed() const { return bFailed; }
+	// 실행을 멈췄다: 무한 루프 같은 문제가 생겼거나, Destroy Actor로 자기 자신을 지웠거나,
+	// 함수 안에서 Return Node에 닿았다 (그 뒤로는 그 함수에서 아무것도 실행하지 않는다).
+	bool HasFailed() const { return bFailed || bReturned; }
 	void Halt();
 
 	TArray<FStoredOutput> Outputs;
@@ -228,6 +341,13 @@ private:
 	int32 Depth = 0;
 	int32 Steps = 0;
 	bool bFailed = false;
+
+	// 함수 문맥일 때: 그 함수, 지역 변수 값, Return Node가 남긴 값
+	struct FLocalValue { FString Name; FBPValue Value; };
+	const FBPFunction* Function = nullptr;
+	TArray<FLocalValue> Locals;
+	TArray<FBPValue> ReturnValues;
+	bool bReturned = false;
 };
 
 // 액터에 BP 그래프를 붙여 실행한다. AActor와 UWorld가 부른다.

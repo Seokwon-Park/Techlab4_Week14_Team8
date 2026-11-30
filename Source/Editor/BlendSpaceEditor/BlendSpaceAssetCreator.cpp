@@ -6,6 +6,7 @@
 #include "Asset/AssetUtils.h"
 
 #include "Animation/BlendSpace1D.h"
+#include "Animation/BlendSpace2D.h"
 #include "Animation/BlendSpaceFile.h"
 
 #include "Asset/AssetManager.h"
@@ -40,6 +41,14 @@ void FBlendSpaceAssetCreator::DrawMenuItems(const FString& AssetPath, const std:
     {
         PreviewMeshPath = AssetPath;
         CreateDirectory = Directory;
+        bCreate2D = false;
+        bOpenDialog = true;
+    }
+    if (bSkeletalMesh && ImGui::MenuItem("Create BlendSpace 2D"))
+    {
+        PreviewMeshPath = AssetPath;
+        CreateDirectory = Directory;
+        bCreate2D = true;
         bOpenDialog = true;
     }
 }
@@ -52,7 +61,8 @@ void FBlendSpaceAssetCreator::ProcessCreateRequest()
     }
     bOpenDialog = false;
 
-    wchar_t FilePath[MAX_PATH] = L"NewBlendSpace.blendspace";
+    wchar_t FilePath[MAX_PATH] = {};
+    wcscpy_s(FilePath, bCreate2D ? L"NewBlendSpace2D.blendspace2d" : L"NewBlendSpace.blendspace");
     const std::wstring InitialDirectory = std::filesystem::absolute(CreateDirectory).wstring();
 
     OPENFILENAMEW Dialog = {};
@@ -60,8 +70,8 @@ void FBlendSpaceAssetCreator::ProcessCreateRequest()
     Dialog.hwndOwner = GetActiveWindow();
     Dialog.lpstrFile = FilePath;
     Dialog.nMaxFile = static_cast<DWORD>(std::size(FilePath));
-    Dialog.lpstrFilter = L"BlendSpace Files (*.blendspace)\0*.blendspace\0";
-    Dialog.lpstrDefExt = L"blendspace";
+    Dialog.lpstrFilter = bCreate2D ? L"BlendSpace 2D Files (*.blendspace2d)\0*.blendspace2d\0" : L"BlendSpace Files (*.blendspace)\0*.blendspace\0";
+    Dialog.lpstrDefExt = bCreate2D ? L"blendspace2d" : L"blendspace";
     Dialog.lpstrInitialDir = InitialDirectory.c_str();
     Dialog.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
@@ -71,9 +81,12 @@ void FBlendSpaceAssetCreator::ProcessCreateRequest()
     }
 
     const std::filesystem::path Target(FilePath);
-    if (!BlendSpaceFile::IsBlendSpacePath(Target.generic_string()))
+    const bool bValidExtension = bCreate2D ? BlendSpaceFile::IsBlendSpace2DPath(Target.generic_string())
+        : BlendSpaceFile::IsBlendSpacePath(Target.generic_string());
+    if (!bValidExtension)
     {
-        MessageBoxW(Dialog.hwndOwner, L"Use the .blendspace extension.", L"Create BlendSpace", MB_OK | MB_ICONERROR);
+        MessageBoxW(Dialog.hwndOwner, bCreate2D ? L"Use the .blendspace2d extension." : L"Use the .blendspace extension.",
+            L"Create BlendSpace", MB_OK | MB_ICONERROR);
         return;
     }
     CreateAsset(Target);
@@ -81,6 +94,22 @@ void FBlendSpaceAssetCreator::ProcessCreateRequest()
 
 bool FBlendSpaceAssetCreator::CreateAsset(const std::filesystem::path& Target)
 {
+    if (bCreate2D)
+    {
+        auto BlendSpace2D = std::unique_ptr<UBlendSpace2D>(NewObject<UBlendSpace2D>());
+        BlendSpace2D->SetPreviewMeshPath(PreviewMeshPath);
+        FString Error;
+        if (!BlendSpaceFile::Write(Target, *BlendSpace2D, Error))
+        {
+            HTR_LOG(Warning, "Failed to create BlendSpace 2D: {}", Error);
+            MessageBoxW(GetActiveWindow(), L"Failed to save BlendSpace 2D. See Output Log.", L"Create BlendSpace", MB_OK | MB_ICONERROR);
+            return false;
+        }
+        if (OnCreated)
+            OnCreated(FAssetUtils::GetAssetKey(Target.generic_string()));
+        return true;
+    }
+
     auto BlendSpace = std::unique_ptr<UBlendSpace1D>(NewObject<UBlendSpace1D>());
     BlendSpace->SetPreviewMeshPath(PreviewMeshPath);
     FString ErrorMessage;

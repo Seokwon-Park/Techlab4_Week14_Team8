@@ -5,11 +5,19 @@
 #include "GameFramework/Actor.h"
 #include "PlayerStart.generated.h"
 
+class UCapsuleComponent;
+
 UCLASS()
 class APlayerStart : public AActor
 {
 	GENERATED_BODY()
 public:
+	APlayerStart();
+
 	// 여러 개일 때 고르는 이름. UE APlayerStart::PlayerStartTag 자리. 비어 있으면 첫 번째를 쓴다.
+	UPROPERTY(EditAnywhere)
 	FName PlayerStartTag = NAME_None;
+
+private:
+	UCapsuleComponent* CapsuleComponent = nullptr;
 };

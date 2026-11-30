@@ -54,6 +54,10 @@ public:
 	// true를 돌려주면 이 위젯이 버튼을 잡는다 (뗄 때 OnMouseButtonUp이 온다).
 	virtual bool OnMouseButtonDown() { return false; }
 	virtual void OnMouseButtonUp(bool bInside) {}
+	// 누른 화면 좌표가 필요한 위젯(슬라이더)만 재정의한다. 기본은 OnMouseButtonDown.
+	virtual bool OnMouseButtonDownAt(float X, float Y) { return OnMouseButtonDown(); }
+	// 이 위젯이 버튼을 잡고 있는 동안 마우스가 움직이면 불린다.
+	virtual void OnMouseDrag(float X, float Y) {}
 
 	// 속성을 불러온 직후 (2단계). 경로 문자열로 폰트·텍스처를 다시 찾는 데 쓴다.
 	virtual void OnLoaded() {}

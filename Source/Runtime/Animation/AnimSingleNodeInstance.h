@@ -14,6 +14,8 @@ public:
 	void SetAnimationAsset(UAnimationAsset* InAsset, bool bLoop = true, float InPlayRate = 1.0f);
 	void SetBlendSpaceAsset(UBlendSpace1D* InBlendSpace, float InPlayRate = 1.0f);
 	void SetBlendSpaceInput(float Value);
+	// BlendSpace 2D의 세로축(Y) 입력. 가로축은 SetBlendSpaceInput.
+	void SetBlendSpaceInputY(float Value);
 
 	void SetPlaying(bool bInPlaying);
 	bool IsPlaying() const;

@@ -24,6 +24,7 @@ class UStaticMesh;
 class USoundWave;
 class UAnimSequence;
 class UBlendSpace1D;
+class UBlendSpace2D;
 class UParticleSystem;
 struct FSkeletalMaterialSlot;
 
@@ -94,6 +95,7 @@ public:
 	static URenderAsset* LoadFbxMesh(const FString& Path, FString& OutError);
 	static UAnimSequence* LoadAnimSequence(const FString& Path);
 	static UBlendSpace1D* LoadBlendSpace(const FString& Path);
+	static UBlendSpace2D* LoadBlendSpace2D(const FString& Path);
 	static UParticleSystem* LoadParticleSystem(const FString& Path);
 	// .mat 머티리얼 에셋. 한 번 읽으면 경로 키로 등록되어 씬의 머티리얼 참조(Asset)로 찾을 수 있다
 	UMaterial* LoadMaterial(const FString& Path);
@@ -122,6 +124,7 @@ private:
 	TMap<FString, USoundWave*> SoundMap;
 	TMap<FString, UAnimSequence*> AnimSequenceMap;
 	TMap<FString, UBlendSpace1D*> BlendSpaceMap;
+	TMap<FString, UBlendSpace2D*> BlendSpace2DMap;
 	TMap<FString, UParticleSystem*> ParticleSystemMap;
 
 	//TMap<FString, UStaticMesh*> MeshMap;	// KEY: FILE NAME OR 쉐입 첫글자 대문자
