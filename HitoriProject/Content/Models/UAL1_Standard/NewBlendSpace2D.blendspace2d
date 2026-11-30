@@ -1,0 +1,20 @@
+{
+    "AxisX": {
+        "GridNum": 4,
+        "Max": 180.0,
+        "Min": -180.0,
+        "Name": "Direction",
+        "SnapToGrid": true
+    },
+    "AxisY": {
+        "GridNum": 4,
+        "Max": 600.0,
+        "Min": 0.0,
+        "Name": "Speed",
+        "SnapToGrid": true
+    },
+    "PreviewMesh": "Content/Models/UAL1_Standard/UAL1_Standard.fbx.bin",
+    "Properties": {},
+    "Samples": [],
+    "Version": 1
+}
