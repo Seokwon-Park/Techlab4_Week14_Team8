@@ -250,6 +250,16 @@ bool UCharacterMovementComponent::DoJump()
 	return true;
 }
 
+void UCharacterMovementComponent::OnTeleported()
+{
+	Velocity = FVector::ZeroVector;
+	Acceleration = FVector::ZeroVector;
+	CurrentFloor = FFindFloorResult();
+	// 어느 높이에 놓였든 같은 동작이 되도록 낙하 상태에서 바닥을 찾게 한다
+	SetMovementMode(ECharacterMovementMode::Falling);
+	UpdateComponentVelocity();
+}
+
 void UCharacterMovementComponent::ProcessLanded(const FHitResult& Hit)
 {
 	Velocity.Z = 0.0f;

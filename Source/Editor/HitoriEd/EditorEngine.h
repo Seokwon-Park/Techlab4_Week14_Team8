@@ -199,6 +199,8 @@ private:
 	bool GetPIECaptureScreenRect(int32& OutLeft, int32& OutTop, int32& OutRight, int32& OutBottom) const;
 	// 커서를 영역에 가두고 중앙으로 옮긴다. 영역이 없으면 false
 	bool RecenterPIEMouseCapture();
+	// PIE 플레이어 컨트롤러가 bShowMouseCursor면 커서를 숨기지도, 중앙으로 옮기지도 않는다
+	bool ShouldShowPIEMouseCursor() const;
 
 	// 별도 PIE 창(New Editor Window)을 만들고 정리한다.
 	bool CreatePIEWindow();
@@ -311,6 +313,9 @@ private:
 
 	void CreateNewScene();
 	void OpenScene();
+	void OpenSceneFromPath(const FString& Path);
+	// 씬을 연 뒤 선택·실행 취소 기록을 초기화하고 알린다
+	void OnSceneOpened();
 	void SaveCurrentScene();
 	void SaveSceneAs();
 	// 지금 레벨 뷰포트 화면을 프로젝트 썸네일(<프로젝트>/Saved/AutoScreenshot.png)로 저장한다.
@@ -344,6 +349,8 @@ private:
 	FString LevelUndoScenePath;
 
 	bool bGameMouseCaptured = false;
+	// ShowCursor는 카운터라서 숨긴 경우에만 다시 보이게 한다
+	bool bPIECursorHidden = false;
 	// PIE 시작 / SIE → 게임 복귀 시 다음 입력 틱에서 자동 캡처 (UE bCaptureMouseOnLaunch)
 	bool bPendingPIEMouseCapture = false;
 	// 캡처 중 커서를 되돌려 놓는 화면 좌표

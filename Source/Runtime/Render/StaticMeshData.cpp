@@ -11,20 +11,31 @@ namespace
 {
 	uint32 CountVertexCacheMisses(const uint32* Indices, uint32 IndexCount, uint32 CacheSize)
 	{
-		std::vector<uint32> Cache;
-		Cache.reserve(CacheSize);
+		uint32 Cache[32];
+		uint32 Size = 0;
+		const uint32 Cap = std::min<uint32>(CacheSize, 32u);
 		uint32 Misses = 0;
 		for (uint32 I = 0; I < IndexCount; ++I)
 		{
 			const uint32 Vertex = Indices[I];
-			const auto It = std::find(Cache.begin(), Cache.end(), Vertex);
-			if (It == Cache.end())
+			uint32 Found = Size;
+			for (uint32 C = 0; C < Size; ++C)
+			{
+				if (Cache[C] == Vertex) { Found = C; break; }
+			}
+			if (Found == Size)
+			{
 				++Misses;
-			else
-				Cache.erase(It);
-			Cache.insert(Cache.begin(), Vertex);
-			if (Cache.size() > CacheSize)
-				Cache.pop_back();
+				const uint32 ShiftEnd = std::min(Size, Cap - 1);
+				for (uint32 C = ShiftEnd; C > 0; --C) Cache[C] = Cache[C - 1];
+				Cache[0] = Vertex;
+				if (Size < Cap) ++Size;
+			}
+			else if (Found > 0)
+			{
+				for (uint32 C = Found; C > 0; --C) Cache[C] = Cache[C - 1];
+				Cache[0] = Vertex;
+			}
 		}
 		return Misses;
 	}
@@ -85,6 +96,29 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 {
 	constexpr uint32 CacheSize = 32;
 	const uint32 VertexCount = static_cast<uint32>(Vertices.Num());
+	if (VertexCount == 0) return;
+
+	// Precompute Forsyth cache score table to avoid std::pow per corner
+	float CacheScoreTable[CacheSize];
+	for (uint32 P = 0; P < CacheSize; ++P)
+	{
+		CacheScoreTable[P] = P < 3 ? 0.75f :
+			std::pow(static_cast<float>(CacheSize - P) / static_cast<float>(CacheSize - 3), 1.5f);
+	}
+
+	// Reuse flat scratch buffers across all sections (eliminates millions of per-vertex std::vector allocations)
+	std::vector<uint32> GlobalToLocal(VertexCount, UINT32_MAX);
+	std::vector<uint32> UsedVertices;
+	std::vector<uint32> LocalIndices;
+	std::vector<uint32> Valence;
+	std::vector<uint32> Offsets;
+	std::vector<uint32> AdjTriangles;
+	std::vector<uint32> Remaining;
+	std::vector<int32> CachePosition;
+	std::vector<uint8> Emitted;
+	std::vector<uint32> Seen;
+	std::vector<uint32> Reordered;
+
 	for (const FStaticMeshSection& Section : Sections)
 	{
 		if (Section.IndexCount < 6 || Section.StartIndex % 3 != 0 ||
@@ -95,25 +129,64 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 
 		const uint32 TriangleCount = Section.IndexCount / 3;
 		const uint32* Source = Indices.GetData() + Section.StartIndex;
-		std::vector<std::vector<uint32>> Adjacent(VertexCount);
-		std::vector<uint32> Remaining(VertexCount, 0);
+
+		// 1) Compact only vertices referenced by this section into [0..LocalVertCount)
+		UsedVertices.clear();
+		LocalIndices.resize(Section.IndexCount);
+		for (uint32 I = 0; I < Section.IndexCount; ++I)
+		{
+			const uint32 V = Source[I];
+			if (V >= VertexCount)
+			{
+				for (uint32 UV : UsedVertices) GlobalToLocal[UV] = UINT32_MAX;
+				return;
+			}
+			uint32 LV = GlobalToLocal[V];
+			if (LV == UINT32_MAX)
+			{
+				LV = static_cast<uint32>(UsedVertices.size());
+				GlobalToLocal[V] = LV;
+				UsedVertices.push_back(V);
+			}
+			LocalIndices[I] = LV;
+		}
+
+		const uint32 LocalVertCount = static_cast<uint32>(UsedVertices.size());
+
+		// 2) Build flat CSR adjacency list (single contiguous array, zero inner allocations)
+		Valence.assign(LocalVertCount, 0);
+		for (uint32 LV : LocalIndices) ++Valence[LV];
+
+		Offsets.resize(LocalVertCount + 1);
+		uint32 TotalAdj = 0;
+		for (uint32 LV = 0; LV < LocalVertCount; ++LV)
+		{
+			Offsets[LV] = TotalAdj;
+			TotalAdj += Valence[LV];
+		}
+		Offsets[LocalVertCount] = TotalAdj;
+
+		AdjTriangles.resize(TotalAdj);
+		Remaining.assign(Valence.begin(), Valence.end());
 		for (uint32 T = 0; T < TriangleCount; ++T)
 		{
 			for (uint32 Corner = 0; Corner < 3; ++Corner)
 			{
-				const uint32 V = Source[T * 3 + Corner];
-				if (V >= VertexCount) return;
-				Adjacent[V].push_back(T);
-				++Remaining[V];
+				const uint32 LV = LocalIndices[T * 3 + Corner];
+				const uint32 Pos = Offsets[LV] + (Valence[LV] - Remaining[LV]);
+				AdjTriangles[Pos] = T;
+				--Remaining[LV];
 			}
 		}
+		Remaining.assign(Valence.begin(), Valence.end());
 
-		std::vector<uint8> Emitted(TriangleCount, 0);
-		std::vector<uint32> Seen(TriangleCount, 0);
-		std::vector<int32> CachePosition(VertexCount, -1);
-		std::vector<uint32> Cache;
-		Cache.reserve(CacheSize);
-		std::vector<uint32> Reordered;
+		Emitted.assign(TriangleCount, 0);
+		Seen.assign(TriangleCount, 0);
+		CachePosition.assign(LocalVertCount, -1);
+		uint32 Cache[CacheSize];
+		uint32 CacheCount = 0;
+
+		Reordered.clear();
 		Reordered.reserve(Section.IndexCount);
 		uint32 NextTriangle = 0;
 		uint32 Pass = 0;
@@ -123,24 +196,23 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 			++Pass;
 			uint32 Best = TriangleCount;
 			float BestScore = -FLT_MAX;
-			for (uint32 CachedVertex : Cache)
+			for (uint32 CI = 0; CI < CacheCount; ++CI)
 			{
-				for (uint32 T : Adjacent[CachedVertex])
+				const uint32 CachedLV = Cache[CI];
+				const uint32 AdjBegin = Offsets[CachedLV];
+				const uint32 AdjEnd = Offsets[CachedLV + 1];
+				for (uint32 A = AdjBegin; A < AdjEnd; ++A)
 				{
+					const uint32 T = AdjTriangles[A];
 					if (Emitted[T] || Seen[T] == Pass) continue;
 					Seen[T] = Pass;
 					float Score = 0.0f;
 					for (uint32 Corner = 0; Corner < 3; ++Corner)
 					{
-						const uint32 V = Source[T * 3 + Corner];
-						const int32 Position = CachePosition[V];
-						if (Position >= 0)
-						{
-							Score += Position < 3 ? 0.75f :
-								std::pow(static_cast<float>(CacheSize - Position) /
-									static_cast<float>(CacheSize - 3), 1.5f);
-						}
-						Score += 2.0f / std::sqrt(static_cast<float>(Remaining[V]));
+						const uint32 LV = LocalIndices[T * 3 + Corner];
+						const int32 Position = CachePosition[LV];
+						if (Position >= 0) Score += CacheScoreTable[Position];
+						Score += 2.0f / std::sqrt(static_cast<float>(Remaining[LV]));
 					}
 					if (Score > BestScore)
 					{
@@ -155,21 +227,37 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 				while (NextTriangle < TriangleCount && Emitted[NextTriangle]) ++NextTriangle;
 				Best = NextTriangle;
 			}
-			for (uint32 CachedVertex : Cache) CachePosition[CachedVertex] = -1;
+			for (uint32 CI = 0; CI < CacheCount; ++CI) CachePosition[Cache[CI]] = -1;
 			Emitted[Best] = 1;
 			for (uint32 Corner = 0; Corner < 3; ++Corner)
 			{
-				const uint32 V = Source[Best * 3 + Corner];
-				Reordered.push_back(V);
-				--Remaining[V];
-				const auto It = std::find(Cache.begin(), Cache.end(), V);
-				if (It != Cache.end()) Cache.erase(It);
-				Cache.insert(Cache.begin(), V);
-				if (Cache.size() > CacheSize) Cache.pop_back();
+				const uint32 LV = LocalIndices[Best * 3 + Corner];
+				Reordered.push_back(UsedVertices[LV]);
+				--Remaining[LV];
+				uint32 Found = CacheCount;
+				for (uint32 CI = 0; CI < CacheCount; ++CI)
+				{
+					if (Cache[CI] == LV) { Found = CI; break; }
+				}
+				if (Found == CacheCount)
+				{
+					const uint32 ShiftEnd = std::min(CacheCount, CacheSize - 1);
+					for (uint32 CI = ShiftEnd; CI > 0; --CI) Cache[CI] = Cache[CI - 1];
+					Cache[0] = LV;
+					if (CacheCount < CacheSize) ++CacheCount;
+				}
+				else if (Found > 0)
+				{
+					for (uint32 CI = Found; CI > 0; --CI) Cache[CI] = Cache[CI - 1];
+					Cache[0] = LV;
+				}
 			}
-			for (uint32 I = 0; I < Cache.size(); ++I)
-				CachePosition[Cache[I]] = static_cast<int32>(I);
+			for (uint32 CI = 0; CI < CacheCount; ++CI)
+				CachePosition[Cache[CI]] = static_cast<int32>(CI);
 		}
+
+		// Reset GlobalToLocal entries used by this section
+		for (uint32 UV : UsedVertices) GlobalToLocal[UV] = UINT32_MAX;
 
 		const uint32 Old16 = CountVertexCacheMisses(Source, Section.IndexCount, 16);
 		const uint32 Old32 = CountVertexCacheMisses(Source, Section.IndexCount, 32);
@@ -177,8 +265,7 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 		const uint32 New32 = CountVertexCacheMisses(Reordered.data(), Section.IndexCount, 32);
 		if (New16 <= Old16 && New32 <= Old32 && (New16 < Old16 || New32 < Old32))
 		{
-			for (uint32 I = 0; I < Section.IndexCount; ++I)
-				Indices[Section.StartIndex + I] = Reordered[I];
+			std::memcpy(Indices.GetData() + Section.StartIndex, Reordered.data(), Section.IndexCount * sizeof(uint32));
 		}
 	}
 }
@@ -186,6 +273,7 @@ void FStaticMeshData::OptimizeTriangleOrderForVertexCache()
 void FStaticMeshData::BuildTriangleBVH()
 {
 	TArray<FMeshTriangleElement> Elements;
+	Elements.Reserve(Indices.Num() / 3);
 	for (int32 i = 0; i + 2 < Indices.Num(); i += 3)
 	{
 		const FVector& V0 = Vertices[Indices[i]].Position;

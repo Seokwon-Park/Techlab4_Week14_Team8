@@ -1,0 +1,707 @@
+{
+    "Version":  4,
+    "World":  {
+                  "PersistentLevel":  {
+                                          "Actors":  [
+                                                         {
+                                                             "Class":  "AVehiclePawn",
+                                                             "Components":  [
+                                                                                {
+                                                                                    "Class":  "UStaticMeshComponent",
+                                                                                    "Name":  "Chassis",
+                                                                                    "OverrideMaterials":  [
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Carpaint.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_GoldTrim.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_DarkTrim.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_PinkGrille.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_HeadlightLED.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Carbon.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_DarkTrim.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WindowGlass.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_DoorHandle.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_SideMirror.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Caliper.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_TaillightLED.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_LensRuby.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              }
+                                                                                                          ],
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Content/Models/HondaNSX/HondaNSX_Body_Static.fbx.bin",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.9
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  true,
+                                                                                                       "bCastShadow":  true,
+                                                                                                       "bGenerateOverlapEvents":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  true,
+                                                                                                       "bSimulatePhysics":  true,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UVehicleWheelMeshComponent",
+                                                                                    "Name":  "WheelFL",
+                                                                                    "OverrideMaterials":  [
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Tire.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              }
+                                                                                                          ],
+                                                                                    "Parent":  "Chassis",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Content/Models/HondaNSX/HondaNSX_Wheel_FL_Static.fbx.bin",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  1.31715,
+                                                                                                                                          "Y":  -0.79531,
+                                                                                                                                          "Z":  -0.26090
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  false,
+                                                                                                       "bCastShadow":  true,
+                                                                                                       "bGenerateOverlapEvents":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  false,
+                                                                                                       "bSimulatePhysics":  false,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UVehicleWheelMeshComponent",
+                                                                                    "Name":  "WheelFR",
+                                                                                    "OverrideMaterials":  [
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Tire.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              }
+                                                                                                          ],
+                                                                                    "Parent":  "Chassis",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Content/Models/HondaNSX/HondaNSX_Wheel_FR_Static.fbx.bin",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  1.31715,
+                                                                                                                                          "Y":  0.79531,
+                                                                                                                                          "Z":  -0.26090
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  false,
+                                                                                                       "bCastShadow":  true,
+                                                                                                       "bGenerateOverlapEvents":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  false,
+                                                                                                       "bSimulatePhysics":  false,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UVehicleWheelMeshComponent",
+                                                                                    "Name":  "WheelRL",
+                                                                                    "OverrideMaterials":  [
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Tire.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              }
+                                                                                                          ],
+                                                                                    "Parent":  "Chassis",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Content/Models/HondaNSX/HondaNSX_Wheel_RL_Static.fbx.bin",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  -1.31715,
+                                                                                                                                          "Y":  -0.79531,
+                                                                                                                                          "Z":  -0.26090
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  false,
+                                                                                                       "bCastShadow":  true,
+                                                                                                       "bGenerateOverlapEvents":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  false,
+                                                                                                       "bSimulatePhysics":  false,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UVehicleWheelMeshComponent",
+                                                                                    "Name":  "WheelRR",
+                                                                                    "OverrideMaterials":  [
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              },
+                                                                                                              {
+
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_Tire.mat"
+                                                                                                              },
+                                                                                                              {
+                                                                                                                  "Asset":  "Content/Models/HondaNSX/Materials/NSX_WheelAlloy.mat"
+                                                                                                              }
+                                                                                                          ],
+                                                                                    "Parent":  "Chassis",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Content/Models/HondaNSX/HondaNSX_Wheel_RR_Static.fbx.bin",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  -1.31715,
+                                                                                                                                          "Y":  0.79531,
+                                                                                                                                          "Z":  -0.26090
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  false,
+                                                                                                       "bCastShadow":  true,
+                                                                                                       "bGenerateOverlapEvents":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  false,
+                                                                                                       "bSimulatePhysics":  false,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "USpringArmComponent",
+                                                                                    "Name":  "SpringArmComponent",
+                                                                                    "Parent":  "Chassis",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "CameraLagMaxDistance":  1.75,
+                                                                                                       "CameraLagSpeed":  15.0,
+                                                                                                       "CameraRotationLagSpeed":  8.0,
+                                                                                                       "ProbeSize":  0.12,
+                                                                                                       "SocketOffset":  {
+                                                                                                                            "X":  0.0,
+                                                                                                                            "Y":  0.0,
+                                                                                                                            "Z":  0.0
+                                                                                                                        },
+                                                                                                       "TargetArmLength":  6.5,
+                                                                                                       "TargetOffset":  {
+                                                                                                                            "X":  0.0,
+                                                                                                                            "Y":  0.0,
+                                                                                                                            "Z":  1.3
+                                                                                                                        },
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  25.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bDoCollisionTest":  true,
+                                                                                                       "bDrawDebug":  false,
+                                                                                                       "bDrawOnlyIfSelected":  false,
+                                                                                                       "bEnableCameraLag":  true,
+                                                                                                       "bEnableCameraRotationLag":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bInheritPitch":  true,
+                                                                                                       "bInheritRoll":  false,
+                                                                                                       "bInheritYaw":  true,
+                                                                                                       "bUsePawnControlRotation":  true,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UCameraComponent",
+                                                                                    "Name":  "CameraComponent",
+                                                                                    "Parent":  "SpringArmComponent",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  -6.5,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bExternalInputManaged":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bUsePawnControlRotation":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                }
+                                                                            ],
+                                                             "Name":  "HondaNSX_Vehicle",
+                                                             "Properties":  {
+                                                                                "FolderPath":  "",
+                                                                                "ScriptPath":  "",
+                                                                                "bActorEnableCollision":  true,
+                                                                                "bRacingDemo":  true,
+                                                                                "bRacingOpponent":  false,
+                                                                                "bUseIntegratedWheelMesh":  false
+                                                                            }
+                                                         },
+                                                         {
+                                                             "Class":  "AStaticMeshActor",
+                                                             "Components":  [
+                                                                                {
+                                                                                    "Class":  "USceneComponent",
+                                                                                    "Name":  "DefaultSceneRoot",
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  -0.5
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UStaticMeshComponent",
+                                                                                    "Name":  "UStaticMeshComponent",
+                                                                                    "OverrideMaterials":  [
+
+                                                                                                          ],
+                                                                                    "Parent":  "DefaultSceneRoot",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "StaticMesh":  "Cube",
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  200.0,
+                                                                                                                                       "Y":  200.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "TranslucencySortPriority":  0,
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bBlockComponent":  true,
+                                                                                                       "bCastShadow":  false,
+                                                                                                       "bGenerateOverlapEvents":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bReceiveShadow":  true,
+                                                                                                       "bReceivesDecals":  true,
+                                                                                                       "bSimulatePhysics":  false,
+                                                                                                       "bUseCCD":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                }
+                                                                            ],
+                                                             "Name":  "DrivingFloor",
+                                                             "Properties":  {
+                                                                                "FolderPath":  "",
+                                                                                "ScriptPath":  "",
+                                                                                "bActorEnableCollision":  true
+                                                                            }
+                                                         },
+                                                         {
+                                                             "Class":  "ADirectionalLightActor",
+                                                             "Components":  [
+                                                                                {
+                                                                                    "Class":  "USceneComponent",
+                                                                                    "Name":  "DefaultSceneRoot",
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "UDirectionalLightComponent",
+                                                                                    "Name":  "UDirectionalLightComponent",
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "AngularRadiusDegrees":  3.0,
+                                                                                                       "CascadeDistributionExponent":  3.0,
+                                                                                                       "CascadeTransitionFraction":  0.1,
+                                                                                                       "DynamicShadowCascades":  4,
+                                                                                                       "DynamicShadowDistanceMovableLight":  1000.0,
+                                                                                                       "Intensity":  1.0,
+                                                                                                       "LightColor":  4294967295,
+                                                                                                       "ShadowBias":  0.5,
+                                                                                                       "ShadowDistanceFadeoutFraction":  0.1,
+                                                                                                       "ShadowResolutionScale":  1.0,
+                                                                                                       "ShadowSharpen":  0.0,
+                                                                                                       "ShadowSlopeBias":  0.5,
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  10.0,
+                                                                                                                                          "Y":  -25.0,
+                                                                                                                                          "Z":  25.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  52.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  -38.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bCastShadows":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                }
+                                                                            ],
+                                                             "Name":  "SunLight",
+                                                             "Properties":  {
+                                                                                "FolderPath":  "",
+                                                                                "ScriptPath":  "",
+                                                                                "bActorEnableCollision":  true
+                                                                            }
+                                                         },
+                                                         {
+                                                             "Class":  "ASkyLightActor",
+                                                             "Components":  [
+                                                                                {
+                                                                                    "Class":  "USceneComponent",
+                                                                                    "Name":  "DefaultSceneRoot",
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  0.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                },
+                                                                                {
+                                                                                    "Class":  "USkyLightComponent",
+                                                                                    "Name":  "USkyLightComponent",
+                                                                                    "Parent":  "",
+                                                                                    "ParentActor":  "",
+                                                                                    "Properties":  {
+                                                                                                       "Intensity":  0.45,
+                                                                                                       "LightColor":  4294967295,
+                                                                                                       "ShadowBias":  0.5,
+                                                                                                       "ShadowResolutionScale":  1.0,
+                                                                                                       "ShadowSharpen":  0.0,
+                                                                                                       "ShadowSlopeBias":  0.5,
+                                                                                                       "Transform":  {
+                                                                                                                         "Location":  {
+                                                                                                                                          "X":  0.0,
+                                                                                                                                          "Y":  0.0,
+                                                                                                                                          "Z":  18.0
+                                                                                                                                      },
+                                                                                                                         "Rotation":  {
+                                                                                                                                          "Pitch":  0.0,
+                                                                                                                                          "Roll":  0.0,
+                                                                                                                                          "Yaw":  0.0
+                                                                                                                                      },
+                                                                                                                         "Scale":  {
+                                                                                                                                       "X":  1.0,
+                                                                                                                                       "Y":  1.0,
+                                                                                                                                       "Z":  1.0
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                       "bAutoActivate":  true,
+                                                                                                       "bCastShadows":  false,
+                                                                                                       "bHiddenInGame":  false,
+                                                                                                       "bVisible":  true
+                                                                                                   }
+                                                                                }
+                                                                            ],
+                                                             "Name":  "SkyLight",
+                                                             "Properties":  {
+                                                                                "FolderPath":  "",
+                                                                                "ScriptPath":  "",
+                                                                                "bActorEnableCollision":  true
+                                                                            }
+                                                         }
+                                                     ]
+                                      }
+              }
+}
