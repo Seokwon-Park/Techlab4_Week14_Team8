@@ -2,6 +2,7 @@
 #include "GameFramework/Actor/VehiclePawn.h"
 #include "Physics/PhysicsLock.h"
 
+#include "AI/Racing/RivalDriverComponent.h"
 #include "Asset/AssetManager.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -180,6 +181,7 @@ struct AVehiclePawn::FVehiclePhysics
 	UParticleSystem* DriftSmokeTemplate = nullptr;
 	bool bDriftSmokeActive[2]{};
 	float WheelDriftIntensity[WheelCount]{};
+	bool bRivalDrifting = false;
 	// #3 Hazard / Brake / Reverse lights
 	bool bHazardLightsOn = false;
 	bool bPrevZKeyDown = false;
@@ -335,6 +337,15 @@ void AVehiclePawn::BeginPlay()
 	Super::BeginPlay();
 	if (!HasBegunPlay() || VehiclePhysics)
 		return;
+
+	for (UActorComponent* Comp : GetComponents())
+	{
+		if (URivalDriverComponent* Driver = Cast<URivalDriverComponent>(Comp))
+		{
+			RivalDriver = Driver;
+			break;
+		}
+	}
 
 	FPhysicsScene* Scene = GetWorld()->GetPhysicsScene();
 	UStaticMeshComponent* Chassis = Cast<UStaticMeshComponent>(GetRootComponent());
@@ -519,7 +530,7 @@ void AVehiclePawn::BeginPlay()
 	if (State->PreStepHandle != 0)
 	{
 		State->PostStepHandle = Scene->OnPostStep.AddDynamic(this, &AVehiclePawn::SyncWheelMeshes);
-		if (bRacingDemo)
+		if (bRacingDemo || RivalDriver)
 		{
 			State->OriginalSimulationFilter = Shape->getSimulationFilterData();
 			PxFilterData SimulationFilter = State->OriginalSimulationFilter;
@@ -604,7 +615,33 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	const bool bSteerRight = IsDown(EKeyCode::D);
 	const bool bInAir = PxVehicleIsInAir(Results);
 	PxVehicleDrive4WRawInputData Input;
-	if (bRacingOpponent && !bRacingDemo)
+	FRivalDriveInput RivalInput;
+	if (RivalDriver && RivalDriver->IsReady())
+	{
+		const PxTransform Pose = State.ChassisBody->getGlobalPose();
+		FRivalVehicleState Vehicle;
+		Vehicle.Location = P2UVector(Pose.p);
+		Vehicle.Forward = P2UVector(Pose.q.getBasisVector0());
+		Vehicle.Right = P2UVector(Pose.q.getBasisVector1());
+		Vehicle.Velocity = P2UVector(State.ChassisBody->getLinearVelocity());
+		Vehicle.YawRate = State.ChassisBody->getAngularVelocity().z;
+		Vehicle.ForwardSpeed = ForwardSpeed;
+		Vehicle.Wheelbase = State.Drive->mDriveSimData.getAckermannGeometryData().mAxleSeparation;
+		RivalInput = RivalDriver->ComputeInput(Vehicle, StepDelta);
+		Input.setAnalogAccel(RivalInput.Accel);
+		Input.setAnalogBrake(RivalInput.Brake);
+		Input.setAnalogSteer(RivalInput.Steer);
+		Input.setAnalogHandbrake(RivalInput.Handbrake);
+		static const PxVehiclePadSmoothingData Smoothing{
+			{6.0f, 8.0f, 6.0f, 5.0f, 5.0f},
+			{10.0f, 12.0f, 10.0f, 6.0f, 6.0f}
+		};
+		static const PxReal SteerPairs[] = { 0.0f, 1.0f, 24.375f, 0.22f };
+		static const PxFixedSizeLookupTable<8> SteerBySpeed(SteerPairs, 2);
+		PxVehicleDrive4WSmoothAnalogRawInputsAndSetAnalogInputs(
+			Smoothing, SteerBySpeed, Input, StepDelta, bInAir, *State.Drive);
+	}
+	else if (bRacingOpponent && !bRacingDemo)
 	{
 		// Parked rival showcase mode until touge AI is enabled
 		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_ACCEL, 0.0f);
@@ -715,8 +752,12 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	}
 	if (GroundedWheels >= 3)
 	{
-		if ((State.bAvanteN || bRacingOpponent) && !bHandbrake)
+		if ((State.bAvanteN || bRacingOpponent) && !bHandbrake && !RivalInput.bDrifting)
 			State.ApplyCorneringAssist(ForwardSpeed, GroundNormal);
+		if (RivalDriver)
+			State.ChassisBody->addForce(U2PVector(RivalInput.AssistAccel), PxForceMode::eACCELERATION);
+		if (RivalInput.bDrifting)
+			State.ChassisBody->addTorque(GroundNormal.getNormalized() * RivalInput.AssistYawAccel, PxForceMode::eACCELERATION);
 		if (bBoost && bAccelerate && !bReverse)
 		{
 			const PxVec3 Up = GroundNormal.getNormalized();
@@ -765,7 +806,11 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 				? PxClamp((GroundSpeed - 3.0f) / 7.0f, 0.45f, 1.0f)
 				: 0.0f;
 
-			const float SlipIntensity = PxClamp(PxMax(LatIntensity, HandbrakeIntensity), 0.0f, 1.0f);
+			const float RivalDriftIntensity = (RivalInput.bDrifting && Index >= 2 && GroundSpeed > 3.5f)
+				? PxClamp(RivalInput.DriftStrength, 0.45f, 1.0f)
+				: 0.0f;
+
+			const float SlipIntensity = PxClamp(PxMax(PxMax(LatIntensity, HandbrakeIntensity), RivalDriftIntensity), 0.0f, 1.0f);
 			State.WheelDriftIntensity[Index] = SlipIntensity;
 
 			// FR (AE86) drift skidmarks come from the rear drive wheels (Index >= 2) only!
@@ -803,6 +848,8 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 			}
 		}
 	}
+
+	State.bRivalDrifting = RivalInput.bDrifting && GroundedWheels >= 2;
 
 	if (GroundedWheels != State.LastGroundedWheels)
 	{
@@ -922,6 +969,8 @@ void AVehiclePawn::HandleChassisContact(const FVector& Point, const FVector& Inw
 		State.CollisionShake = PxMax(State.CollisionShake, PxClamp(ImpactSpeed * 0.14f, 0.08f, 0.32f));
 		State.PendingImpactVol = PxMax(State.PendingImpactVol, PxClamp(ImpactSpeed * 0.22f, 0.20f, 0.72f));
 	}
+	if (RivalDriver)
+		return;
 	const FVector DentCenter = Point + FVector(0.0f, 0.0f, 0.13f);
 	const float Radius = 0.95f;
 	const float Depth = FMath::Clamp(ImpactSpeed * 0.045f, 0.04f, 0.24f);
@@ -950,6 +999,13 @@ void AVehiclePawn::Tick(float DeltaTime)
 
 	// 고정 스텝이 없는 프레임에도 차체와 바퀴의 렌더 위치만 갱신한다.
 	FVehiclePhysics& State = *VehiclePhysics;
+	if (RivalDriver)
+	{
+		FVector ResetLocation;
+		float ResetYaw = 0.0f;
+		if (RivalDriver->ConsumeResetRequest(ResetLocation, ResetYaw))
+			TeleportVehicle(ResetLocation, ResetYaw);
+	}
 	UStaticMeshComponent* ChassisComponent = CastChecked<UStaticMeshComponent>(GetRootComponent());
 	if (State.bMeshDentDirty)
 	{
@@ -1119,7 +1175,7 @@ void AVehiclePawn::Tick(float DeltaTime)
 	for (int32 i = 0; i < 2; ++i)
 	{
 		if (!State.DriftSmoke[i]) continue;
-		const bool bShouldSmoke = State.WheelDriftIntensity[2 + i] > 0.14f;
+		const bool bShouldSmoke = State.WheelDriftIntensity[2 + i] > 0.14f || State.bRivalDrifting;
 		if (bShouldSmoke != State.bDriftSmokeActive[i])
 		{
 			State.bDriftSmokeActive[i] = bShouldSmoke;
@@ -1468,6 +1524,38 @@ void AVehiclePawn::ResetVehicleAboveGround()
 	HTR_LOG(Info, "Vehicle reset above ground at ({:.2f}, {:.2f}, {:.2f})", NewPose.p.x, NewPose.p.y, NewPose.p.z);
 }
 
+void AVehiclePawn::TeleportVehicle(const FVector& Location, float Yaw)
+{
+	if (!VehiclePhysics || !VehiclePhysics->Scene || !VehiclePhysics->Scene->GetPxScene() ||
+		!VehiclePhysics->ChassisBody || !VehiclePhysics->Drive)
+		return;
+
+	FVehiclePhysics& State = *VehiclePhysics;
+	const PxTransform NewPose(U2PVector(Location), PxQuat(Yaw, PxVec3(0.0f, 0.0f, 1.0f)));
+	{
+		SCOPED_SCENE_WRITE_LOCK(State.Scene->GetPxScene());
+		State.ChassisBody->setGlobalPose(NewPose);
+		State.ChassisBody->setLinearVelocity(PxVec3(0.0f));
+		State.ChassisBody->setAngularVelocity(PxVec3(0.0f));
+		State.ChassisBody->wakeUp();
+		State.Drive->setToRestState();
+		State.Drive->mDriveDynData.forceGearChange(PxVehicleGearsData::eFIRST);
+		for (uint32 i = 0; i < WheelCount; ++i)
+			State.bHasTirePoint[i] = false;
+	}
+
+	const FTransform ResetTransform(P2UQuat(NewPose.q), Location, GetActorScale3D());
+	if (USceneComponent* Root = GetRootComponent())
+		Root->SetTransform(ResetTransform);
+	State.PreviousPose.Chassis = ResetTransform;
+	State.CurrentPose.Chassis = ResetTransform;
+	for (UParticleSystemComponent* Ribbon : State.TailRibbons)
+	{
+		if (Ribbon) Ribbon->ResetParticles();
+	}
+	State.bRibbonsEmitting = false;
+}
+
 void AVehiclePawn::ApplyCameraMode(int32 Mode)
 {
 	if (!VehiclePhysics) return;
@@ -1802,11 +1890,13 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 
 		const std::array<FVector, 2> SmokePos = State.bToyotaAE86
 			? std::array<FVector, 2>{ FVector(-1.14f, -0.69f, -0.58f), FVector(-1.14f, 0.69f, -0.58f) }
+			: (State.bLancerEvo9
+				? std::array<FVector, 2>{ FVector(-1.30f, -0.77f, -0.52f), FVector(-1.30f, 0.77f, -0.52f) }
 			: (State.bHondaNSX
 				? std::array<FVector, 2>{ FVector(-1.34f, -0.85f, -0.56f), FVector(-1.34f, 0.85f, -0.56f) }
 				: (State.bAvanteN
 					? std::array<FVector, 2>{ FVector(-136.0f, -82.0f, -20.0f), FVector(-136.0f, 82.0f, -20.0f) }
-					: std::array<FVector, 2>{ FVector(-1.25f, -0.75f, -0.45f), FVector(-1.25f, 0.75f, -0.45f) }));
+					: std::array<FVector, 2>{ FVector(-1.25f, -0.75f, -0.45f), FVector(-1.25f, 0.75f, -0.45f) })));
 
 		const char* SmokeNames[2] = { "VehicleDriftSmokeRL", "VehicleDriftSmokeRR" };
 		for (int32 i = 0; i < 2; ++i)
