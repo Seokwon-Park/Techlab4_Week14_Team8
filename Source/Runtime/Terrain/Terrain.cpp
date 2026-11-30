@@ -306,3 +306,17 @@ FTerrainIndexRange ATerrain::GetIndexRange(int32 LOD, uint32 EdgeMask) const
 
 	return IndexRanges[Index];
 }
+
+uint64 ATerrain::GetGPUBytes() const
+{
+	uint64 Bytes = 0;
+	for (const FTerrainChunk& Chunk : Chunks)
+	{
+		if (Chunk.VertexBuffer)
+			Bytes += Chunk.VertexBuffer->GetBufferSize();
+	}
+	if (SharedIndexBuffer)
+		Bytes += SharedIndexBuffer->GetBufferSize();
+	// TODO: Splat 텍스처(SRV)가 생기면 여기에 더한다
+	return Bytes;
+}

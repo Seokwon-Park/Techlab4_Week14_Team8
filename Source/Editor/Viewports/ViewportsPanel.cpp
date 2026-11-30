@@ -384,6 +384,11 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 		const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
 		const UTerrainComponent* Component = Terrain ? Terrain->GetTerrainComponent() : nullptr;
 
+		// 레벨 왕복 누수 검사용: 지형 맵 ↔ 던전을 오가도 처음 값과 같아야 한다 (던전에서는 0)
+		FWorldSubsystemStats TerrainStats;
+		if (TerrainSubsystem)
+			TerrainSubsystem->GetStats(TerrainStats);
+
 		if (Component)
 		{
 			const int32 Total = Terrain->GetChunks().Num();
@@ -398,6 +403,7 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 			// 던전처럼 지형이 없는 레벨
 			Lines.Add({ "  Chunks Drawn   0 / 0", ValueColor });
 		}
+		Lines.Add({ std::format("  GPU Memory     {:.2f} MB", TerrainStats.GPUBytes / (1024.0 * 1024.0)), ValueColor });
 	}
 
 	if (FStatOverlay::IsEnabled(EStatFlags::Memory)) {
