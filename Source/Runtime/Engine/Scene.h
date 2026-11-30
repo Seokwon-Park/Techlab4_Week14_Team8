@@ -37,6 +37,7 @@ public:
 
 	const class FAmbientLightSceneProxy* GetActiveAmbientLight(bool bGameView) const { return nullptr; }
 	FAmbientLightRenderData GetSkyAmbientLight(bool bGameView) const;
+	const USkyLightComponent* GetPrimarySkyLight(bool bGameView) const;
 	void PrepareSkyLight(const FSkyLightRenderData& SkyLight);
 	const FSkyLightEnvironment* FindSkyLightEnvironment(const FString& SourcePath) const;
 	FSkyLightEnvironment* FindPendingSkyLightEnvironment(const FString& SourcePath);

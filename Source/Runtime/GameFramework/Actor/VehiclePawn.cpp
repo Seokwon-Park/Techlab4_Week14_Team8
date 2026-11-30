@@ -168,6 +168,11 @@ struct AVehiclePawn::FVehiclePhysics
 	USpotLightComponent* Headlights[2]{};
 	USpotLightComponent* Taillights[2]{};
 	UParticleSystemComponent* TailRibbons[2]{};
+	FVector HeadlightBaseLoc[2]{};
+	FQuat HeadlightBaseQuat[2]{};
+	FVector TaillightBaseLoc[2]{};
+	FQuat TaillightBaseQuat[2]{};
+	FVector TailRibbonBaseLoc[2]{};
 	UParticleSystem* TailRibbonTemplate = nullptr;
 	// Drift Tire Smoke (rear wheels L/R) & Skidmark Slip State
 	UParticleSystemComponent* DriftSmoke[2]{};
@@ -1252,6 +1257,27 @@ void AVehiclePawn::Tick(float DeltaTime)
 				VisualChassisMatrix.TransformPosition(State.PopUpBaseLoc[i]),
 				VisualChassis.Scale));
 		}
+		// Sync Headlights, Taillights, and TailRibbons to interpolated VisualChassis so lights never jitter at 60Hz!
+		if (State.Headlights[i])
+		{
+			State.Headlights[i]->SetWorldLocationAndRotation(
+				VisualChassisMatrix.TransformPosition(State.HeadlightBaseLoc[i]),
+				(VisualChassis.Rotation * State.HeadlightBaseQuat[i]).ToFRotator(),
+				false);
+		}
+		if (State.Taillights[i])
+		{
+			State.Taillights[i]->SetWorldLocationAndRotation(
+				VisualChassisMatrix.TransformPosition(State.TaillightBaseLoc[i]),
+				(VisualChassis.Rotation * State.TaillightBaseQuat[i]).ToFRotator(),
+				false);
+		}
+		if (State.TailRibbons[i])
+		{
+			State.TailRibbons[i]->SetWorldLocation(
+				VisualChassisMatrix.TransformPosition(State.TailRibbonBaseLoc[i]),
+				false);
+		}
 	}
 
 	if (bUseIntegratedWheelMesh) return;
@@ -1516,6 +1542,8 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			Spot->SetFalloff(1.4f);
 			Spot->SetCastShadows(false);
 			State.Headlights[i] = Spot;
+			State.HeadlightBaseLoc[i] = HeadPos[i];
+			State.HeadlightBaseQuat[i] = HeadRot[i].Quaternion();
 		}
 	}
 
@@ -1620,6 +1648,8 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			Spot->SetFalloff(2.6f);
 			Spot->SetCastShadows(false);
 			State.Taillights[i] = Spot;
+			State.TaillightBaseLoc[i] = TailPos[i];
+			State.TaillightBaseQuat[i] = TailRot[i].Quaternion();
 		}
 	}
 
@@ -1679,6 +1709,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			PSC->SetTemplate(RibbonSys);
 			PSC->Deactivate();
 			State.TailRibbons[i] = PSC;
+			State.TailRibbonBaseLoc[i] = RibbonPos[i];
 		}
 	}
 
