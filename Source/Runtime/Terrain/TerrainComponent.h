@@ -19,6 +19,8 @@ public:
 	void SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext) override;
 
 	FBox CalcLocalBounds() const override;
+	// 에디터 클릭 선택(UWorld::LineTraceSingle)이 부른다. 메시가 없어서 기본 구현은 항상 false
+	bool LineTraceComponentLocal(const FRay& LocalRay, float& OutT) override;
 
 	int32 GetVisibleChunkCount() const;
 	bool IsChunkVisible(int32 ChunkIndex) const;
