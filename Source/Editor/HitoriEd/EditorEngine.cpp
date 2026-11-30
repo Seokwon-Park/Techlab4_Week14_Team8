@@ -20,6 +20,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Editor/EditorModeManager.h"
+#include "Editor/EditorModes/LandscapeModePanel.h"
+#include "Editor/EditorModes/FoliageModePanel.h"
 
 #include "Render/Renderer.h"
 #include "Render/SceneRenderer.h"
@@ -278,6 +280,10 @@ void UEditorEngine::InitPanels()
 	WorldSettingsPanel = LevelEditorTab->AddPanel<FWorldSettingsPanel>();
 	WorldSettingsPanel->SetWorld(GetActiveWorld());
 	WorldSettingsPanel->SetOpenAssetCallback([this](const FString& Path) { EditorManager->OpenEditor(Path); });
+
+	// 편집 모드 툴킷 (UE5 Landscape / Foliage 모드). 모드를 켤 때만 Details 옆 탭으로 열린다.
+	LevelEditorTab->AddPanel<FLandscapeModePanel>();
+	LevelEditorTab->AddPanel<FFoliageModePanel>();
 
 	// GameMode의 클래스 이름 칸은 Details와 Blueprint 에디터에서 클래스 고르기 콤보로 그린다 (UE의 TSubclassOf).
 	{

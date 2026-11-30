@@ -3,6 +3,7 @@
 
 #include "Asset/AssetManager.h"
 #include "Editor/EditorModeManager.h"
+#include "Editor/EditorModes/ModeToolkitUI.h"
 
 namespace
 {
@@ -107,10 +108,18 @@ void FLevelEditorToolbar::DrawSelectionModeMenu()
 	const float S = EditorIcons::GetScale();
 	const ImVec2 Min = ImGui::GetCursorScreenPos();
 
+	// Shift+1/2/3 모드 전환 (UE5와 같은 단축키)
+	ModeToolkitUI::HandleModeShortcuts(*ModeTools);
+
+	// 버튼은 지금 켜진 모드의 아이콘과 이름을 보여 준다 (UE5 툴바와 같다)
+	const EEditorModeID ActiveMode = ModeTools->GetActiveMode();
+	const EEditorIcon ModeIcon = ActiveMode == EEditorModeID::Landscape ? EEditorIcon::ModeLandscape
+		: ActiveMode == EEditorModeID::Foliage ? EEditorIcon::ModeFoliage : EEditorIcon::SelectMode;
+
 	BeginToolbarGroup();
 	const bool bPopupOpen = ImGui::IsPopupOpen("##SelectionModeMenu");
-	const bool bClicked = EditorIcons::Button("##SelectionMode", EEditorIcon::SelectMode,
-		ImGui::GetColorU32(ImGuiCol_Text, 0.9f), "Selection Mode", true, bPopupOpen);
+	const bool bClicked = EditorIcons::Button("##SelectionMode", ModeIcon,
+		ImGui::GetColorU32(ImGuiCol_Text, 0.9f), GetEditorModeDisplayName(ActiveMode), true, bPopupOpen);
 	EndToolbarGroup();
 	ImGui::SetItemTooltip("Change the editor mode");
 	if (bClicked)
@@ -122,8 +131,12 @@ void FLevelEditorToolbar::DrawSelectionModeMenu()
 	if (ImGui::BeginPopup("##SelectionModeMenu"))
 	{
 		EditorIcons::MenuSection("Modes");
-		if (EditorIcons::MenuRow("Selection", EEditorIcon::SelectMode, ModeTools->IsModeActive(EEditorModeID::Selection)))
+		if (EditorIcons::MenuRow("Selection", EEditorIcon::SelectMode, ModeTools->IsModeActive(EEditorModeID::Selection), true, false, "Shift+1", true))
 			ModeTools->ActivateMode(EEditorModeID::Selection);
+		if (EditorIcons::MenuRow("Landscape", EEditorIcon::ModeLandscape, ModeTools->IsModeActive(EEditorModeID::Landscape), true, false, "Shift+2", true))
+			ModeTools->ActivateMode(EEditorModeID::Landscape);
+		if (EditorIcons::MenuRow("Foliage", EEditorIcon::ModeFoliage, ModeTools->IsModeActive(EEditorModeID::Foliage), true, false, "Shift+3", true))
+			ModeTools->ActivateMode(EEditorModeID::Foliage);
 
 		ImGui::Spacing();
 		ImGui::Separator();

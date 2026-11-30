@@ -1,0 +1,89 @@
+// Source/Editor/EditorModes/LandscapeModePanel.h
+// UE5 Landscape 모드 툴킷 패널 (Shift+2). 지금은 UI만 있다: 도구를 고르고 값을 바꿀 수 있지만 지형에는 아직 적용하지 않는다.
+// 탭 구성은 UE5와 같다: Manage(새 지형·컴포넌트 관리) / Sculpt(높이 브러시) / Paint(Splat 레이어 칠하기).
+#pragma once
+
+#include "Editor/EditorModes/ModeToolkitUI.h"
+
+class FLandscapeModePanel : public ModeToolkitUI::FModePanelBase
+{
+public:
+	FLandscapeModePanel() : FModePanelBase(EEditorModeID::Landscape) {}
+	const char* GetPanelName() const override { return "Landscape"; }
+
+	enum class ETab : int { Manage, Sculpt, Paint };
+
+	// 이후 브러시 구현이 읽을 값들. UE와 같은 이름·기본값·단위(cm)를 쓴다.
+	struct FBrushSettings
+	{
+		int BrushType = 0;          // 0 Circle, 1 Alpha, 2 Pattern, 3 Component
+		int FalloffType = 0;        // 0 Smooth, 1 Linear, 2 Spherical, 3 Tip
+		float ToolStrength = 0.3f;
+		float BrushSize = 2048.0f;  // 지름 (cm)
+		float BrushFalloff = 0.5f;  // 0 = 단단한 가장자리, 1 = 가운데부터 감쇠
+		bool bUseClayBrush = false;
+		bool bApplyWithoutMoving = true;
+	};
+
+	ETab GetTab() const { return static_cast<ETab>(Tab); }
+	int GetSculptTool() const { return SculptTool; }
+	int GetPaintTool() const { return PaintTool; }
+	int GetPaintLayer() const { return PaintLayer; }
+	const FBrushSettings& GetBrush() const { return Brush; }
+
+protected:
+	void DrawContents() override;
+
+private:
+	void DrawManageTab();
+	void DrawSculptTab();
+	void DrawPaintTab();
+
+	void DrawBrushSections(bool bShowClay);
+	void DrawSculptToolSettings();
+	void DrawEditLayers();
+	void DrawTargetLayerItem(const char* Id, EEditorIcon Icon, ImU32 Tint, const char* Name, const char* Detail, bool bSelected);
+
+	int Tab = static_cast<int>(ETab::Sculpt);
+	int ManageTool = 0;
+	int SculptTool = 0;
+	int PaintTool = 0;
+	int PaintLayer = 0;   // 0 풀(R), 1 흙(G), 2 바위(B), 3 모래(A)
+	FBrushSettings Brush;
+
+	// 도구별 설정 (UE 기본값)
+	int SmoothKernelRadius = 4;
+	bool bSmoothDetail = false;
+	int FlattenMode = 0;         // 0 Both, 1 Raise, 2 Lower
+	bool bUseSlopeFlatten = false;
+	bool bFlattenTarget = false;
+	float FlattenTargetHeight = 0.0f;
+	float RampWidth = 2000.0f;
+	float RampSideFalloff = 0.4f;
+	int ErosionThreshold = 64;
+	int ErosionSurfaceThickness = 256;
+	int ErosionIterations = 28;
+	int ErosionNoiseMode = 0;    // 0 Both, 1 Raise, 2 Lower
+	float ErosionNoiseScale = 60.0f;
+	int HydroRainAmount = 128;
+	float HydroSedimentCapacity = 0.3f;
+	int HydroIterations = 75;
+	int HydroInitialRain = 0;    // 0 Everywhere, 1 Brush
+	int NoiseMode = 0;
+	float NoiseScale = 128.0f;
+	int MirrorOp = 0;            // 0 -X to +X, 1 +X to -X, 2 -Y to +Y, 3 +Y to -Y
+	float MirrorPointX = 0.0f;
+	float MirrorPointY = 0.0f;
+	float EraseStrength = 1.0f;
+
+	// Manage > New Landscape (우리 지형 규칙: 청크 = 64쿼드, 해상도 = 청크 수 × 64 + 1)
+	int NewSource = 0;           // 0 Create New, 1 Import from File
+	float NewLocation[3] = { 0.0f, 0.0f, 0.0f };
+	float NewScale[3] = { 100.0f, 100.0f, 100.0f };   // CellSize, CellSize, ZScale (cm)
+	int NewSectionSizeIndex = 2; // 16, 32, 64, 128 쿼드
+	int NewComponentCount[2] = { 8, 8 };
+	char ImportPath[260] = "Content/Terrain/TerrainA/Height.png";
+	char ImportSplatPath[260] = "Content/Terrain/TerrainA/Splat.png";
+
+	bool bEditLayersOpen = false;
+};
