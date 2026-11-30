@@ -81,9 +81,9 @@
                                 "StaticMesh": "Models/ToyotaAE86/AE86_Body_Static.fbx.bin",
                                 "Transform": {
                                     "Location": {
-                                        "X": 76.81330871582031,
-                                        "Y": 106.03661346435547,
-                                        "Z": 109.0133056640625
+                                        "X": 0.0,
+                                        "Y": 0.7365751266479492,
+                                        "Z": 4.776638031005859
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -436,9 +436,9 @@
                                 },
                                 "Transform": {
                                     "Location": {
-                                        "X": -7.049400329589844,
-                                        "Y": 0.0,
-                                        "Z": 1.1782035827636719
+                                        "X": -7.049403190612793,
+                                        "Y": 5.960464477539063e-08,
+                                        "Z": 1.1781997680664063
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -752,9 +752,9 @@
                                         "Z": 25.0
                                     },
                                     "Rotation": {
-                                        "Pitch": 52.00000762939453,
-                                        "Roll": 1.3867584129911847e-06,
-                                        "Yaw": -38.00000762939453
+                                        "Pitch": 52.000003814697266,
+                                        "Roll": 2.7735168259823695e-06,
+                                        "Yaw": -38.000003814697266
                                     },
                                     "Scale": {
                                         "X": 1.0,
@@ -42139,7 +42139,7 @@
                                     "Location": {
                                         "X": -0.10575485229492188,
                                         "Y": 0.0605621337890625,
-                                        "Z": -0.5
+                                        "Z": -0.10000000149011612
                                     },
                                     "Rotation": {
                                         "Pitch": 0.0,
@@ -42396,6 +42396,18 @@
                         },
                         "FolderPath": "",
                         "HeightmapPath": "Content/Terrain/Hills_513.png",
+                        "Material": {
+                            "Albedo0": "Content/Terrain/Layers/Grass_Albedo.png",
+                            "Albedo1": "Content/Terrain/Layers/Dirt_Albedo.png",
+                            "Albedo2": "Content/Terrain/Layers/Rock_Albedo.png",
+                            "Albedo3": "Content/Terrain/Layers/Sand_Albedo.png",
+                            "Normal0": "Content/Terrain/Layers/Grass_Normal.png",
+                            "Normal1": "Content/Terrain/Layers/Dirt_Normal.png",
+                            "Normal2": "Content/Terrain/Layers/Rock_Normal.png",
+                            "Normal3": "Content/Terrain/Layers/Sand_Normal.png",
+                            "SplatMap": "",
+                            "TileScale": 0.25
+                        },
                         "ScriptPath": "",
                         "bActorEnableCollision": true
                     }

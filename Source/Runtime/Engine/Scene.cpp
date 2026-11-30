@@ -216,6 +216,15 @@ FAmbientLightRenderData FScene::GetSkyAmbientLight(bool bGameView) const
 	return {};
 }
 
+const USkyLightComponent* FScene::GetPrimarySkyLight(bool bGameView) const
+{
+	for (const USkyLightComponent* Sky : SkyLights)
+	{
+		if (Sky && Sky->IsShown(bGameView)) return Sky;
+	}
+	return nullptr;
+}
+
 void FScene::PrepareSkyLight(const FSkyLightRenderData& SkyLight)
 {
 	if (SkyLight.SourcePath.empty() || SkyLightEnvironments.contains(SkyLight.SourcePath)) return;

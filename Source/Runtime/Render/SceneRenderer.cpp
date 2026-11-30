@@ -195,6 +195,39 @@ void FSceneRenderer::InitViews(FRenderer* Renderer)
 	GatherRenderPackets(World->GetScene(), RenderData, CachedViewContext, &View.Frustum, Renderer);
 	RenderData.AmbientLight = World->GetScene().GetSkyAmbientLight(View.bGameView);
 
+	// 씬의 SkyLight에 커스텀 HDRI 파노라마가 지정돼 있으면 씬 전용 스카이박스 + IBL 큐브맵을 준비한다.
+	if (const USkyLightComponent* PrimarySky = World->GetScene().GetPrimarySkyLight(View.bGameView))
+	{
+		if (PrimarySky->SkyPanorama && !PrimarySky->SkyPanorama->GetPath().empty())
+		{
+			const FString& RawPath = PrimarySky->SkyPanorama->GetPath();
+			FString ResolvedPath;
+			if (FPaths::IsEngineResourcePath(RawPath))
+				ResolvedPath = FPaths::ResolveEngineResourcePath(RawPath);
+			else
+			{
+				const fs::path P = FPaths::FromUtf8(RawPath);
+				if (P.is_absolute())
+					ResolvedPath = RawPath;
+				else if (RawPath.rfind("Content/", 0) == 0 || RawPath.rfind("Content\\", 0) == 0)
+					ResolvedPath = FPaths::ToUtf8(FPaths::ProjectDir() / P);
+				else
+					ResolvedPath = FPaths::ToUtf8(FPaths::ProjectContentDir() / P);
+			}
+			const FLinearColor Color(PrimarySky->GetLightColor());
+			RenderData.bHasSkyLight = true;
+			RenderData.SkyLight.ColorIntensity = FVector4(Color.R, Color.G, Color.B, PrimarySky->GetIntensity());
+			RenderData.SkyLight.SourcePath = ResolvedPath;
+			World->GetScene().PrepareSkyLight(RenderData.SkyLight);
+			if (FSkyLightEnvironment* Pending = World->GetScene().FindPendingSkyLightEnvironment(ResolvedPath))
+			{
+				Pending->DispatchEnvironment(Renderer);
+				Pending->DispatchIrradiance(Renderer);
+				Pending->Complete();
+			}
+		}
+	}
+
 	// 모든 프록시가 같은 FLightRenderParameters를 채우고, 종류는 Type으로만 구분한다.
 	auto AddVisibleLight = [this](const FLightSceneProxy* Light)
 	{
@@ -1522,8 +1555,12 @@ bool FSceneRenderer::Render(FRenderer* Renderer, const std::function<void(FScene
 	FScenePassCallbacks Callbacks;
 	if (ExtraPasses) ExtraPasses(Callbacks);
 
+	FSkyboxRenderer* ActiveSkybox = (RenderData.bHasSkyLight && !RenderData.SkyLight.SourcePath.empty())
+		? Renderer->GetOrCreateSkybox(RenderData.SkyLight.SourcePath)
+		: Renderer->GetSkybox();
+
 	FRenderGraphBuilder Graph;
-	if (!AddViewportPasses(Graph, Renderer, Targets, Options, Renderer->GetSkybox(), Callbacks) ||
+	if (!AddViewportPasses(Graph, Renderer, Targets, Options, ActiveSkybox, Callbacks) ||
 		!Graph.Execute() || !DidCorePassSucceed() || !DidFXAAPassSucceed())
 		return false;
 	// FXAA를 썼으면 결과가 FXAA의 출력 텍스처에 있다. SceneColor와 맞바꿔 뷰포트의 색상 텍스처가 최종 화면이 되게 한다.

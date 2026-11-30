@@ -48,7 +48,7 @@ namespace
 
 	EAssetType GetAssetTypeFromPath(const FString& Path) {
 		const FString Extension{ GetAssetExtension(Path) };
-		if (Extension == ".png" || Extension == ".dds") {
+		if (Extension == ".png" || Extension == ".dds" || Extension == ".hdr") {
 			return EAssetType::Texture;
 		}
 		if (Extension == ".json") {
@@ -669,8 +669,9 @@ UTexture2D* UAssetManager::LoadTexture(const FString& InPath, bool GenerateMips)
 	}
 
 	const bool bUseDDSLevels = Data.MipRowPitches.Num() > 0;
-	// BC 압축 DDS는 렌더 타깃으로 바인딩할 수 없으므로 GPU mip 생성 대상에서 제외한다.
-	const bool bGenerateGPUmips = GenerateMips && !bUseDDSLevels && Data.BytesPerPixel != 0;
+	// BC 압축 DDS와 HDR 파노라마는 GPU mip 생성 대상에서 제외한다.
+	const bool bGenerateGPUmips = GenerateMips && !bUseDDSLevels && Data.BytesPerPixel != 0 &&
+		Data.Format != DXGI_FORMAT_R32G32B32A32_FLOAT;
 
 	FTextureDesc Desc{};
 	Desc.Width = Data.Width;
