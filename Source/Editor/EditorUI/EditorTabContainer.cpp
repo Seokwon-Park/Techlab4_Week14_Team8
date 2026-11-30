@@ -94,6 +94,8 @@ namespace
 			{ "Tools",            EEditorIcon::Wrench },
 			{ "Preview Scene Settings", EEditorIcon::Settings },
 			{ "Editor Controls",  EEditorIcon::Keyboard },
+			{ "Landscape",        EEditorIcon::ModeLandscape },
+			{ "Foliage",          EEditorIcon::ModeFoliage },
 		};
 		for (const FEntry& Entry : Table)
 			if (Entry.Name == Name) return Entry.Icon;
