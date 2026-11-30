@@ -47,6 +47,7 @@ public:
 
 	// FSceneRenderer::Render가 쓰는 상주 패스 객체. UE에서는 렌더러 모듈의 글로벌 자원에 해당한다.
 	FSkyboxRenderer* GetSkybox() const { return Skybox.get(); }
+	FSkyboxRenderer* GetOrCreateSkybox(const FString& PanoramaPath);
 	FHeightFogRenderer* GetHeightFog() const { return HeightFog.get(); }
 	FFXAARenderer* GetFXAA() const { return FXAA.get(); }
 	FCameraOverlayRenderer* GetCameraOverlay() const { return CameraOverlay.get(); }
@@ -84,6 +85,7 @@ private:
 	FGPUOcclusion GPUOcclusion;
 
 	TUniquePtr<FSkyboxRenderer> Skybox;
+	std::unordered_map<FString, TUniquePtr<FSkyboxRenderer>> SkyboxCache;
 	TUniquePtr<FHeightFogRenderer> HeightFog;
 	TUniquePtr<FFXAARenderer> FXAA;
 	TUniquePtr<FCameraOverlayRenderer> CameraOverlay;
