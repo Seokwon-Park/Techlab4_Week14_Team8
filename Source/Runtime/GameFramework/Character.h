@@ -18,6 +18,8 @@ class ACharacter : public APawn
 public:
 	ACharacter();
 	bool RequestMoveTo(const FVector& Goal);
+	void StopPathFollowing();
+	void DisableMovement();
 	virtual void AddControllerYawInput(float Value) override;
 	virtual void AddControllerPitchInput(float Value) override;
 

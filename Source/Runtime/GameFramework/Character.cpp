@@ -22,11 +22,28 @@ ACharacter::ACharacter()
 
 bool ACharacter::RequestMoveTo(const FVector& Goal)
 {
-	return PathFollowingComponent->RequestMoveTo(Goal);
+	return CharacterMovementComponent->IsActive() && PathFollowingComponent->RequestMoveTo(Goal);
+}
+
+void ACharacter::StopPathFollowing()
+{
+	PathFollowingComponent->AbortMove();
+}
+
+void ACharacter::DisableMovement()
+{
+	StopPathFollowing();
+	CharacterMovementComponent->StopMovementImmediately();
+	CharacterMovementComponent->Deactivate();
 }
 
 void ACharacter::Move(const FInputActionValue& Value)
 {
+	if (!CharacterMovementComponent->IsActive())
+	{
+		return;
+	}
+
 	const FVector2 Axis = Value.Get<FVector2>();
 	if (Axis.X != 0.0f || Axis.Y != 0.0f)
 		PathFollowingComponent->AbortMove();
@@ -63,7 +80,7 @@ void ACharacter::Jump()
 
 bool ACharacter::CanJump() const
 {
-	return CharacterMovementComponent && CharacterMovementComponent->IsMovingOnGround();
+	return CharacterMovementComponent && CharacterMovementComponent->IsActive() && CharacterMovementComponent->IsMovingOnGround();
 }
 
 bool ACharacter::IsFalling() const

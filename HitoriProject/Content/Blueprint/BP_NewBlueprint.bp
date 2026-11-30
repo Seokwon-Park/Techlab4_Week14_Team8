@@ -1,0 +1,175 @@
+{
+    "Defaults": {
+        "Components": [
+            {
+                "Class": "USceneComponent",
+                "Name": "DefaultSceneRoot",
+                "Parent": "",
+                "ParentActor": "",
+                "Properties": {
+                    "Transform": {
+                        "Location": {
+                            "X": 0.0,
+                            "Y": 0.0,
+                            "Z": 0.0
+                        },
+                        "Rotation": {
+                            "Pitch": 0.0,
+                            "Roll": 0.0,
+                            "Yaw": 0.0
+                        },
+                        "Scale": {
+                            "X": 1.0,
+                            "Y": 1.0,
+                            "Z": 1.0
+                        }
+                    },
+                    "bAutoActivate": true,
+                    "bHiddenInGame": false,
+                    "bVisible": true
+                }
+            },
+            {
+                "Class": "UCapsuleComponent",
+                "Name": "CapsuleComponent",
+                "Parent": "",
+                "ParentActor": "",
+                "Properties": {
+                    "CapsuleHalfHeight": 1.0,
+                    "CapsuleRadius": 0.5,
+                    "ShapeColor": 4286105710,
+                    "Transform": {
+                        "Location": {
+                            "X": 0.0,
+                            "Y": 0.0,
+                            "Z": 0.0
+                        },
+                        "Rotation": {
+                            "Pitch": 0.0,
+                            "Roll": 0.0,
+                            "Yaw": 0.0
+                        },
+                        "Scale": {
+                            "X": 1.0,
+                            "Y": 1.0,
+                            "Z": 1.0
+                        }
+                    },
+                    "TranslucencySortPriority": 0,
+                    "bAutoActivate": true,
+                    "bBlockComponent": false,
+                    "bCastShadow": false,
+                    "bDrawOnlyIfSelected": false,
+                    "bGenerateOverlapEvents": true,
+                    "bHiddenInGame": false,
+                    "bReceiveShadow": false,
+                    "bReceivesDecals": true,
+                    "bSimulatePhysics": false,
+                    "bUseCCD": false,
+                    "bVisible": true
+                }
+            },
+            {
+                "BonePose": [],
+                "Class": "USkeletalMeshComponent",
+                "Name": "SkeletalMeshComponent",
+                "OverrideMaterials": [],
+                "Parent": "CapsuleComponent",
+                "ParentActor": "",
+                "Properties": {
+                    "AnimBlueprintPath": "",
+                    "AnimInstance": null,
+                    "BlendSpaceInput": 300.0,
+                    "BlendSpaceInputY": 0.0,
+                    "ClothCollisionBody": "",
+                    "ClothCollisionThickness": 0.009999999776482582,
+                    "ClothDamping": 0.05000000074505806,
+                    "ClothFriction": 0.800000011920929,
+                    "ClothSelfCollisionDistance": 0.0,
+                    "ClothSelfCollisionStiffness": 1.0,
+                    "ClothWindDragCoefficient": 0.0,
+                    "ClothWindLiftCoefficient": 0.0,
+                    "PhysicsAssetOverride": "",
+                    "SkeletalMesh": null,
+                    "Transform": {
+                        "Location": {
+                            "X": 0.0,
+                            "Y": 0.0,
+                            "Z": 0.0
+                        },
+                        "Rotation": {
+                            "Pitch": 0.0,
+                            "Roll": 0.0,
+                            "Yaw": 0.0
+                        },
+                        "Scale": {
+                            "X": 1.0,
+                            "Y": 1.0,
+                            "Z": 1.0
+                        }
+                    },
+                    "TranslucencySortPriority": 0,
+                    "bAutoActivate": true,
+                    "bBlockComponent": false,
+                    "bCastShadow": true,
+                    "bCollideClothWithEnvironment": false,
+                    "bGenerateOverlapEvents": true,
+                    "bHiddenInGame": false,
+                    "bReceiveShadow": true,
+                    "bReceivesDecals": true,
+                    "bSimulatePhysics": false,
+                    "bUseCCD": false,
+                    "bVisible": true
+                }
+            },
+            {
+                "Class": "UCharacterMovementComponent",
+                "Name": "CharacterMovementComponent",
+                "Parent": "",
+                "ParentActor": "",
+                "Properties": {
+                    "AirControl": 0.3499999940395355,
+                    "BrakingDecelerationWalking": 2048.0,
+                    "Gravity": 9.8100004196167,
+                    "GravityScale": 1.0,
+                    "GroundFriction": 8.0,
+                    "InitialPushForceFactor": 500.0,
+                    "JumpZVelocity": 420.0,
+                    "MaxAcceleration": 2048.0,
+                    "MaxStepHeight": 45.0,
+                    "MaxWalkSpeed": 600.0,
+                    "PushForceFactor": 750000.0,
+                    "RotationRate": {
+                        "Pitch": 0.0,
+                        "Roll": 0.0,
+                        "Yaw": 360.0
+                    },
+                    "TerminalVelocity": 4000.0,
+                    "Velocity": {
+                        "X": 0.0,
+                        "Y": 0.0,
+                        "Z": 0.0
+                    },
+                    "bAutoActivate": true,
+                    "bConstrainToPlane": false,
+                    "bEnablePhysicsInteraction": true,
+                    "bHiddenInGame": false,
+                    "bOrientRotationToMovement": false,
+                    "bPushForceScaledToMass": false,
+                    "bScalePushForceToVelocity": true,
+                    "bVisible": true
+                }
+            }
+        ],
+        "Properties": {
+            "DefaultMappingContextPath": "Content/Input/IMC_Default.inputcontext",
+            "FolderPath": "",
+            "LookActionPath": "Content/Input/IA_Look.inputaction",
+            "MoveActionPath": "Content/Input/IA_Move.inputaction",
+            "ScriptPath": "",
+            "bActorEnableCollision": true
+        }
+    },
+    "ParentClass": "ACharacter",
+    "Version": 1
+}
