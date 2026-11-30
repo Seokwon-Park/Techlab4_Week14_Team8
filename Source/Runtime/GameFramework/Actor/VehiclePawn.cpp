@@ -165,6 +165,11 @@ struct AVehiclePawn::FVehiclePhysics
 	bool bPrevCKeyDown = false;
 	bool bPrevRKeyDown = false;
 	bool bPrevLKeyDown = false;
+	// 마우스 입력이 없으면 체이스 카메라를 차 뒤로 되돌린다
+	float CameraIdleTime = 0.0f;
+	FRotator LastControlRotation;
+	float DefaultControlPitch = 0.0f;
+	bool bHasLastControlRotation = false;
 	bool bLightsOn = true;
 	bool bRibbonsEmitting = false;
 	USpotLightComponent* Headlights[2]{};
@@ -587,8 +592,8 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	};
 
 	const bool bBoost = bRacingDemo && !bRacingOpponent && IsDown(EKeyCode::Shift);
-	const bool bForward = IsDown(EKeyCode::W) || (bBoost && !IsDown(EKeyCode::S));
-	const bool bReverse = IsDown(EKeyCode::S);
+	const bool bReverse = IsDown(EKeyCode::S) || IsDown(EKeyCode::Down);
+	const bool bForward = IsDown(EKeyCode::W) || IsDown(EKeyCode::Up) || (bBoost && !bReverse);
 	const bool bHandbrake = IsDown(EKeyCode::Space);
 	const bool bBrake = bForward && bReverse;
 	const bool bWantsDrive = (bForward != bReverse) && !bHandbrake;
@@ -611,8 +616,8 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 
 	const bool bAccelerate = bWantsDrive && !bBrakeBeforeDrive;
 	const bool bServiceBrake = bBrake || bBrakeBeforeDrive;
-	const bool bSteerLeft = IsDown(EKeyCode::A);
-	const bool bSteerRight = IsDown(EKeyCode::D);
+	const bool bSteerLeft = IsDown(EKeyCode::A) || IsDown(EKeyCode::Left);
+	const bool bSteerRight = IsDown(EKeyCode::D) || IsDown(EKeyCode::Right);
 	const bool bInAir = PxVehicleIsInAir(Results);
 	PxVehicleDrive4WRawInputData Input;
 	FRivalDriveInput RivalInput;
@@ -1023,6 +1028,33 @@ void AVehiclePawn::Tick(float DeltaTime)
 			State.bMeshDentDirty = false;
 		}
 	}
+	if (APlayerController* PC = GetController(); PC && !bRacingOpponent && State.CameraMode <= 1)
+	{
+		FRotator& ControlRot = PC->ControlRotation;
+		if (!State.bHasLastControlRotation)
+		{
+			State.DefaultControlPitch = ControlRot.Pitch;
+			State.bHasLastControlRotation = true;
+		}
+		else
+		{
+			const bool bLooked =
+				std::abs(FMath::NormalizeAxis(ControlRot.Yaw - State.LastControlRotation.Yaw)) > 0.01f ||
+				std::abs(ControlRot.Pitch - State.LastControlRotation.Pitch) > 0.01f;
+			State.CameraIdleTime = bLooked ? 0.0f : State.CameraIdleTime + DeltaTime;
+		}
+
+		constexpr float RecenterDelay = 1.0f;
+		constexpr float RecenterSpeed = 3.0f;
+		if (State.CameraIdleTime > RecenterDelay && State.RawTelemetry.SpeedKmh > 5.0f)
+		{
+			const float Alpha = 1.0f - std::exp(-RecenterSpeed * DeltaTime);
+			ControlRot.Yaw += FMath::NormalizeAxis(GetActorRotation().Yaw - ControlRot.Yaw) * Alpha;
+			ControlRot.Pitch += (State.DefaultControlPitch - ControlRot.Pitch) * Alpha;
+		}
+		State.LastControlRotation = ControlRot;
+	}
+
 	const APlayerController* Controller = GetController();
 	if (Controller && !bRacingOpponent)
 	{
