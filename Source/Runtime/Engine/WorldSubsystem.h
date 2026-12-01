@@ -15,6 +15,7 @@ class APlayerStart;
 struct FLevelLoadContext
 {
     UWorld*  World   = nullptr;
+    const UWorld* PIESourceWorld = nullptr;
     FString  MapPath;
     ATerrain* Terrain = nullptr;            // nullptr일 수 있다 (던전 레벨)
     TArray<APlayerStart*> PlayerStarts;     // 비어 있으면 원점에 스폰
