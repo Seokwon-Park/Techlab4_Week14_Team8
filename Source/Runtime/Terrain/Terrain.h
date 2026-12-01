@@ -120,6 +120,8 @@ public:
 	void Release();
 
 	bool LoadHeightmap();
+	bool CopyHeightmapForPlay(const ATerrain& Source);
+	bool CopySplatForPlay(const ATerrain& Source);
 	bool HasHeightData() const;
 	void PostEditChangeProperty(const FProperty& Property) override;
 
@@ -178,6 +180,7 @@ protected:
 	TArray<FTerrainChunk> Chunks;
 
 	void CreateChunkComponents();
+	void UpdateLocalBoundsFromHeights();
 	void DestroyChunkComponents();
 	void UpdateChunkLODs(const FVector& CameraPosition);
 	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);

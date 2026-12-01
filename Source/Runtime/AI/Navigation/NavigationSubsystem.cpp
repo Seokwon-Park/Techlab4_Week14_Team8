@@ -627,7 +627,7 @@ void FNavigationSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 		const auto* SourceTerrainSubsystem = Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>();
 		const ATerrain* SourceTerrain = SourceTerrainSubsystem ? SourceTerrainSubsystem->GetTerrain() : nullptr;
 
-		// PIE는 하이트맵과 SplatMap을 디스크에서 읽음
+		// 에디터의 타일 갱신이 대기 중일 수 있으므로 미저장 편집은 PIE 데이터로 다시 빌드한다.
 		const bool bUnsavedTerrain = SourceTerrain && (SourceTerrain->AreHeightsModified() || SourceTerrain->IsSplatModified());
 		if (SourceNavigation && !bUnsavedTerrain && CopyBuiltNavigationFrom(*SourceNavigation))
 		{
