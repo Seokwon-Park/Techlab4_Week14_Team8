@@ -26,6 +26,10 @@ struct FVehicleHudTelemetry
 	bool bBoosting = false;
 	bool bBraking = false;
 	bool bHandbraking = false;
+	bool bIntroPlaying = false;
+	int32 CountdownStage = -1; // -1=none, 3/2/1=countdown, 0=GO!
+	float CountdownAlpha = 0.0f;
+	float CountdownScale = 1.0f;
 };
 
 UCLASS()

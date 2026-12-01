@@ -1,0 +1,1406 @@
+{
+    "Type":  "LevelSequence",
+    "MovieScene":  {
+                       "DisplayRate":  [
+                                           30,
+                                           1
+                                       ],
+                       "TickResolution":  [
+                                              24000,
+                                              1
+                                          ],
+                       "PlaybackStart":  0,
+                       "PlaybackEnd":  300000,
+                       "Bindings":  [
+                                        {
+                                            "Guid":  "11111111000000000000000000000001",
+                                            "Name":  "IntroCam_01_Crane",
+                                            "Class":  "ACameraActor",
+                                            "Tracks":  [
+                                                           {
+                                                               "Class":  "UMovieScene3DTransformTrack",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieScene3DTransformSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  170,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  106.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  97.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  93,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  85,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  85,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  85,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  85,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  153.25,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  152.95,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  153.65,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  155.3,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  1,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  -1.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  -30,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  -58,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  180,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  180,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  180,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  180,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  -4,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  -1.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           },
+                                                           {
+                                                               "Class":  "UMovieSceneFloatTrack",
+                                                               "PropertyName":  "FieldOfView",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieSceneFloatSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  0,
+                                                                                                                          "Value":  52,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  31200,
+                                                                                                                          "Value":  84,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  48000,
+                                                                                                                          "Value":  70,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  58,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                        },
+                                        {
+                                            "Guid":  "11111111000000000000000000000002",
+                                            "Name":  "IntroCam_02_Showdown",
+                                            "Class":  "ACameraActor",
+                                            "Tracks":  [
+                                                           {
+                                                               "Class":  "UMovieScene3DTransformTrack",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieScene3DTransformSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  115.6,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  113.2,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  84.2,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  85.6,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  153.3,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  153.7,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  2.081,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  5.926,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  175.236,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  184.764,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  -1.2,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  0.8,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           },
+                                                           {
+                                                               "Class":  "UMovieSceneFloatTrack",
+                                                               "PropertyName":  "FieldOfView",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieSceneFloatSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  69600,
+                                                                                                                          "Value":  44,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  39,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                        },
+                                        {
+                                            "Guid":  "11111111000000000000000000000003",
+                                            "Name":  "IntroCam_03_AE86Detail",
+                                            "Class":  "ACameraActor",
+                                            "Tracks":  [
+                                                           {
+                                                               "Class":  "UMovieScene3DTransformTrack",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieScene3DTransformSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  109.6,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  101.6,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  93.4,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  92.8,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  153.1,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  153.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  1.926,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  4.446,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  -123.476,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  -58.782,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  1.8,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           },
+                                                           {
+                                                               "Class":  "UMovieSceneFloatTrack",
+                                                               "PropertyName":  "FieldOfView",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieSceneFloatSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  134400,
+                                                                                                                          "Value":  44,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  46,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                        },
+                                        {
+                                            "Guid":  "11111111000000000000000000000004",
+                                            "Name":  "IntroCam_04_Evo9Rear",
+                                            "Class":  "ACameraActor",
+                                            "Tracks":  [
+                                                           {
+                                                               "Class":  "UMovieScene3DTransformTrack",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieScene3DTransformSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  97.6,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  98.4,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  82.2,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  86,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  153.2,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  153.65,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  1.788,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  3.438,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  12.011,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  6.271,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  -1.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  -0.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           },
+                                                           {
+                                                               "Class":  "UMovieSceneFloatTrack",
+                                                               "PropertyName":  "FieldOfView",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieSceneFloatSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  192000,
+                                                                                                                          "Value":  48,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  56,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                        },
+                                        {
+                                            "Guid":  "11111111000000000000000000000005",
+                                            "Name":  "IntroCam_05_LaunchTwoShot",
+                                            "Class":  "ACameraActor",
+                                            "Tracks":  [
+                                                           {
+                                                               "Class":  "UMovieScene3DTransformTrack",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieScene3DTransformSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  98.4,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  97.9,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  98.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  86,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  87.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  88.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  153.65,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  154.05,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  154.02,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  3.438,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  2.183,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  6.271,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  3.059,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  -0.5,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  0,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "Keys":  [
+
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           },
+                                                           {
+                                                               "Class":  "UMovieSceneFloatTrack",
+                                                               "PropertyName":  "FieldOfView",
+                                                               "EvalDisabled":  false,
+                                                               "Sections":  [
+                                                                                {
+                                                                                    "Class":  "UMovieSceneFloatSection",
+                                                                                    "Active":  true,
+                                                                                    "Completion":  0,
+                                                                                    "Channels":  [
+                                                                                                     {
+                                                                                                         "Keys":  [
+                                                                                                                      {
+                                                                                                                          "Time":  242400,
+                                                                                                                          "Value":  56,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  268800,
+                                                                                                                          "Value":  64,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      },
+                                                                                                                      {
+                                                                                                                          "Time":  300000,
+                                                                                                                          "Value":  70,
+                                                                                                                          "Interp":  2,
+                                                                                                                          "TangentMode":  0,
+                                                                                                                          "Arrive":  0,
+                                                                                                                          "Leave":  0
+                                                                                                                      }
+                                                                                                                  ]
+                                                                                                     }
+                                                                                                 ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                        }
+                                    ],
+                       "Tracks":  [
+                                      {
+                                          "Class":  "UMovieSceneFadeTrack",
+                                          "EvalDisabled":  false,
+                                          "Sections":  [
+                                                           {
+                                                               "Class":  "UMovieSceneFadeSection",
+                                                               "Active":  true,
+                                                               "Completion":  0,
+                                                               "FadeColor":  [
+                                                                                 0,
+                                                                                 0,
+                                                                                 0,
+                                                                                 1
+                                                                             ],
+                                                               "Channels":  [
+                                                                                {
+                                                                                    "Keys":  [
+                                                                                                 {
+                                                                                                     "Time":  0,
+                                                                                                     "Value":  1,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  10800,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  54000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  69600,
+                                                                                                     "Value":  1,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  82800,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  300000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 }
+                                                                                             ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                      },
+                                      {
+                                          "Class":  "UMovieSceneCameraOverlayTrack",
+                                          "EvalDisabled":  false,
+                                          "Sections":  [
+                                                           {
+                                                               "Class":  "UMovieSceneCameraOverlaySection",
+                                                               "Active":  true,
+                                                               "Completion":  0,
+                                                               "Channels":  [
+                                                                                {
+                                                                                    "Keys":  [
+                                                                                                 {
+                                                                                                     "Time":  0,
+                                                                                                     "Value":  0.125,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  277200,
+                                                                                                     "Value":  0.125,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  300000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 }
+                                                                                             ]
+                                                                                },
+                                                                                {
+                                                                                    "Keys":  [
+                                                                                                 {
+                                                                                                     "Time":  0,
+                                                                                                     "Value":  0.5,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  277200,
+                                                                                                     "Value":  0.44,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  300000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 }
+                                                                                             ]
+                                                                                },
+                                                                                {
+                                                                                    "Keys":  [
+                                                                                                 {
+                                                                                                     "Time":  0,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  25200,
+                                                                                                     "Value":  0.35,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  52800,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  300000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 }
+                                                                                             ]
+                                                                                },
+                                                                                {
+                                                                                    "Keys":  [
+                                                                                                 {
+                                                                                                     "Time":  0,
+                                                                                                     "Value":  0.03,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  277200,
+                                                                                                     "Value":  0.03,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 },
+                                                                                                 {
+                                                                                                     "Time":  300000,
+                                                                                                     "Value":  0,
+                                                                                                     "Interp":  2,
+                                                                                                     "TangentMode":  0,
+                                                                                                     "Arrive":  0,
+                                                                                                     "Leave":  0
+                                                                                                 }
+                                                                                             ]
+                                                                                },
+                                                                                {
+                                                                                    "Keys":  [
+
+                                                                                             ]
+                                                                                }
+                                                                            ]
+                                                           }
+                                                       ]
+                                      }
+                                  ],
+                       "CameraCutTrack":  {
+                                              "Class":  "UMovieSceneCameraCutTrack",
+                                              "EvalDisabled":  false,
+                                              "CanBlend":  false,
+                                              "BlendTime":  0,
+                                              "Sections":  [
+                                                               {
+                                                                   "Class":  "UMovieSceneCameraCutSection",
+                                                                   "Active":  true,
+                                                                   "Start":  0,
+                                                                   "End":  69600,
+                                                                   "Camera":  "11111111000000000000000000000001"
+                                                               },
+                                                               {
+                                                                   "Class":  "UMovieSceneCameraCutSection",
+                                                                   "Active":  true,
+                                                                   "Start":  69600,
+                                                                   "End":  134400,
+                                                                   "Camera":  "11111111000000000000000000000002"
+                                                               },
+                                                               {
+                                                                   "Class":  "UMovieSceneCameraCutSection",
+                                                                   "Active":  true,
+                                                                   "Start":  134400,
+                                                                   "End":  192000,
+                                                                   "Camera":  "11111111000000000000000000000003"
+                                                               },
+                                                               {
+                                                                   "Class":  "UMovieSceneCameraCutSection",
+                                                                   "Active":  true,
+                                                                   "Start":  192000,
+                                                                   "End":  242400,
+                                                                   "Camera":  "11111111000000000000000000000004"
+                                                               },
+                                                               {
+                                                                   "Class":  "UMovieSceneCameraCutSection",
+                                                                   "Active":  true,
+                                                                   "Start":  242400,
+                                                                   "End":  300000,
+                                                                   "Camera":  "11111111000000000000000000000005"
+                                                               }
+                                                           ]
+                                          }
+                   },
+    "BindingReferences":  [
+                              {
+                                  "Guid":  "11111111000000000000000000000001",
+                                  "Actor":  "IntroCam_01_Crane"
+                              },
+                              {
+                                  "Guid":  "11111111000000000000000000000002",
+                                  "Actor":  "IntroCam_02_Showdown"
+                              },
+                              {
+                                  "Guid":  "11111111000000000000000000000003",
+                                  "Actor":  "IntroCam_03_AE86Detail"
+                              },
+                              {
+                                  "Guid":  "11111111000000000000000000000004",
+                                  "Actor":  "IntroCam_04_Evo9Rear"
+                              },
+                              {
+                                  "Guid":  "11111111000000000000000000000005",
+                                  "Actor":  "IntroCam_05_LaunchTwoShot"
+                              }
+                          ]
+}
