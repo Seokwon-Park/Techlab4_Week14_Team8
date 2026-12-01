@@ -84,6 +84,7 @@ void DrawArcBand(ImDrawList* DrawList, const ImVec2& Center, float InnerR, float
 void DrawVehicleSpeedometerHUD(ImDrawList* DrawList, const ImVec2& ViewMin, const ImVec2& ViewMax,
 	const FVehicleHudTelemetry& T)
 {
+	if (T.bIntroPlaying) return;
 	const float ViewW = ViewMax.x - ViewMin.x;
 	const float ViewH = ViewMax.y - ViewMin.y;
 	if (ViewW < 260.0f || ViewH < 200.0f) return;
@@ -238,6 +239,56 @@ void DrawVehicleSpeedometerHUD(ImDrawList* DrawList, const ImVec2& ViewMin, cons
 	const ImVec2 HintPos(RightAnchorX - HintSz.x, SpeedPos.y + SpeedSz.y + 4.0f * S);
 	DrawList->AddText(Font, HintFontSize, {HintPos.x + 1.0f, HintPos.y + 1.0f}, IM_COL32(0, 0, 0, 175), HintBuf);
 	DrawList->AddText(Font, HintFontSize, HintPos, IM_COL32(195, 200, 212, 190), HintBuf);
+
+	// Race Start Countdown Overlay (3 -> 2 -> 1 -> GO!)
+	if (T.CountdownStage >= 0 && T.CountdownAlpha > 0.01f)
+	{
+		const float A = std::clamp(T.CountdownAlpha, 0.0f, 1.0f);
+		const float PopScale = std::clamp(T.CountdownScale, 0.8f, 2.0f);
+		const bool bGo = (T.CountdownStage == 0);
+		const char* MainText = bGo ? "GO!" : (T.CountdownStage == 3 ? "3" : (T.CountdownStage == 2 ? "2" : "1"));
+		const char* SubText = bGo ? "DOWNHILL BATTLE START" : "GET READY";
+
+		const ImVec2 BannerCenter(ViewMin.x + ViewW * 0.5f, ViewMin.y + ViewH * 0.36f);
+		const float RingR = (bGo ? 96.0f : 82.0f) * S * (0.90f + 0.10f * PopScale);
+
+		// Dark radial backdrop + glowing Initial D accent ring
+		DrawList->AddCircleFilled(BannerCenter, RingR * 1.18f, IM_COL32(8, 10, 16, static_cast<int32>(110.0f * A)), 48);
+		DrawList->AddCircleFilled(BannerCenter, RingR * 0.94f, IM_COL32(14, 16, 24, static_cast<int32>(165.0f * A)), 48);
+		const ImU32 RingGlowCol = bGo
+			? IM_COL32(255, 64, 96, static_cast<int32>(135.0f * A))
+			: IM_COL32(255, 192, 56, static_cast<int32>(115.0f * A));
+		const ImU32 RingCoreCol = bGo
+			? IM_COL32(255, 92, 124, static_cast<int32>(250.0f * A))
+			: IM_COL32(255, 218, 110, static_cast<int32>(240.0f * A));
+		DrawList->AddCircle(BannerCenter, RingR, RingGlowCol, 48, 8.0f * S);
+		DrawList->AddCircle(BannerCenter, RingR, RingCoreCol, 48, 2.8f * S);
+
+		// Giant scaled center countdown text
+		const float MainFontSize = (bGo ? 88.0f : 110.0f) * S * PopScale;
+		const ImVec2 MainSz = Font->CalcTextSizeA(MainFontSize, FLT_MAX, 0.0f, MainText);
+		const ImVec2 MainPos(BannerCenter.x - MainSz.x * 0.5f, BannerCenter.y - MainSz.y * 0.52f);
+		const ImU32 ShadowCol = IM_COL32(0, 0, 0, static_cast<int32>(220.0f * A));
+		const ImU32 TextGlowCol = bGo
+			? IM_COL32(255, 58, 96, static_cast<int32>(180.0f * A))
+			: IM_COL32(255, 175, 40, static_cast<int32>(155.0f * A));
+		const ImU32 CoreCol = bGo
+			? IM_COL32(255, 245, 248, static_cast<int32>(255.0f * A))
+			: IM_COL32(255, 248, 224, static_cast<int32>(255.0f * A));
+
+		DrawList->AddText(Font, MainFontSize, {MainPos.x + 4.0f * S, MainPos.y + 4.0f * S}, ShadowCol, MainText);
+		DrawList->AddText(Font, MainFontSize, {MainPos.x - 1.5f * S, MainPos.y}, TextGlowCol, MainText);
+		DrawList->AddText(Font, MainFontSize, {MainPos.x + 1.5f * S, MainPos.y}, TextGlowCol, MainText);
+		DrawList->AddText(Font, MainFontSize, MainPos, CoreCol, MainText);
+
+		// Crisp subtitle below the ring
+		const float SubFontSize = 15.5f * S;
+		const ImVec2 SubSz = Font->CalcTextSizeA(SubFontSize, FLT_MAX, 0.0f, SubText);
+		const ImVec2 SubPos(BannerCenter.x - SubSz.x * 0.5f, BannerCenter.y + RingR + 12.0f * S);
+		DrawList->AddText(Font, SubFontSize, {SubPos.x + 1.5f, SubPos.y + 1.5f}, IM_COL32(0, 0, 0, static_cast<int32>(210.0f * A)), SubText);
+		DrawList->AddText(Font, SubFontSize, SubPos,
+			bGo ? IM_COL32(255, 130, 155, static_cast<int32>(245.0f * A)) : IM_COL32(235, 238, 246, static_cast<int32>(225.0f * A)), SubText);
+	}
 }
 } // namespace
 
