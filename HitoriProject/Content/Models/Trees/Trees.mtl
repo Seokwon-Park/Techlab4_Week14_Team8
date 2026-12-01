@@ -1,0 +1,7 @@
+newmtl bark
+Kd 1 1 1
+map_Kd T_TreeBark.png
+
+newmtl leaves
+Kd 1 1 1
+map_Kd T_TreeLeaves.png
