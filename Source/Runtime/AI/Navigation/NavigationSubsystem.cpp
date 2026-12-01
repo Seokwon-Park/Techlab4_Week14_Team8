@@ -8,6 +8,8 @@
 #include "DetourNavMeshBuilder.h"
 #include "DetourAlloc.h"
 
+#include <chrono>
+
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainSubsystem.h"
 
@@ -20,7 +22,8 @@
 
 namespace
 {
-	rcConfig MakeRecastConfig(const float* Vertices, int VertexCount)
+	// 에이전트·해상도에서 나오는 값만 채운 설정 (범위와 격자 크기는 비어 있다)
+	rcConfig MakeBaseRecastConfig()
 	{
 		const FNavAgentProperties& Agent = GetDefaultNavAgent();
 		const FNavMeshResolution& Resolution = GetDefaultNavResolution();
@@ -43,7 +46,12 @@ namespace
 		Config.maxVertsPerPoly = DT_VERTS_PER_POLYGON;
 		Config.detailSampleDist = Config.cs * 6.0f;
 		Config.detailSampleMaxError = Config.ch;
+		return Config;
+	}
 
+	rcConfig MakeRecastConfig(const float* Vertices, int VertexCount)
+	{
+		rcConfig Config = MakeBaseRecastConfig();
 		rcCalcBounds(Vertices, VertexCount, Config.bmin, Config.bmax);
 		Config.bmin[1] -= Config.ch;
 		Config.bmax[1] += (Config.walkableHeight + 1) * Config.ch;
@@ -255,7 +263,14 @@ namespace
 		return true;
 	}
 
-	void CollectStaticMeshGeometry(const UWorld& World, TArray<float>& OutVertices, TArray<int>& OutIndices)
+	// 월드 XY 범위 두 개가 겹치는지 (Z는 보지 않는다)
+	bool OverlapsXY(const FBox& A, const FBox& B)
+	{
+		return A.Min.X <= B.Max.X && A.Max.X >= B.Min.X && A.Min.Y <= B.Max.Y && A.Max.Y >= B.Min.Y;
+	}
+
+	// Filter가 있으면 월드 AABB가 그 XY 범위와 겹치는 메시만 모은다 (부분 재빌드)
+	void CollectStaticMeshGeometry(const UWorld& World, TArray<float>& OutVertices, TArray<int>& OutIndices, const FBox* Filter = nullptr)
 	{
 		for (const ULevel* Level : World.GetLevels())
 		{
@@ -281,6 +296,11 @@ namespace
 
 					const UStaticMesh* Mesh = MeshComponent->GetStaticMesh();
 					if (!Mesh)
+					{
+						continue;
+					}
+
+					if (Filter && !OverlapsXY(MeshComponent->CalcBounds(), *Filter))
 					{
 						continue;
 					}
@@ -336,11 +356,34 @@ namespace
 		}
 	}
 
-	void AppendTerrainGeometry(const ATerrain& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices)
+	// Filter가 있으면 그 월드 XY 범위에 걸친 샘플만 넣는다 (부분 재빌드)
+	void AppendTerrainGeometry(const ATerrain& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices, const FBox* Filter = nullptr)
 	{
 		TArray<FVector> TerrainVertices;
 		TArray<uint32> TerrainIndices;
-		Terrain.GetLOD0Geometry(TerrainVertices, TerrainIndices);
+		if (Filter)
+		{
+			const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+			const FVector2 GridMin = Coords.WorldToGrid(Filter->Min);
+			const FVector2 GridMax = Coords.WorldToGrid(Filter->Max);
+			const int32 MinX = static_cast<int32>(std::floor(FMath::Min(GridMin.X, GridMax.X))) - 1;
+			const int32 MinY = static_cast<int32>(std::floor(FMath::Min(GridMin.Y, GridMax.Y))) - 1;
+			const int32 MaxX = static_cast<int32>(std::ceil(FMath::Max(GridMin.X, GridMax.X))) + 1;
+			const int32 MaxY = static_cast<int32>(std::ceil(FMath::Max(GridMin.Y, GridMax.Y))) + 1;
+			if (MaxX < 0 || MaxY < 0 || MinX >= Coords.SizeX || MinY >= Coords.SizeY)
+			{
+				return;   // 범위가 지형 밖
+			}
+			Terrain.GetLOD0GeometryInRegion(MinX, MinY, MaxX, MaxY, TerrainVertices, TerrainIndices);
+			if (TerrainIndices.Num() == 0)
+			{
+				return;
+			}
+		}
+		else
+		{
+			Terrain.GetLOD0Geometry(TerrainVertices, TerrainIndices);
+		}
 
 		if (TerrainVertices.Num() == 0 || TerrainIndices.Num() == 0 || TerrainIndices.Num() % 3 != 0)
 		{
@@ -371,6 +414,57 @@ namespace
 			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index]));
 			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index + 2]));
 			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index + 1]));
+		}
+	}
+
+	using FTileLayout = FNavigationSubsystem::FTileLayout;
+
+	// 타일 (X, Y) 하나를 빌드할 설정. 타일 칸 + 양쪽 Border만큼 넓힌 범위를 래스터화한다.
+	rcConfig MakeTileConfig(const rcConfig& Base, const FTileLayout& Layout, int X, int Y)
+	{
+		rcConfig TileConfig = Base;
+		TileConfig.tileSize = Layout.TileCells;
+		TileConfig.borderSize = Layout.BorderCells;
+		TileConfig.width = Layout.TileCells + 2 * Layout.BorderCells;
+		TileConfig.height = TileConfig.width;
+		TileConfig.bmin[0] = Layout.OriginX + X * Layout.TileSize - Layout.Border;
+		TileConfig.bmin[1] = Layout.MinY;
+		TileConfig.bmin[2] = Layout.OriginZ + Y * Layout.TileSize - Layout.Border;
+		TileConfig.bmax[0] = Layout.OriginX + (X + 1) * Layout.TileSize + Layout.Border;
+		TileConfig.bmax[1] = Layout.MaxY;
+		TileConfig.bmax[2] = Layout.OriginZ + (Y + 1) * Layout.TileSize + Layout.Border;
+		return TileConfig;
+	}
+
+	// 삼각형마다 그것이 걸치는 타일(Border 포함)에 넣는다. [FirstTileX..LastTileX] x [FirstTileY..LastTileY] 밖의 타일은 건너뛴다.
+	void BucketTriangles(const TArray<float>& Vertices, const TArray<int>& Indices, const FTileLayout& Layout,
+		int FirstTileX, int FirstTileY, int LastTileX, int LastTileY, std::vector<std::vector<int>>& OutTileTriangles)
+	{
+		OutTileTriangles.assign(static_cast<size_t>(Layout.TilesX) * Layout.TilesY, {});
+		for (int Index = 0; Index < Indices.Num(); Index += 3)
+		{
+			const float* A = &Vertices[Indices[Index] * 3];
+			const float* B = &Vertices[Indices[Index + 1] * 3];
+			const float* C = &Vertices[Indices[Index + 2] * 3];
+			const float MinX = FMath::Min(A[0], FMath::Min(B[0], C[0]));
+			const float MinZ = FMath::Min(A[2], FMath::Min(B[2], C[2]));
+			const float MaxX = FMath::Max(A[0], FMath::Max(B[0], C[0]));
+			const float MaxZ = FMath::Max(A[2], FMath::Max(B[2], C[2]));
+
+			const int FirstX = FMath::Max(FirstTileX, static_cast<int>(std::ceil((MinX - Layout.OriginX - Layout.Border) / Layout.TileSize)) - 1);
+			const int FirstY = FMath::Max(FirstTileY, static_cast<int>(std::ceil((MinZ - Layout.OriginZ - Layout.Border) / Layout.TileSize)) - 1);
+			const int LastX = FMath::Min(LastTileX, static_cast<int>(std::floor((MaxX - Layout.OriginX + Layout.Border) / Layout.TileSize)));
+			const int LastY = FMath::Min(LastTileY, static_cast<int>(std::floor((MaxZ - Layout.OriginZ + Layout.Border) / Layout.TileSize)));
+			for (int Y = FirstY; Y <= LastY; ++Y)
+			{
+				for (int X = FirstX; X <= LastX; ++X)
+				{
+					std::vector<int>& Bucket = OutTileTriangles[static_cast<size_t>(Y) * Layout.TilesX + X];
+					Bucket.push_back(Indices[Index]);
+					Bucket.push_back(Indices[Index + 1]);
+					Bucket.push_back(Indices[Index + 2]);
+				}
+			}
 		}
 	}
 }
@@ -460,18 +554,25 @@ void FNavigationSubsystem::BuildNavigation()
 
 	HTR_LOG(Info, "Navigation input: {} vertices, {} triangles, grid {} x {}", VertexCount, TriangleCount, Config.width, Config.height);
 
-	constexpr int TileCells = 64;
-	const int TilesX = (Config.width + TileCells - 1) / TileCells;
-	const int TilesY = (Config.height + TileCells - 1) / TileCells;
-	const float TileSize = TileCells * Config.cs;
-	const int BorderCells = Config.walkableRadius + 3;
-	const float Border = BorderCells * Config.cs;
+	FTileLayout NewLayout;
+	NewLayout.OriginX = Config.bmin[0];
+	NewLayout.OriginZ = Config.bmin[2];
+	NewLayout.MinY = Config.bmin[1];
+	NewLayout.MaxY = Config.bmax[1];
+	NewLayout.TileCells = 64;
+	NewLayout.TilesX = (Config.width + NewLayout.TileCells - 1) / NewLayout.TileCells;
+	NewLayout.TilesY = (Config.height + NewLayout.TileCells - 1) / NewLayout.TileCells;
+	NewLayout.TileSize = NewLayout.TileCells * Config.cs;
+	NewLayout.BorderCells = Config.walkableRadius + 3;
+	NewLayout.Border = NewLayout.BorderCells * Config.cs;
+	const int TilesX = NewLayout.TilesX;
+	const int TilesY = NewLayout.TilesY;
 	const int TileCount = TilesX * TilesY;
 
 	dtNavMeshParams MeshParams{};
 	rcVcopy(MeshParams.orig, Config.bmin);
-	MeshParams.tileWidth = TileSize;
-	MeshParams.tileHeight = TileSize;
+	MeshParams.tileWidth = NewLayout.TileSize;
+	MeshParams.tileHeight = NewLayout.TileSize;
 	MeshParams.maxTiles = TileCount;
 
 	int TileBits = 0;
@@ -487,59 +588,30 @@ void FNavigationSubsystem::BuildNavigation()
 		return;
 	}
 
-	std::vector<std::vector<int>> TileTriangles(TileCount);
-	for (int Index = 0; Index < Indices.Num(); Index += 3)
-	{
-		const float* A = &Vertices[Indices[Index] * 3];
-		const float* B = &Vertices[Indices[Index + 1] * 3];
-		const float* C = &Vertices[Indices[Index + 2] * 3];
-		const float MinX = FMath::Min(A[0], FMath::Min(B[0], C[0]));
-		const float MinZ = FMath::Min(A[2], FMath::Min(B[2], C[2]));
-		const float MaxX = FMath::Max(A[0], FMath::Max(B[0], C[0]));
-		const float MaxZ = FMath::Max(A[2], FMath::Max(B[2], C[2]));
+	std::vector<std::vector<int>> TileTriangles;
+	BucketTriangles(Vertices, Indices, NewLayout, 0, 0, TilesX - 1, TilesY - 1, TileTriangles);
 
-		const int FirstX = FMath::Max(0, static_cast<int>(std::ceil((MinX - Config.bmin[0] - Border) / TileSize)) - 1);
-		const int FirstY = FMath::Max(0, static_cast<int>(std::ceil((MinZ - Config.bmin[2] - Border) / TileSize)) - 1);
-		const int LastX = FMath::Min(TilesX - 1, static_cast<int>(std::floor((MaxX - Config.bmin[0] + Border) / TileSize)));
-		const int LastY = FMath::Min(TilesY - 1, static_cast<int>(std::floor((MaxZ - Config.bmin[2] + Border) / TileSize)));
-		for (int Y = FirstY; Y <= LastY; ++Y)
-		{
-			for (int X = FirstX; X <= LastX; ++X)
-			{
-				std::vector<int>& Bucket = TileTriangles[Y * TilesX + X];
-				Bucket.push_back(Indices[Index]);
-				Bucket.push_back(Indices[Index + 1]);
-				Bucket.push_back(Indices[Index + 2]);
-			}
-		}
-	}
-
-	FNavMeshDebugGeometry Geometry;
-	Geometry.Revision = DebugGeometry.Revision;
-	uint64 TotalBytes = 0;
+	// 타일별로 따로 담아 둔다. 나중에 일부 타일만 다시 만들 때 그 타일 몫만 바꿔 끼운다.
+	TArray<FNavMeshDebugGeometry> NewTileDebug;
+	TArray<uint64> NewTileBytes;
+	NewTileDebug.SetNum(TileCount);
+	NewTileBytes.SetNum(TileCount);
 	int TotalPolygons = 0;
 	int BuiltTiles = 0;
 	for (int Y = 0; Y < TilesY; ++Y)
 	{
 		for (int X = 0; X < TilesX; ++X)
 		{
-			const std::vector<int>& Bucket = TileTriangles[Y * TilesX + X];
+			const int TileIndex = Y * TilesX + X;
+			const std::vector<int>& Bucket = TileTriangles[TileIndex];
 			if (Bucket.empty())
 			{
 				continue;
 			}
 
-			rcConfig TileConfig = Config;
-			TileConfig.tileSize = TileCells;
-			TileConfig.borderSize = BorderCells;
-			TileConfig.width = TileCells + 2 * BorderCells;
-			TileConfig.height = TileConfig.width;
-			TileConfig.bmin[0] = Config.bmin[0] + X * TileSize - Border;
-			TileConfig.bmin[2] = Config.bmin[2] + Y * TileSize - Border;
-			TileConfig.bmax[0] = Config.bmin[0] + (X + 1) * TileSize + Border;
-			TileConfig.bmax[2] = Config.bmin[2] + (Y + 1) * TileSize + Border;
 			const int PreviousPolygons = TotalPolygons;
-			if (!BuildNavigationTile(TileConfig, Vertices, Bucket, X, Y, *Mesh, Geometry, TotalBytes, TotalPolygons))
+			if (!BuildNavigationTile(MakeTileConfig(Config, NewLayout, X, Y), Vertices, Bucket, X, Y, *Mesh,
+				NewTileDebug[TileIndex], NewTileBytes[TileIndex], TotalPolygons))
 			{
 				return;
 			}
@@ -565,9 +637,131 @@ void FNavigationSubsystem::BuildNavigation()
 
 	NavMesh.reset(Mesh.release());
 	NavQuery.reset(Query.release());
-	NavMeshDataBytes = TotalBytes;
-	DebugGeometry = std::move(Geometry);
-	HTR_LOG(Info, "Built tiled NavMesh: {}/{} tiles, {} polygons, {} bytes", BuiltTiles, TileCount, TotalPolygons, TotalBytes);
+	Layout = NewLayout;
+	TileDebug = std::move(NewTileDebug);
+	TileBytes = std::move(NewTileBytes);
+	MergeTileDebugGeometry();
+	HTR_LOG(Info, "Built tiled NavMesh: {}/{} tiles, {} polygons, {} bytes", BuiltTiles, TileCount, TotalPolygons, NavMeshDataBytes);
+}
+
+bool FNavigationSubsystem::RebuildTilesInBounds(const FBox& WorldBounds)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !NavMesh || !Layout.IsValid())
+	{
+		return false;
+	}
+
+	const auto StartTime = std::chrono::steady_clock::now();
+
+	// 월드 → Recast는 X, Y 부호가 뒤집혀서(X = -X, Z = -Y) 두 모서리의 min/max를 다시 고른다
+	const FVector CornerA = Unreal2RecastPoint(WorldBounds.Min);
+	const FVector CornerB = Unreal2RecastPoint(WorldBounds.Max);
+	const float MinX = FMath::Min(CornerA.X, CornerB.X);
+	const float MaxX = FMath::Max(CornerA.X, CornerB.X);
+	const float MinZ = FMath::Min(CornerA.Z, CornerB.Z);
+	const float MaxZ = FMath::Max(CornerA.Z, CornerB.Z);
+
+	// 바뀐 삼각형은 자기를 Border 안에 품는 타일 모두에 들어간다. 그 타일들이 다시 만들 대상이다.
+	const int FirstTileX = FMath::Max(0, static_cast<int>(std::floor((MinX - Layout.Border - Layout.OriginX) / Layout.TileSize)));
+	const int FirstTileY = FMath::Max(0, static_cast<int>(std::floor((MinZ - Layout.Border - Layout.OriginZ) / Layout.TileSize)));
+	const int LastTileX = FMath::Min(Layout.TilesX - 1, static_cast<int>(std::floor((MaxX + Layout.Border - Layout.OriginX) / Layout.TileSize)));
+	const int LastTileY = FMath::Min(Layout.TilesY - 1, static_cast<int>(std::floor((MaxZ + Layout.Border - Layout.OriginZ) / Layout.TileSize)));
+	if (FirstTileX > LastTileX || FirstTileY > LastTileY)
+	{
+		return true;   // 처음 빌드한 격자 밖
+	}
+
+	// 다시 만들 타일들이 래스터화하는 범위(Border 포함)에 걸친 입력만 모은다. Recast → 월드로 되돌린 XY 사각형
+	const float RegionMinX = Layout.OriginX + FirstTileX * Layout.TileSize - Layout.Border;
+	const float RegionMaxX = Layout.OriginX + (LastTileX + 1) * Layout.TileSize + Layout.Border;
+	const float RegionMinZ = Layout.OriginZ + FirstTileY * Layout.TileSize - Layout.Border;
+	const float RegionMaxZ = Layout.OriginZ + (LastTileY + 1) * Layout.TileSize + Layout.Border;
+	const FBox Filter{ FVector(-RegionMaxX, -RegionMaxZ, -FLT_MAX), FVector(-RegionMinX, -RegionMinZ, FLT_MAX) };
+
+	TArray<float> Vertices;
+	TArray<int> Indices;
+	CollectStaticMeshGeometry(*World, Vertices, Indices, &Filter);
+	if (const FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>())
+	{
+		if (const ATerrain* Terrain = TerrainSubsystem->GetTerrain())
+		{
+			AppendTerrainGeometry(*Terrain, Vertices, Indices, &Filter);
+		}
+	}
+
+	// 지형을 처음 빌드 때보다 높이거나 낮췄으면 높이 범위를 넓힌다 (넘은 부분이 잘리지 않게)
+	const rcConfig Base = MakeBaseRecastConfig();
+	if (Vertices.Num() >= 3)
+	{
+		float Bmin[3];
+		float Bmax[3];
+		rcCalcBounds(Vertices.GetData(), static_cast<int>(Vertices.Num() / 3), Bmin, Bmax);
+		Layout.MinY = FMath::Min(Layout.MinY, Bmin[1] - Base.ch);
+		Layout.MaxY = FMath::Max(Layout.MaxY, Bmax[1] + (Base.walkableHeight + 1) * Base.ch);
+	}
+
+	std::vector<std::vector<int>> TileTriangles;
+	BucketTriangles(Vertices, Indices, Layout, FirstTileX, FirstTileY, LastTileX, LastTileY, TileTriangles);
+
+	int RebuiltTiles = 0;
+	int Polygons = 0;
+	for (int Y = FirstTileY; Y <= LastTileY; ++Y)
+	{
+		for (int X = FirstTileX; X <= LastTileX; ++X)
+		{
+			// 옛 타일을 빼고 (데이터는 DT_TILE_FREE_DATA라 Detour가 지운다) 그 자리에 새로 만든다
+			if (const dtTileRef OldTile = NavMesh->getTileRefAt(X, Y, 0))
+			{
+				NavMesh->removeTile(OldTile, nullptr, nullptr);
+			}
+
+			const int TileIndex = Y * Layout.TilesX + X;
+			TileDebug[TileIndex] = {};
+			TileBytes[TileIndex] = 0;
+
+			const std::vector<int>& Bucket = TileTriangles[TileIndex];
+			if (Bucket.empty())
+			{
+				continue;
+			}
+			if (BuildNavigationTile(MakeTileConfig(Base, Layout, X, Y), Vertices, Bucket, X, Y, *NavMesh,
+				TileDebug[TileIndex], TileBytes[TileIndex], Polygons))
+			{
+				++RebuiltTiles;
+			}
+		}
+	}
+
+	MergeTileDebugGeometry();
+
+	const double Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - StartTime).count();
+	HTR_LOG(Info, "Rebuilt NavMesh tiles ({}..{}, {}..{}): {} tiles, {} polygons, {:.1f} ms",
+		FirstTileX, LastTileX, FirstTileY, LastTileY, RebuiltTiles, Polygons, Milliseconds);
+	return true;
+}
+
+void FNavigationSubsystem::MergeTileDebugGeometry()
+{
+	FNavMeshDebugGeometry Merged;
+	Merged.Revision = DebugGeometry.Revision + 1;   // B 오버레이가 바뀐 것을 알고 다시 굽는다
+	uint64 Bytes = 0;
+	for (int32 TileIndex = 0; TileIndex < TileDebug.Num(); ++TileIndex)
+	{
+		const FNavMeshDebugGeometry& Tile = TileDebug[TileIndex];
+		const uint32 VertexBase = static_cast<uint32>(Merged.Vertices.Num());
+		Merged.Vertices.Append(Tile.Vertices);
+		for (const uint32 Index : Tile.TriangleIndices)
+		{
+			Merged.TriangleIndices.Add(VertexBase + Index);
+		}
+		Merged.PolyEdges.Append(Tile.PolyEdges);
+		Merged.BoundaryEdges.Append(Tile.BoundaryEdges);
+		Merged.TilePortalEdges.Append(Tile.TilePortalEdges);
+		Bytes += TileBytes[TileIndex];
+	}
+	DebugGeometry = std::move(Merged);
+	NavMeshDataBytes = Bytes;
 }
 
 FNavPathResult FNavigationSubsystem::FindPath(const FVector& Start, const FVector& End) const
@@ -676,6 +870,9 @@ void FNavigationSubsystem::ClearNavigation()
 	NavQuery.reset();
 	NavMesh.reset();
 	NavMeshDataBytes = 0;
+	Layout = {};
+	TileDebug.Empty();
+	TileBytes.Empty();
 
 	const uint32 NextRevision = DebugGeometry.Revision + 1;
 	DebugGeometry = {};
