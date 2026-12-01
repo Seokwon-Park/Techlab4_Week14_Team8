@@ -2209,10 +2209,11 @@ void AVehiclePawn::Tick(float DeltaTime)
 		if (State.EngineAudio)
 		{
 			const float Rpm = State.SmoothedTelemetry.RpmRatio;
-			const float EngPitch = 0.56f + 1.72f * Rpm + (State.RawTelemetry.bBoosting ? 0.14f : 0.0f);
+			// Smooth, natural pitch curve for real recorded 4A-GE sample (0.62x idle -> 1.50x redline, never shrill!)
+			const float EngPitch = 0.62f + 0.88f * Rpm + (State.RawTelemetry.bBoosting ? 0.08f : 0.0f);
 			const float IntroAtten = (State.RacePhase == FVehiclePhysics::ERacePhase::IntroSequence) ? 0.25f : 1.0f;
 			const float EngVol = (0.22f + 0.34f * Rpm + (State.bPrevAccelerate ? 0.08f : 0.0f)) * IntroAtten;
-			State.EngineAudio->SetPitchMultiplier(PxClamp(EngPitch, 0.45f, 2.60f));
+			State.EngineAudio->SetPitchMultiplier(PxClamp(EngPitch, 0.55f, 1.65f));
 			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.05f, 0.70f) * EngineVolumeScale);
 		}
 		if (State.SkidAudio)
