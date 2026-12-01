@@ -10,12 +10,17 @@
 #include "Math/EngineMath.h"
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainSubsystem.h"
+#include "Terrain/HeightmapImporter.h"
+#include "Terrain/HeightmapExporter.h"
+#include "Core/Misc/Paths.h"
 #include "AI/Navigation/NavigationSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <format>
 
 namespace
 {
@@ -174,6 +179,93 @@ namespace
 		TArray<uint8> After;
 		const char* Description;
 	};
+}
+
+ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError)
+{
+	if (!World)
+	{
+		OutError = "No editor world";
+		return nullptr;
+	}
+	if (FindTerrain(World))
+	{
+		OutError = "This level already has a landscape (one per level)";
+		return nullptr;
+	}
+	for (TObjectIterator<ATerrain> It; It; ++It)
+		if (It->GetWorld() == World)
+		{
+			OutError = "This level already has a landscape actor (one per level)";
+			return nullptr;
+		}
+
+	FTerrainCoordinates Coords;
+	Coords.CellSize = std::max(Desc.CellSizeCm, 1.0f);
+	Coords.ZScale = std::max(Desc.ZScale, 1.0f);
+	Coords.ChunkQuads = Desc.ChunkQuads;
+
+	FString HeightPath;
+	if (Desc.bImport)
+	{
+		// 놓기 전에 파일을 먼저 읽어 본다 (실패하면 빈 액터를 남기지 않게)
+		HeightPath = Desc.HeightmapPath;
+		FHeightmapImportData Data;
+		if (!FHeightmapImporter::Import(HeightPath, Desc.ChunksX * Desc.ChunkQuads + 1, Desc.ChunksY * Desc.ChunkQuads + 1, Data, OutError) ||
+			!FHeightmapImporter::ValidateSize(Data.SizeX, Data.SizeY, Desc.ChunkQuads, OutError))
+			return nullptr;
+		Coords.SizeX = Data.SizeX;
+		Coords.SizeY = Data.SizeY;
+	}
+	else
+	{
+		Coords.SizeX = Desc.ChunksX * Desc.ChunkQuads + 1;
+		Coords.SizeY = Desc.ChunksY * Desc.ChunkQuads + 1;
+		if (!FHeightmapImporter::ValidateSize(Coords.SizeX, Coords.SizeY, Desc.ChunkQuads, OutError))
+			return nullptr;
+
+		// 새 폴더 Content/Terrain/Landscape, 있으면 Landscape_1, _2 ...
+		FString Folder;
+		for (int32 Suffix = 0; Suffix < 1000; ++Suffix)
+		{
+			const FString Candidate = Suffix == 0 ? FString("Content/Terrain/Landscape") : std::format("Content/Terrain/Landscape_{}", Suffix);
+			if (!std::filesystem::exists(FPaths::FromUtf8(Candidate)))
+			{
+				Folder = Candidate;
+				break;
+			}
+		}
+		std::error_code Error;
+		if (Folder.empty() || !std::filesystem::create_directories(FPaths::FromUtf8(Folder), Error))
+		{
+			OutError = std::format("Cannot create a folder under Content/Terrain ({})", Error.message());
+			return nullptr;
+		}
+
+		// 평평한 지형: 모든 샘플이 TERRAIN_HEIGHT_MID = 높이 0 (액터 위치의 Z)
+		TArray<uint16> Flat;
+		Flat.SetNum(Coords.SizeX * Coords.SizeY);
+		std::fill(Flat.begin(), Flat.end(), static_cast<uint16>(TERRAIN_HEIGHT_MID));
+		HeightPath = Folder + "/Height.png";
+		if (!FHeightmapExporter::Export(HeightPath, Coords.SizeX, Coords.SizeY, Flat, OutError))
+			return nullptr;
+	}
+
+	FTransform Transform = FTransform::Identity;
+	Transform.Location = Desc.LocationCm * CmToWorld;
+	ATerrain* Terrain = Cast<ATerrain>(World->SpawnActor(ATerrain::StaticClass(), NAME_None, &Transform));
+	if (!Terrain)
+	{
+		OutError = "SpawnActor(ATerrain) failed";
+		return nullptr;
+	}
+	if (!Terrain->InitializeLandscape(HeightPath, Coords, Desc.bImport ? Desc.SplatMapPath : FString()))
+	{
+		OutError = std::format("Cannot load '{}' (see Output Log)", HeightPath);
+		return Terrain;   // 액터는 남는다. Details에서 경로를 고치거나 지우면 된다
+	}
+	HTR_LOG(Info, "Landscape created: {} ({}x{} samples, '{}')", Terrain->GetName(), Coords.SizeX, Coords.SizeY, HeightPath);
+	return Terrain;
 }
 
 ATerrain* FLandscapeEdMode::FindTerrain(UWorld* World)

@@ -151,6 +151,22 @@ bool ATerrain::SaveHeightmapIfModified(FString& OutError)
 	return true;
 }
 
+bool ATerrain::InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap)
+{
+	HeightmapPath = InHeightmapPath;
+	Coordinates = InCoordinates;
+	Material.SplatMap = InSplatMap;
+	if (!LoadHeightmap())
+		return false;
+	BuildRenderResources();
+	if (CollisionComponent)
+		CollisionComponent->RecreatePhysicsState();
+	if (UWorld* World = GetWorld())
+		if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
+			Subsystem->RegisterTerrain(this);
+	return true;
+}
+
 bool ATerrain::BeginSplatEdit(FString& OutError)
 {
 	if (!HasHeightData() || !TerrainMaterial.IsLoaded())

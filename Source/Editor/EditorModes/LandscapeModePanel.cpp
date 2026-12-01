@@ -1,6 +1,12 @@
 #include "EnginePCH.h"
 #include "Editor/EditorModes/LandscapeModePanel.h"
 
+#include "Editor/EditorModes/LandscapeEdMode.h"
+#include "Editor/HitoriEd/Editor.h"
+#include "Editor/HitoriEd/EditorEngine.h"
+#include "Editor/HitoriEd/LevelUndoHistory.h"
+#include "Terrain/Terrain.h"
+
 #include <format>
 
 using namespace ModeToolkitUI;
@@ -139,7 +145,7 @@ void FLandscapeModePanel::DrawManageTab()
 			}
 			RowLabel("Location");
 			ImGui::DragFloat3("##Location", NewLocation, 10.0f, 0.0f, 0.0f, "%.1f");
-			RowLabel("Scale", "X/Y = cell size (cm), Z = height scale. Same as ATerrain Coordinates");
+			RowLabel("Scale", "X = cell size (cm, Y uses the same), Z = height scale. Same as ATerrain Coordinates");
 			ImGui::DragFloat3("##Scale", NewScale, 1.0f, 1.0f, 10000.0f, "%.1f");
 
 			constexpr const char* SectionSizes[] = { "16x16 Quads", "32x32 Quads", "64x64 Quads", "128x128 Quads" };
@@ -165,11 +171,50 @@ void FLandscapeModePanel::DrawManageTab()
 		ImGui::Button("Fill World", ImVec2(ButtonW, 0.0f));
 		NotImplementedTooltip();
 		ImGui::SameLine();
+		const bool bCanEdit = GEditor && GEditor->GetEditorWorld() && !GEditor->IsPlaying();
+		ImGui::BeginDisabled(!bCanEdit);
 		ImGui::PushStyleColor(ImGuiCol_Button, AccentColor());
-		ImGui::Button(NewSource == 0 ? "Create" : "Import", ImVec2(ButtonW, 0.0f));
+		const bool bCreate = ImGui::Button(NewSource == 0 ? "Create" : "Import", ImVec2(ButtonW, 0.0f));
 		ImGui::PopStyleColor();
-		NotImplementedTooltip();
+		ImGui::EndDisabled();
+		ImGui::SetItemTooltip(bCanEdit ? "Place a new landscape actor (one per level)" : "Stop Play first");
+		if (bCreate)
+			CreateLandscape();
+
+		if (!ManageStatus.empty())
+		{
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextColored(bManageStatusError ? ImVec4(0.95f, 0.45f, 0.4f, 1.0f) : ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", ManageStatus.c_str());
+			ImGui::PopTextWrapPos();
+		}
 	}
+}
+
+void FLandscapeModePanel::CreateLandscape()
+{
+	FLandscapeEdMode::FNewLandscapeDesc Desc;
+	Desc.bImport = NewSource == 1;
+	Desc.HeightmapPath = ImportPath;
+	Desc.SplatMapPath = ImportSplatPath;
+	Desc.LocationCm = FVector(NewLocation[0], NewLocation[1], NewLocation[2]);
+	Desc.CellSizeCm = NewScale[0];   // 우리 지형은 X/Y 간격이 하나라 X를 쓴다
+	Desc.ZScale = NewScale[2];
+	Desc.ChunkQuads = 16 << NewSectionSizeIndex;
+	Desc.ChunksX = NewComponentCount[0];
+	Desc.ChunksY = NewComponentCount[1];
+
+	FString Error;
+	ATerrain* Terrain = FLandscapeEdMode::CreateLandscape(GEditor->GetEditorWorld(), Desc, Error);
+	if (Terrain)
+	{
+		GEditor->SelectNone(false);
+		GEditor->SelectActor(Terrain, true, true);
+		FLevelUndoHistory::MarkDirty();   // 프레임 끝에 "Level Edit" 한 단계로 (Ctrl+Z로 지울 수 있다)
+	}
+	bManageStatusError = !Terrain || !Error.empty();
+	ManageStatus = !Error.empty() ? Error : std::format("Created {}. Switch to Sculpt or Paint to edit it.", Terrain->GetName());
+	if (!bManageStatusError)
+		Tab = static_cast<int>(ETab::Sculpt);
 }
 
 void FLandscapeModePanel::DrawSculptTab()

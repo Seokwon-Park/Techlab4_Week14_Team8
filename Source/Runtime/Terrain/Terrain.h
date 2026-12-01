@@ -101,6 +101,10 @@ public:
 	bool SaveSplatMapIfModified(FString& OutError);
 	const FString& GetSplatMapPath() const { return Material.SplatMap; }
 
+	// [B] Landscape 모드 Manage > New. 방금 놓은 지형에 하이트맵 경로·좌표·SplatMap을 정하고,
+	// 레벨 로드(FTerrainSubsystem::OnLevelLoad)가 하던 일(읽기 → 청크 → 충돌)을 바로 한다. 레벨에 지형이 없었으면 서브시스템에 등록한다.
+	bool InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap);
+
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
 	void Release();
