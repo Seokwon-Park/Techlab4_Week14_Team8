@@ -12,6 +12,7 @@ public:
 
 	void UpdateRenderState() override;
 	bool HasDynamicMeshElements() const override { return true; }
+	bool HasDynamicShadowElements() const override { return RenderState != nullptr; }
 
 	void GetDynamicMeshElements(FRenderQueue& Queue, const FViewContext& View) override;
 private:

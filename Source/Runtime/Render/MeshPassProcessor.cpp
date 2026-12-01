@@ -378,13 +378,17 @@ bool FMeshPassProcessor::Build(const TArray<FPrimitiveSceneProxy*>& ShadowMeshes
 	FRenderQueue DynamicPackets;
 	for (FPrimitiveSceneProxy* Proxy : ShadowMeshes)
 	{
-		if (!Proxy || !Proxy->GetRenderState())
+		if (!Proxy || (Proxy->GetMesh() && !Proxy->GetRenderState()))
 			continue;
 
-		if (!Proxy->GetMesh() && Proxy->HasDynamicMeshElements())
+		if (!Proxy->GetMesh())
 		{
+			if (!Proxy->HasDynamicShadowElements())
+				continue;
 			DynamicPackets.Reset();
-			Proxy->GetDynamicMeshElements(DynamicPackets, FViewContext());
+			FViewContext ShadowView;
+			ShadowView.bShadowPass = true; // 뷰 정보가 없다는 표시. 지형은 이걸 보고 컬링·LOD 계산을 건너뛴다
+			Proxy->GetDynamicMeshElements(DynamicPackets, ShadowView);
 			for (const FRenderPacket& Packet : DynamicPackets)
 			{
 				// 그림자는 메시 정점(Local, GPU 스킨)만 그린다. 파티클 스트림은 깊이 셰이더 입력과 맞지 않고,
