@@ -12,7 +12,6 @@ class dtNavMeshQuery;
 class FNavigationSubsystem : public FWorldSubsystem
 {
 public:
-	// NavBounds가 있으면 빌드 또는 캐시 로드, 디버그 지오메트리 생성
 	void OnLevelLoad(const FLevelLoadContext& Context) override;
 	// 진행 중 경로 취소 → dtFreeNavMeshQuery → dtFreeNavMesh
 	void OnLevelUnload() override;
@@ -29,12 +28,12 @@ public:
 	// findNearestPoly → findPath → findStraightPath
 	FNavPathResult FindPath(const FVector& Start, const FVector& End) const;
 
-	// B가 오버레이로 그린다. NavMesh가 없으면 nullptr
 	const FNavMeshDebugGeometry* GetDebugGeometry() const;
 
 	uint32 GetNavigationRevision() const { return DebugGeometry.Revision; }
 
 private:
+	bool CopyBuiltNavigationFrom(const FNavigationSubsystem& Source);
 	static void FreeNavMesh(dtNavMesh* Mesh);
 	static void FreeNavQuery(dtNavMeshQuery* Query);
 	void ClearNavigation();
