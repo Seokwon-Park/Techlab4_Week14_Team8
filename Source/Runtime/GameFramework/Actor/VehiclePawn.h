@@ -30,6 +30,17 @@ struct FVehicleHudTelemetry
 	int32 CountdownStage = -1; // -1=none, 3/2/1=countdown, 0=GO!
 	float CountdownAlpha = 0.0f;
 	float CountdownScale = 1.0f;
+	// Bottom-left Touge Minimap telemetry (Player & Rival positions + race status)
+	bool bHasMinimap = false;
+	float PlayerPosX = 0.0f;
+	float PlayerPosY = 0.0f;
+	float PlayerYawRad = 0.0f;
+	bool bHasRivalPos = false;
+	float RivalPosX = 0.0f;
+	float RivalPosY = 0.0f;
+	float RaceElapsedSec = 0.0f;
+	bool bPlayerLeading = true;
+	float RivalGapMeters = 0.0f;
 };
 
 UCLASS()

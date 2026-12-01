@@ -51,6 +51,84 @@ void FUIDrawList::AddRect(const FUIRect& Rect, const FLinearColor& Color)
 	AddQuad(Rect.X, Rect.Y, Rect.X + Rect.W, Rect.Y + Rect.H, 0, 0, 0, 0, Color, EUIDrawMode::Solid, nullptr, 0.0f);
 }
 
+void FUIDrawList::AddTriangle(const FVector2& P0, const FVector2& P1, const FVector2& P2, const FLinearColor& Color)
+{
+	FUIDrawBatch* Batch = Batches.IsEmpty() ? nullptr : &Batches.Last();
+	if (!Batch)
+	{
+		Batches.Add({ nullptr, 0.0f, static_cast<uint32>(Indices.Num()), 0 });
+		Batch = &Batches.Last();
+	}
+	const uint32 Base = static_cast<uint32>(Vertices.Num());
+	const float M = static_cast<float>(EUIDrawMode::Solid);
+	Vertices.Add({ P0, FVector2(0, 0), Color, M });
+	Vertices.Add({ P1, FVector2(0, 0), Color, M });
+	Vertices.Add({ P2, FVector2(0, 0), Color, M });
+	Indices.Add(Base + 0); Indices.Add(Base + 1); Indices.Add(Base + 2);
+	Batch->IndexCount += 3;
+}
+
+void FUIDrawList::AddLine(const FVector2& A, const FVector2& B, float Thickness, const FLinearColor& Color)
+{
+	const float Dx = B.X - A.X;
+	const float Dy = B.Y - A.Y;
+	const float Len = std::sqrt(Dx * Dx + Dy * Dy);
+	if (Len < 1e-4f || Thickness <= 0.0f) return;
+	const float HalfT = Thickness * 0.5f;
+	const float Nx = (-Dy / Len) * HalfT;
+	const float Ny = ( Dx / Len) * HalfT;
+	const FVector2 P0(A.X + Nx, A.Y + Ny);
+	const FVector2 P1(B.X + Nx, B.Y + Ny);
+	const FVector2 P2(B.X - Nx, B.Y - Ny);
+	const FVector2 P3(A.X - Nx, A.Y - Ny);
+	AddTriangle(P0, P1, P2, Color);
+	AddTriangle(P0, P2, P3, Color);
+}
+
+void FUIDrawList::AddCircleFilled(const FVector2& Center, float Radius, const FLinearColor& Color, int32 Segments)
+{
+	if (Radius <= 0.0f || Segments < 3) return;
+	constexpr float TwoPi = 6.28318530718f;
+	for (int32 i = 0; i < Segments; ++i)
+	{
+		const float A0 = TwoPi * static_cast<float>(i) / static_cast<float>(Segments);
+		const float A1 = TwoPi * static_cast<float>(i + 1) / static_cast<float>(Segments);
+		AddTriangle(
+			Center,
+			FVector2(Center.X + std::cos(A0) * Radius, Center.Y + std::sin(A0) * Radius),
+			FVector2(Center.X + std::cos(A1) * Radius, Center.Y + std::sin(A1) * Radius),
+			Color);
+	}
+}
+
+void FUIDrawList::AddArcBand(const FVector2& Center, float InnerR, float OuterR, float StartRad, float EndRad,
+	const FLinearColor& Color, int32 Segments)
+{
+	if (Segments < 1 || OuterR <= InnerR) return;
+	for (int32 i = 0; i < Segments; ++i)
+	{
+		const float T0 = static_cast<float>(i) / static_cast<float>(Segments);
+		const float T1 = static_cast<float>(i + 1) / static_cast<float>(Segments);
+		const float A0 = StartRad + (EndRad - StartRad) * T0;
+		const float A1 = StartRad + (EndRad - StartRad) * T1;
+		const float C0 = std::cos(A0), S0 = std::sin(A0);
+		const float C1 = std::cos(A1), S1 = std::sin(A1);
+		const FVector2 P0(Center.X + C0 * InnerR, Center.Y + S0 * InnerR);
+		const FVector2 P1(Center.X + C0 * OuterR, Center.Y + S0 * OuterR);
+		const FVector2 P2(Center.X + C1 * OuterR, Center.Y + S1 * OuterR);
+		const FVector2 P3(Center.X + C1 * InnerR, Center.Y + S1 * InnerR);
+		AddTriangle(P0, P1, P2, Color);
+		AddTriangle(P0, P2, P3, Color);
+	}
+}
+
+void FUIDrawList::AddArc(const FVector2& Center, float Radius, float StartRad, float EndRad, float Thickness,
+	const FLinearColor& Color, int32 Segments)
+{
+	const float HalfT = Thickness * 0.5f;
+	AddArcBand(Center, std::max(0.0f, Radius - HalfT), Radius + HalfT, StartRad, EndRad, Color, Segments);
+}
+
 void FUIDrawList::AddImage(const FUIRect& Rect, UTexture2D* Texture, const FLinearColor& Tint)
 {
 	AddQuad(Rect.X, Rect.Y, Rect.X + Rect.W, Rect.Y + Rect.H, 0, 0, 1, 1, Tint, EUIDrawMode::Texture, Texture, 0.0f);
