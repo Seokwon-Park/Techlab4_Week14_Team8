@@ -14,6 +14,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Core/EngineString.h"
 #include "Math/Vector.h"
 
 class ATerrain;
@@ -40,6 +41,23 @@ public:
 	// 매 프레임. 요청이 있고 획이 없는 채로 잠깐 지나면 합친 범위에 걸친 타일만 다시 만든다
 	// (UE의 Update Navigation Automatically + dirty area. 전체를 다시 만들지 않아서 획마다 멈추지 않는다)
 	void TickNavigationRebuild(UWorld* World, float DeltaTime);
+
+	// Manage > New Landscape 한 번에 필요한 값 (UE New Landscape 패널과 같은 단위: cm)
+	struct FNewLandscapeDesc
+	{
+		bool bImport = false;        // false = 평평한 새 하이트맵을 만든다, true = HeightmapPath 파일을 쓴다
+		FString HeightmapPath;       // bImport일 때
+		FString SplatMapPath;        // bImport일 때 (비워도 된다)
+		FVector LocationCm = FVector::ZeroVector;
+		float CellSizeCm = 100.0f;   // UE Scale X/Y
+		float ZScale = 100.0f;       // UE Scale Z
+		int32 ChunkQuads = 64;       // Section Size
+		int32 ChunksX = 8;           // Number of Components
+		int32 ChunksY = 8;
+	};
+	// 지형 액터를 놓고 바로 그릴 수 있게 만든다. 새로 만들면 Content/Terrain/Landscape[_N]/Height.png를 쓴다.
+	// 레벨에 이미 지형이 있으면 만들지 않는다 (공유 계약: 레벨당 지형 하나). 실패하면 nullptr과 OutError
+	static ATerrain* CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError);
 
 private:
 	static ATerrain* FindTerrain(UWorld* World);

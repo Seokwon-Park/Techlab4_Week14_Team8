@@ -1,5 +1,6 @@
 // Source/Editor/EditorModes/LandscapeModePanel.h
-// UE5 Landscape 모드 툴킷 패널 (Shift+2). 지금은 UI만 있다: 도구를 고르고 값을 바꿀 수 있지만 지형에는 아직 적용하지 않는다.
+// UE5 Landscape 모드 툴킷 패널 (Shift+2). 값만 들고, 실제 편집은 FLandscapeEdMode가 한다.
+// 동작하는 것: Manage > New(Create/Import), Sculpt(Sculpt/Smooth/Flatten), Paint(Paint/Smooth/Flatten). 나머지는 UI만.
 // 탭 구성은 UE5와 같다: Manage(새 지형·컴포넌트 관리) / Sculpt(높이 브러시) / Paint(Splat 레이어 칠하기).
 #pragma once
 
@@ -44,6 +45,8 @@ private:
 	void DrawPaintTab();
 
 	void DrawBrushSections(bool bShowClay);
+	// Manage > New의 Create / Import 버튼
+	void CreateLandscape();
 	void DrawSculptToolSettings();
 	void DrawEditLayers();
 	void DrawTargetLayerItem(const char* Id, EEditorIcon Icon, ImU32 Tint, const char* Name, const char* Detail, bool bSelected);
@@ -90,4 +93,8 @@ private:
 	char ImportSplatPath[260] = "Content/Terrain/TerrainA/Splat.png";
 
 	bool bEditLayersOpen = false;
+
+	// Create / Import 결과 한 줄 (성공 초록, 실패 빨강)
+	FString ManageStatus;
+	bool bManageStatusError = false;
 };
