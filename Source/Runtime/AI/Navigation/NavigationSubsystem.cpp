@@ -86,9 +86,28 @@ namespace
 		return Config;
 	}
 
-	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const std::vector<int>& Indices,
-		int TileX, int TileY, dtNavMesh& Mesh, FNavMeshDebugGeometry& DebugGeometry, uint64& TotalBytes, int& TotalPolygons)
+	struct FBuiltNavigationTile
 	{
+		std::unique_ptr<unsigned char, decltype(&dtFree)> Data{ nullptr, dtFree };
+		int DataSize = 0;
+		int PolygonCount = 0;
+		FNavMeshDebugGeometry DebugGeometry;
+	};
+
+	bool RegisterNavigationTile(dtNavMesh& Mesh, FBuiltNavigationTile& Tile)
+	{
+		if (dtStatusFailed(Mesh.addTile(Tile.Data.get(), Tile.DataSize, DT_TILE_FREE_DATA, 0, nullptr)))
+		{
+			return false;
+		}
+		Tile.Data.release();
+		return true;
+	}
+
+	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const std::vector<int>& Indices,
+		int TileX, int TileY, FBuiltNavigationTile& Tile)
+	{
+		FNavMeshDebugGeometry& DebugGeometry = Tile.DebugGeometry;
 		const FNavAgentProperties& Agent = GetDefaultNavAgent();
 		const int VertexCount = static_cast<int>(Vertices.Num() / 3);
 		const int TriangleCount = static_cast<int>(Indices.size() / 3);
@@ -209,11 +228,9 @@ namespace
 			return Fail("Detour mesh data");
 		}
 
-		if (dtStatusFailed(Mesh.addTile(Data, DataSize, DT_TILE_FREE_DATA, 0, nullptr)))
-		{
-			dtFree(Data);
-			return Fail("Detour tile registration");
-		}
+		Tile.Data.reset(Data);
+		Tile.DataSize = DataSize;
+		Tile.PolygonCount = Polygons->npolys;
 
 		// 오버레이는 DetailMesh로 만든다 (UE FRecastDebugGeometry와 같다).
 		// PolyMesh 폴리곤은 한 변이 maxEdgeLen(12m)까지 평평하게 이어져서, 언덕 위에서는 지형 속에 묻힌다.
@@ -314,8 +331,6 @@ namespace
 			}
 		}
 
-		TotalBytes += static_cast<uint64>(DataSize);
-		TotalPolygons += Polygons->npolys;
 		return true;
 	}
 
@@ -641,8 +656,6 @@ void FNavigationSubsystem::GetStats(FWorldSubsystemStats& Out) const
 
 void FNavigationSubsystem::BuildNavigation()
 {
-	ClearNavigation();
-
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -663,6 +676,7 @@ void FNavigationSubsystem::BuildNavigation()
 
 	if (Indices.Num() == 0)
 	{
+		ClearNavigation();
 		HTR_LOG(Info, "Navigation build skipped. No input triangles.");
 		return;
 	}
@@ -733,21 +747,31 @@ void FNavigationSubsystem::BuildNavigation()
 				continue;
 			}
 
-			const int PreviousPolygons = TotalPolygons;
-			if (!BuildNavigationTile(MakeTileConfig(Config, NewLayout, X, Y), Vertices, Bucket, X, Y, *Mesh,
-				NewTileDebug[TileIndex], NewTileBytes[TileIndex], TotalPolygons))
+			FBuiltNavigationTile Tile;
+			if (!BuildNavigationTile(MakeTileConfig(Config, NewLayout, X, Y), Vertices, Bucket, X, Y, Tile))
 			{
 				return;
 			}
-			if (TotalPolygons > PreviousPolygons)
+			if (!Tile.Data)
 			{
-				++BuiltTiles;
+				continue;
 			}
+
+			if (!RegisterNavigationTile(*Mesh, Tile))
+			{
+				HTR_LOG(Warning, "NavMesh tile registration failed at ({}, {})", X, Y);
+				return;
+			}
+			NewTileDebug[TileIndex] = std::move(Tile.DebugGeometry);
+			NewTileBytes[TileIndex] = Tile.DataSize;
+			TotalPolygons += Tile.PolygonCount;
+			++BuiltTiles;
 		}
 	}
 
 	if (BuiltTiles == 0)
 	{
+		ClearNavigation();
 		HTR_LOG(Info, "Navigation build skipped. No walkable polygons.");
 		return;
 	}
@@ -759,8 +783,8 @@ void FNavigationSubsystem::BuildNavigation()
 		return;
 	}
 
-	NavMesh.reset(Mesh.release());
 	NavQuery.reset(Query.release());
+	NavMesh.reset(Mesh.release());
 	Layout = NewLayout;
 	TileDebug = std::move(NewTileDebug);
 	TileBytes = std::move(NewTileBytes);
@@ -816,13 +840,14 @@ bool FNavigationSubsystem::RebuildTilesInBounds(const FBox& WorldBounds)
 
 	// 지형을 처음 빌드 때보다 높이거나 낮췄으면 높이 범위를 넓힌다 (넘은 부분이 잘리지 않게)
 	const rcConfig Base = MakeBaseRecastConfig();
+	FTileLayout NewLayout = Layout;
 	if (Vertices.Num() >= 3)
 	{
 		float Bmin[3];
 		float Bmax[3];
 		rcCalcBounds(Vertices.GetData(), static_cast<int>(Vertices.Num() / 3), Bmin, Bmax);
-		Layout.MinY = FMath::Min(Layout.MinY, Bmin[1] - Base.ch);
-		Layout.MaxY = FMath::Max(Layout.MaxY, Bmax[1] + (Base.walkableHeight + 1) * Base.ch);
+		NewLayout.MinY = FMath::Min(Layout.MinY, Bmin[1] - Base.ch);
+		NewLayout.MaxY = FMath::Max(Layout.MaxY, Bmax[1] + (Base.walkableHeight + 1) * Base.ch);
 	}
 
 	std::vector<std::vector<int>> TileTriangles;
@@ -830,39 +855,89 @@ bool FNavigationSubsystem::RebuildTilesInBounds(const FBox& WorldBounds)
 
 	int RebuiltTiles = 0;
 	int Polygons = 0;
+	bool bChanged = false;
+	bool bSucceeded = true;
 	for (int Y = FirstTileY; Y <= LastTileY; ++Y)
 	{
 		for (int X = FirstTileX; X <= LastTileX; ++X)
 		{
-			// 옛 타일을 빼고 (데이터는 DT_TILE_FREE_DATA라 Detour가 지운다) 그 자리에 새로 만든다
-			if (const dtTileRef OldTile = NavMesh->getTileRefAt(X, Y, 0))
+			const int TileIndex = Y * Layout.TilesX + X;
+			const std::vector<int>& Bucket = TileTriangles[TileIndex];
+			FBuiltNavigationTile Tile;
+			if (!Bucket.empty() &&
+				!BuildNavigationTile(MakeTileConfig(Base, NewLayout, X, Y), Vertices, Bucket, X, Y, Tile))
 			{
-				NavMesh->removeTile(OldTile, nullptr, nullptr);
+				bSucceeded = false;
+				continue;
 			}
 
-			const int TileIndex = Y * Layout.TilesX + X;
-			TileDebug[TileIndex] = {};
-			TileBytes[TileIndex] = 0;
-
-			const std::vector<int>& Bucket = TileTriangles[TileIndex];
-			if (Bucket.empty())
+			const dtTileRef OldRef = NavMesh->getTileRefAt(X, Y, 0);
+			if (!OldRef && !Tile.Data)
 			{
 				continue;
 			}
-			if (BuildNavigationTile(MakeTileConfig(Base, Layout, X, Y), Vertices, Bucket, X, Y, *NavMesh,
-				TileDebug[TileIndex], TileBytes[TileIndex], Polygons))
+
+			std::unique_ptr<unsigned char, decltype(&dtFree)> OldData(nullptr, dtFree);
+			int OldSize = 0;
+			if (OldRef)
 			{
-				++RebuiltTiles;
+				if (Tile.Data)
+				{
+					const dtMeshTile* OldTile = NavMesh->getTileByRef(OldRef);
+					OldSize = OldTile->dataSize;
+					OldData.reset(static_cast<unsigned char*>(dtAlloc(OldSize, DT_ALLOC_PERM)));
+					if (!OldData)
+					{
+						HTR_LOG(Warning, "NavMesh could not back up tile ({}, {})", X, Y);
+						bSucceeded = false;
+						continue;
+					}
+					std::memcpy(OldData.get(), OldTile->data, OldSize);
+				}
+				if (dtStatusFailed(NavMesh->removeTile(OldRef, nullptr, nullptr)))
+				{
+					HTR_LOG(Warning, "NavMesh could not remove tile ({}, {})", X, Y);
+					bSucceeded = false;
+					continue;
+				}
 			}
+
+			if (Tile.Data && !RegisterNavigationTile(*NavMesh, Tile))
+			{
+				HTR_LOG(Warning, "NavMesh tile registration failed at ({}, {})", X, Y);
+				bSucceeded = false;
+				if (!OldData)
+				{
+					continue;
+				}
+
+				if (dtStatusSucceed(NavMesh->addTile(OldData.get(), OldSize, DT_TILE_FREE_DATA, OldRef, nullptr)))
+				{
+					OldData.release();
+					continue;
+				}
+				HTR_LOG(Error, "NavMesh could not restore tile ({}, {})", X, Y);
+				Tile = FBuiltNavigationTile{};
+			}
+
+			TileDebug[TileIndex] = std::move(Tile.DebugGeometry);
+			TileBytes[TileIndex] = Tile.DataSize;
+			Polygons += Tile.PolygonCount;
+			RebuiltTiles += Tile.PolygonCount > 0 ? 1 : 0;
+			bChanged = true;
 		}
 	}
 
-	MergeTileDebugGeometry();
+	if (bChanged)
+	{
+		Layout = NewLayout;
+		MergeTileDebugGeometry();
+	}
 
 	const double Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - StartTime).count();
 	HTR_LOG(Info, "Rebuilt NavMesh tiles ({}..{}, {}..{}): {} tiles, {} polygons, {:.1f} ms",
 		FirstTileX, LastTileX, FirstTileY, LastTileY, RebuiltTiles, Polygons, Milliseconds);
-	return true;
+	return bSucceeded;
 }
 
 void FNavigationSubsystem::MergeTileDebugGeometry()
