@@ -8,7 +8,7 @@ class FBlendSpacePlayPanel : public TAssetEditorPanel<FBlendSpaceEditor>
 {
 public:
     explicit FBlendSpacePlayPanel(FBlendSpaceEditor& InEditor)
-        : TAssetEditorPanel<FBlendSpaceEditor>(InEditor, "Preview Controls", "AnimSequencePanel")
+        : TAssetEditorPanel<FBlendSpaceEditor>(InEditor, "Blend Space Details", "AnimSequencePanel")
     {
     }
 
@@ -17,13 +17,41 @@ protected:
 
 private:
     void DrawSamples();
-    void RefreshAnimationList();
+    void DrawPlayback();
 
     bool bLoop = true;
+};
+
+class FBlendSpace1DGraphPanel final : public TAssetEditorPanel<FBlendSpaceEditor>
+{
+public:
+    explicit FBlendSpace1DGraphPanel(FBlendSpaceEditor& InEditor)
+        : TAssetEditorPanel<FBlendSpaceEditor>(InEditor, "Blend Graph", "BlendSpacePanel")
+    {
+    }
+
+private:
+    void DrawContent() override;
+    int32 DraggingSample = INDEX_NONE;
+    float DragStartX = 0.0f;
+    float DragX = 0.0f;
+    bool bDraggingPreview = false;
+    FString GraphMessage;
+};
+class FBlendSpaceAssetBrowserPanel final : public FAssetEditorPanelBase
+{
+public:
+    explicit FBlendSpaceAssetBrowserPanel(const FAssetEditor& Editor)
+        : FAssetEditorPanelBase("Animation Assets", "BlendSpaceAssets:" + Editor.GetAssetPath())
+    {
+    }
+
+private:
+    void DrawContent() override;
+    void RefreshAssets();
 
     std::vector<FString> AnimationPaths;
-    int SelectedAnimation = -1;
-    bool bAnimationListInitialized = false;
-    float SampleX = 0.0f;
-    FString SampleMessage;
+    ImGuiTextFilter Filter;
+    bool bScanned = false;
+    FString ScanMessage;
 };
