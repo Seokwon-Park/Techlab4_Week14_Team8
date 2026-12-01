@@ -109,6 +109,7 @@ public:
 	// 칠한 SplatMap을 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다. 고친 게 없으면 true
 	bool SaveSplatMapIfModified(FString& OutError);
 	const FString& GetSplatMapPath() const { return Material.SplatMap; }
+	float GetSplatTravelCost(int32 Layer) const;
 
 	// [B] Landscape 모드 Manage > New. 방금 놓은 지형에 하이트맵 경로·좌표·SplatMap을 정하고,
 	// 레벨 로드(FTerrainSubsystem::OnLevelLoad)가 하던 일(읽기 → 청크 → 충돌)을 바로 한다. 레벨에 지형이 없었으면 서브시스템에 등록한다.
@@ -137,6 +138,17 @@ protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
 	UPROPERTY(EditAnywhere) FTerrainCoordinates Coordinates;
 	UPROPERTY(EditAnywhere) FTerrainMaterialDesc Material;   // [B] 텍스처 경로 묶음. .scene에 저장된다
+
+	// Material의 Albedo0~3과 같은 RGBA 레이어 순서
+	UPROPERTY(EditAnywhere, meta=(ClampMin=1, Delta=0.05))
+	float Layer0TravelCost = 1.0f;
+	UPROPERTY(EditAnywhere, meta=(ClampMin=1, Delta=0.05))
+	float Layer1TravelCost = 1.0f;
+	UPROPERTY(EditAnywhere, meta=(ClampMin=1, Delta=0.05))
+	float Layer2TravelCost = 1.0f;
+	UPROPERTY(EditAnywhere, meta=(ClampMin=1, Delta=0.05))
+	float Layer3TravelCost = 1.0f;
+
 	// LOD0 거리 = 청크 한 변 길이 x LODDistanceScale
 	UPROPERTY(EditAnywhere) float LODDistanceScale = 1.0f;
 
