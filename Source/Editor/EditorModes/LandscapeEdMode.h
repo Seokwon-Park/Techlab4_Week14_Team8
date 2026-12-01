@@ -32,9 +32,11 @@ public:
 	// 획을 실행 취소 단계로 쌓을 곳 (에디터 엔진의 UndoHistory)
 	void SetUndoHistory(FEditorUndoHistory* InHistory) { UndoHistory = InHistory; }
 
-	// 지형 높이가 바뀌었으니 NavMesh를 다시 만들어 달라 (획 끝, 실행 취소/다시 실행)
-	static void RequestNavigationRebuild() { NavRebuildDelay = NavRebuildIdleSeconds; }
-	// 매 프레임. 요청이 있고 획이 없는 채로 잠깐 지나면 NavMesh를 다시 만든다 (UE의 Update Navigation Automatically)
+	// 지형 샘플 사각형 [MinX..MaxX] x [MinY..MaxY]의 높이가 바뀌었으니 그 범위의 NavMesh 타일을 다시 만들어 달라
+	// (획 끝, 실행 취소/다시 실행). 요청이 여러 번 오면 범위를 합친다.
+	static void RequestNavigationRebuild(const ATerrain& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	// 매 프레임. 요청이 있고 획이 없는 채로 잠깐 지나면 합친 범위에 걸친 타일만 다시 만든다
+	// (UE의 Update Navigation Automatically + dirty area. 전체를 다시 만들지 않아서 획마다 멈추지 않는다)
 	void TickNavigationRebuild(UWorld* World, float DeltaTime);
 
 private:
@@ -62,5 +64,7 @@ private:
 	// 획을 연달아 칠하는 동안 매번 다시 만들지 않게, 마지막 요청 뒤 이만큼 조용하면 한 번 만든다
 	static constexpr float NavRebuildIdleSeconds = 0.5f;
 	static inline float NavRebuildDelay = -1.0f;   // < 0 이면 요청 없음
+	static inline FVector NavDirtyMin = FVector::ZeroVector;   // 아직 다시 만들지 않은 범위 (월드 XY, 요청을 합친 것)
+	static inline FVector NavDirtyMax = FVector::ZeroVector;
 	FEditorUndoHistory* UndoHistory = nullptr;
 };

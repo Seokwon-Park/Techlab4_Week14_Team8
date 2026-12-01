@@ -30,6 +30,13 @@ ATerrain::~ATerrain()
 
 void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
 {
+	const FTerrainCoordinates Coords = GetCoordinates();
+	GetLOD0GeometryInRegion(0, 0, Coords.SizeX - 1, Coords.SizeY - 1, OutVertices, OutIndices);
+}
+
+void ATerrain::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+	TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
+{
 	OutVertices.Empty();
 	OutIndices.Empty();
 	if (!HasHeightData())
@@ -37,32 +44,36 @@ void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& Out
 
 	// 멤버 Coordinates가 아니라 GetCoordinates()를 쓴다. Origin이 현재 액터 위치로 채워진 사본이다.
 	const FTerrainCoordinates Coords = GetCoordinates();
-	const int32 SizeX = Coords.SizeX;
-	const int32 SizeY = Coords.SizeY;
+	MinX = std::max(MinX, 0);
+	MinY = std::max(MinY, 0);
+	MaxX = std::min(MaxX, Coords.SizeX - 1);
+	MaxY = std::min(MaxY, Coords.SizeY - 1);
+	if (MaxX <= MinX || MaxY <= MinY)
+		return;
 
-	// 정점: 샘플마다 하나. 정점 번호 = SampleIndex(X, Y)라서 인덱스를 만들 때 그대로 쓴다.
-	OutVertices.SetNum(SizeX * SizeY);
-	for (int32 Y = 0; Y < SizeY; ++Y)
+	// 정점: 범위 안 샘플마다 하나. 정점 번호는 범위 안에서 행 우선 (전체 범위면 SampleIndex와 같다).
+	const int32 Width = MaxX - MinX + 1;
+	const int32 Height = MaxY - MinY + 1;
+	const auto Local = [Width, MinX, MinY](int32 X, int32 Y) { return static_cast<uint32>((Y - MinY) * Width + (X - MinX)); };
+	OutVertices.SetNum(Width * Height);
+	for (int32 Y = MinY; Y <= MaxY; ++Y)
 	{
-		for (int32 X = 0; X < SizeX; ++X)
+		for (int32 X = MinX; X <= MaxX; ++X)
 		{
-			const int32 Index = Coords.SampleIndex(X, Y);
-			OutVertices[Index] = Coords.GridToWorld(X, Y, Heights[Index]);
+			OutVertices[Local(X, Y)] = Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
 		}
 	}
 
-	const int32 QuadsX = SizeX - 1;
-	const int32 QuadsY = SizeY - 1;
-	OutIndices.Reserve(static_cast<uint32>(QuadsX * QuadsY * 6));
-	for (int32 Y = 0; Y < QuadsY; ++Y)
+	OutIndices.Reserve(static_cast<uint32>((Width - 1) * (Height - 1) * 6));
+	for (int32 Y = MinY; Y < MaxY; ++Y)
 	{
-		for (int32 X = 0; X < QuadsX; ++X)
+		for (int32 X = MinX; X < MaxX; ++X)
 		{
 			AppendTerrainQuadIndices(OutIndices,
-				Coords.SampleIndex(X, Y),       // LeftDown
-				Coords.SampleIndex(X + 1, Y),       // RightDown
-				Coords.SampleIndex(X, Y + 1),   // LeftUp
-				Coords.SampleIndex(X + 1, Y + 1));  // RightUp
+				Local(X, Y),            // LeftDown
+				Local(X + 1, Y),        // RightDown
+				Local(X, Y + 1),        // LeftUp
+				Local(X + 1, Y + 1));   // RightUp
 		}
 	}
 }

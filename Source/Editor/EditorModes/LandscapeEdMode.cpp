@@ -73,7 +73,7 @@ namespace
 			Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
 			Terrain->OnHeightEditFinished();
 			Terrain->MarkHeightsModified();
-			FLandscapeEdMode::RequestNavigationRebuild();
+			FLandscapeEdMode::RequestNavigationRebuild(*Terrain, MinX, MinY, MaxX, MaxY);
 		}
 
 		FName ActorName;
@@ -200,7 +200,8 @@ void FLandscapeEdMode::EndStroke()
 	if (bStroking && StrokeTerrain && bTouched)
 	{
 		StrokeTerrain->OnHeightEditFinished();   // 충돌을 새 높이로
-		RequestNavigationRebuild();              // NavMesh도 새 높이로 (잠깐 뒤에)
+		// NavMesh도 새 높이로 (잠깐 뒤에, 이번 획이 바꾼 범위의 타일만)
+		RequestNavigationRebuild(*StrokeTerrain, TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY);
 
 		// 바뀐 범위의 전/후 높이를 실행 취소 한 단계로 쌓는다
 		if (UndoHistory && UndoHistory->CanRecord())
@@ -327,6 +328,26 @@ void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool b
 	}
 }
 
+void FLandscapeEdMode::RequestNavigationRebuild(const ATerrain& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	// 샘플 → 월드 XY. 바뀐 샘플에 닿는 삼각형까지 들어가게 한 칸씩 넓힌다
+	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const float Cell = Coords.GetWorldCellSize();
+	const FVector Min(Coords.Origin.X + (MinX - 1) * Cell, Coords.Origin.Y + (MinY - 1) * Cell, 0.0f);
+	const FVector Max(Coords.Origin.X + (MaxX + 1) * Cell, Coords.Origin.Y + (MaxY + 1) * Cell, 0.0f);
+	if (NavRebuildDelay < 0.0f)
+	{
+		NavDirtyMin = Min;
+		NavDirtyMax = Max;
+	}
+	else
+	{
+		NavDirtyMin = FVector(std::min(NavDirtyMin.X, Min.X), std::min(NavDirtyMin.Y, Min.Y), 0.0f);
+		NavDirtyMax = FVector(std::max(NavDirtyMax.X, Max.X), std::max(NavDirtyMax.Y, Max.Y), 0.0f);
+	}
+	NavRebuildDelay = NavRebuildIdleSeconds;
+}
+
 void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
 {
 	if (NavRebuildDelay < 0.0f)
@@ -343,9 +364,10 @@ void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
 
 	// 이미 NavMesh가 있는 레벨만 다시 만든다. 한 번도 빌드하지 않은 레벨은 사용자가 Build Navigation을 누를 때까지 둔다.
 	// 다시 만들지 않으면 조각 전 높이의 NavMesh가 언덕 속에 묻혀 오버레이가 안 보이고, 경로도 옛 지형을 따른다.
+	// 전체가 아니라 바뀐 범위에 걸친 타일(브러시 하나면 보통 1~4개)만 다시 만든다.
 	FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
 	if (Navigation && Navigation->GetDebugGeometry())
-		Navigation->BuildNavigation();
+		Navigation->RebuildTilesInBounds(FBox{ NavDirtyMin, NavDirtyMax });
 }
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)
