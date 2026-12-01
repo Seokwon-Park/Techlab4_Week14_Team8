@@ -8,7 +8,9 @@
 //      높이는 획 동안 float 사본에 쌓고 uint16으로 되돌려 쓴다 (프레임당 변화가 1단위보다 작아도 사라지지 않게)
 //   4) 바뀐 범위의 청크만 다시 만들고, 버튼을 놓으면 충돌(PxHeightField)을 다시 만든다
 //   5) 획 하나 = 실행 취소 한 단계 (바뀐 범위의 전/후 높이). 높이를 고친 지형은 레벨을 저장할 때 하이트맵 파일에 쓴다
-// 아직 없는 것: Paint 탭, 나머지 Sculpt 도구, Alpha/Pattern 브러시
+//   6) Paint 탭이면 높이 대신 SplatMap 가중치(RGBA = 레이어 4개)를 칠한다. CPU 사본을 고치고 칠한 픽셀 범위만 GPU 텍스처에 올린다.
+//      레벨을 저장할 때 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다
+// 아직 없는 것: Paint Noise, 나머지 Sculpt 도구, Alpha/Pattern 브러시
 #pragma once
 
 #include "Containers/Array.h"
@@ -46,8 +48,12 @@ private:
 	static bool SampleHeight(const ATerrain& Terrain, float X, float Y, float& OutZ);
 
 	void DrawBrush(UWorld* World, const ATerrain& Terrain, const FVector& Center, float Radius, float FalloffRadius) const;
-	void BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel);
+	// 획 시작. Paint 탭인데 SplatMap을 칠할 수 없으면 false
+	bool BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel);
 	void ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
+	// Paint 탭: SplatMap 가중치를 칠한다 (Paint = 고른 레이어 올리기 / Shift 내리기, Smooth, Flatten)
+	void ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
+	void EndPaintStroke();
 
 	ATerrain* StrokeTerrain = nullptr;
 	bool bStroking = false;
@@ -60,6 +66,14 @@ private:
 	bool bTouched = false;
 	int32 TouchedMinX = 0, TouchedMinY = 0, TouchedMaxX = 0, TouchedMaxY = 0;
 	int32 StrokeTool = 0;
+
+	// Paint 획 (bPaintStroke일 때 Touched*는 SplatMap 픽셀 범위)
+	bool bPaintStroke = false;
+	bool bStrokeRejected = false;   // 칠할 수 없는 지형을 누른 채다. 버튼을 놓을 때까지 다시 시도·경고하지 않는다
+	int32 PaintLayer = 0;
+	TArray<float> WorkWeights;      // 픽셀마다 레이어 4개 가중치 (합 1). 프레임당 변화가 1/255보다 작아도 쌓이게 float로
+	TArray<uint8> StartSplat;       // 획 시작 때 픽셀 (실행 취소용)
+	float FlattenWeights[4] = {};   // Paint Flatten 목표 = 획을 시작한 자리의 가중치
 
 	// 획을 연달아 칠하는 동안 매번 다시 만들지 않게, 마지막 요청 뒤 이만큼 조용하면 한 번 만든다
 	static constexpr float NavRebuildIdleSeconds = 0.5f;

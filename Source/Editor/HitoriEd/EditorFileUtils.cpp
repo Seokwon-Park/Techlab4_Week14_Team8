@@ -64,13 +64,19 @@ static void SaveModifiedTerrains(UWorld* World)
 	for (AActor* Actor : World->GetPersistentLevel()->GetActors())
 	{
 		ATerrain* Terrain = Cast<ATerrain>(Actor);
-		if (!Terrain || !Terrain->AreHeightsModified())
+		if (!Terrain || (!Terrain->AreHeightsModified() && !Terrain->IsSplatModified()))
 			continue;
 		FString Error;
 		if (!Terrain->SaveHeightmapIfModified(Error))
 		{
 			HTR_LOG(Error, "Failed to save heightmap of {}: {}", Terrain->GetName(), Error);
 			MessageBoxW(GetActiveWindow(), L"지형 하이트맵을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
+		}
+		// Landscape Paint로 칠한 SplatMap
+		if (!Terrain->SaveSplatMapIfModified(Error))
+		{
+			HTR_LOG(Error, "Failed to save splat map of {}: {}", Terrain->GetName(), Error);
+			MessageBoxW(GetActiveWindow(), L"지형 SplatMap을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
 		}
 	}
 }
