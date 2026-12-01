@@ -43,7 +43,9 @@ namespace FPropertyEditor
 	// 파일 경로 FString 프로퍼티를 Content/<SubFolder> 아래 파일 중에서 고르는 콤보로 그린다 (UE의 FFilePath).
 	// Extensions는 점을 포함한 소문자 (".png"). SubFolder가 비어 있으면 Content 전체를 본다.
 	// EngineSubFolder를 주면 EngineResources/<EngineSubFolder> 아래 파일도 "Engine/..." 경로로 함께 보여 준다.
-	void RegisterFilePicker(class UClass* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder = {},
-		const std::string& EngineSubFolder = {});
+	// OwnerClass는 UClass뿐 아니라 USTRUCT(예: FTerrainMaterialDesc::StaticStruct())도 된다.
+	// bPreview면 이미지 파일을 썸네일과 함께 보여 준다 (현재 값 큰 썸네일 + 목록마다 작은 썸네일).
+	void RegisterFilePicker(const class UStruct* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder = {},
+		const std::string& EngineSubFolder = {}, bool bPreview = false);
 }
 // DetailsPanel.cpp는 이 헤더를 include하고 원래 함수 대신 FPropertyEditor::를 부르도록 바꾼다.
