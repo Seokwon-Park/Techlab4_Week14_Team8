@@ -4,7 +4,9 @@ local PlayerDamage = 25
 local EnemyRange = 1.00
 local PlayerRange = 1.85
 local Windup = 0.25
-local RepathInterval = 2.1
+local RepathInterval = 0.2
+local RepathDistance = 0.50 
+local LastRequestedGoal = nil
 local DeathAnimation = "Content/Models/UAL1_Standard/UAL1_Standard_Armature_Death01.anim.bin"
 
 local PlayerHealth, EnemyHealth = MaxHealth, MaxHealth
@@ -137,6 +139,8 @@ function Tick(dt)
 
     if CanHit(obj, player, EnemyRange) then
         obj:StopPathFollowing()
+        LastRequestedGoal = nil
+        TimeUntilRepath = 0
         if EnemyCooldown == 0 and not IsReactingToHit(obj) then
             FaceTarget(obj, player)
             local graph = obj:GetAnimGraph()
@@ -145,7 +149,19 @@ function Tick(dt)
             EnemyHitIn = Windup
         end
     elseif not EnemyHitIn and TimeUntilRepath <= 0 then
-        TimeUntilRepath = RepathInterval
-        obj:RequestMoveTo(player.Location - FVector(0, 0, 1.0))
+        local goal = player.Location - FVector(0, 0, 1.0)
+        local shouldRepath = LastRequestedGoal == nil
+
+        if LastRequestedGoal then
+            local dx = goal.x - LastRequestedGoal.x
+            local dy = goal.y - LastRequestedGoal.y
+            shouldRepath = dx * dx + dy * dy >= RepathDistance * RepathDistance
+        end
+
+        if shouldRepath then
+            LastRequestedGoal = goal
+            TimeUntilRepath = RepathInterval
+            obj:RequestMoveTo(goal)
+        end
     end
 end

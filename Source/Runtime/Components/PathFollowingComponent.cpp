@@ -48,6 +48,8 @@ bool UPathFollowingComponent::GetPawnFootLocation(FVector& OutLocation) const
 
 bool UPathFollowingComponent::RequestMoveTo(const FVector& Goal)
 {
+	const bool bWasMoving = bMoving;
+
 	if (bMoving)
 		Finish(EPathFollowingResult::Aborted);
 
@@ -57,10 +59,13 @@ bool UPathFollowingComponent::RequestMoveTo(const FVector& Goal)
 	UWorld* World = GetWorld();
 	FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
 	FVector Start;
-	if (Navigation && GetPawnFootLocation(Start))
-		Path = Navigation->FindPath(Start, Goal);
 
-	if (!Path.IsValid() || Path.Points.Num() == 0)
+	if (Navigation && GetPawnFootLocation(Start))
+	{
+		Path = Navigation->FindPath(Start, Goal);
+	}
+
+	if (!Navigation || !Path.IsValid() || Path.Points.Num() == 0)
 	{
 		LastResult = EPathFollowingResult::Invalid;
 		DrawDebugNavPath(World, RequestedGoal, Path, AcceptanceRadius * CmToWorld, 3.0f);
@@ -71,9 +76,15 @@ bool UPathFollowingComponent::RequestMoveTo(const FVector& Goal)
 	// 0번 점은 출발점이다
 	SegmentIndex = std::min(1, Path.Points.Num() - 1);
 	NavigationRevision = Navigation->GetNavigationRevision();
+
 	bMoving = true;
-	BlockTimer = 0.0f;
-	BlockCheckLocation = Start;
+	
+	if (!bWasMoving)
+	{
+		BlockTimer = 0.0f;
+		BlockCheckLocation = Start;
+	}
+	
 	return true;
 }
 
