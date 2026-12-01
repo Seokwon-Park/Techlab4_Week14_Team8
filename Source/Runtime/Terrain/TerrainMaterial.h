@@ -102,6 +102,19 @@ public:
 	// 5일차 누수 검사용: 이 머티리얼이 쥔 GPU 상수 버퍼 바이트 (텍스처는 에셋 매니저 소유라 세지 않는다)
 	unsigned long long GetGPUBytes() const;
 
+	// [B] Landscape Paint. SplatMap을 브러시로 고칠 수 있게 준비한다.
+	//   Path(.png)를 CPU로 다시 읽어 픽셀 사본을 들고, 이 머티리얼이 그리는 텍스처(에셋 매니저가 캐시한 것)를 그 사본으로 맞춘다.
+	//   PNG로 읽은 텍스처는 GPU mip 생성 때문에 Default 사용이라 UpdateSubresource로 고칠 수 있다. DDS 등 못 고치면 false.
+	//   캐시된 텍스처를 직접 고치므로 같은 파일을 쓰는 다른 지형에도 바로 보인다 (파일을 공유하는 것과 같은 뜻).
+	//   이미 같은 경로로 준비돼 있으면 바로 true.
+	bool BeginSplatEdit(const FString& Path, FString& OutError);
+	bool IsSplatEditable() const { return bSplatEditable; }
+	TArray<uint8>& GetSplatPixels() { return SplatPixels; }   // 행 우선 RGBA8, 행 0 = V 0
+	int32 GetSplatWidth() const { return SplatWidth; }
+	int32 GetSplatHeight() const { return SplatHeight; }
+	// 픽셀 사각형 [MinX..MaxX] x [MinY..MaxY]를 GPU 텍스처에 올리고 mip을 다시 만든다
+	void UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+
 	// IMaterialPassOverride
 	void ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, ELightingModel LightingModel,
 		const void* PacketData) const override;
@@ -112,6 +125,13 @@ private:
 	bool IsTerrainShader(const FShaderProgram* Shader) const;
 
 	UTexture2D* SplatMap = nullptr;
+	// Landscape Paint용 CPU 사본 (BeginSplatEdit 뒤에만 채워진다)
+	TArray<uint8> SplatPixels;
+	int32 SplatWidth = 0;
+	int32 SplatHeight = 0;
+	uint32 SplatMipLevels = 1;
+	FString SplatEditPath;
+	bool bSplatEditable = false;
 	UTexture2D* Albedo[TerrainShaderSlot::LayerCount] = {};
 	UTexture2D* Normal[TerrainShaderSlot::LayerCount] = {};
 	float TileScale = 0.25f;

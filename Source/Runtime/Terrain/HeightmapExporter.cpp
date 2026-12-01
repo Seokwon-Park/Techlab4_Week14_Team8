@@ -170,3 +170,37 @@ bool FHeightmapExporter::WritePng16(const FString& Path, int32 SizeX, int32 Size
 	PutChunk(Png, "IEND", {});
 	return WriteFileAtomic(Path, Png, OutError);
 }
+
+bool FHeightmapExporter::ExportRGBA8Png(const FString& Path, int32 Width, int32 Height, const TArray<uint8>& Pixels, FString& OutError)
+{
+	if (Path.empty())
+	{
+		OutError = "SplatMap path is empty";
+		return false;
+	}
+	if (Width <= 0 || Height <= 0 || static_cast<int64>(Pixels.Num()) != static_cast<int64>(Width) * Height * 4)
+	{
+		OutError = std::format("Pixel data {} does not match size {}x{}", Pixels.Num(), Width, Height);
+		return false;
+	}
+
+	// 행마다 필터 바이트 0(None) + RGBA. 행 0 = 이미지 맨 위 = 텍스처 V 0 (stb_image가 읽는 순서)
+	std::vector<uint8> Raw;
+	Raw.reserve(static_cast<size_t>(Height) * (1 + Width * 4));
+	for (int32 Y = 0; Y < Height; ++Y)
+	{
+		Raw.push_back(0);
+		const uint8* Row = Pixels.GetData() + static_cast<size_t>(Y) * Width * 4;
+		Raw.insert(Raw.end(), Row, Row + static_cast<size_t>(Width) * 4);
+	}
+
+	std::vector<uint8> Png = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+	std::vector<uint8> Header;
+	PutBE32(Header, static_cast<uint32>(Width));
+	PutBE32(Header, static_cast<uint32>(Height));
+	Header.insert(Header.end(), { 8, 6, 0, 0, 0 });   // 8bit, RGBA, deflate, 필터 0, 인터레이스 없음
+	PutChunk(Png, "IHDR", Header);
+	PutChunk(Png, "IDAT", ZlibStore(Raw));
+	PutChunk(Png, "IEND", {});
+	return WriteFileAtomic(Path, Png, OutError);
+}

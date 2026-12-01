@@ -88,6 +88,19 @@ public:
 	// 고친 높이를 HeightmapPath 파일(.png / .r16 / .raw)에 쓴다. 고친 게 없으면 아무것도 하지 않고 true
 	bool SaveHeightmapIfModified(FString& OutError);
 
+	// [B] Landscape Paint. SplatMap(Material.SplatMap)을 칠할 수 있게 준비한다.
+	// SplatMap 경로가 비어 있으면 하이트맵 옆에 흰색(네 레이어 같은 비율) PNG를 새로 만들고 경로를 채운다 (씬을 저장해야 씬에 남는다).
+	bool BeginSplatEdit(FString& OutError);
+	// BeginSplatEdit 뒤의 CPU 사본 (행 우선 RGBA8). 준비 전이면 nullptr
+	TArray<uint8>* GetSplatPixels(int32& OutWidth, int32& OutHeight);
+	// 픽셀 사각형을 GPU에 올린다 (칠한 범위만)
+	void UpdateSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY) { TerrainMaterial.UploadSplatRegion(MinX, MinY, MaxX, MaxY); }
+	void MarkSplatModified() { bSplatModified = true; }
+	bool IsSplatModified() const { return bSplatModified; }
+	// 칠한 SplatMap을 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다. 고친 게 없으면 true
+	bool SaveSplatMapIfModified(FString& OutError);
+	const FString& GetSplatMapPath() const { return Material.SplatMap; }
+
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
 	void Release();
@@ -118,6 +131,7 @@ protected:
 	FBox LocalBounds{};
 
 	bool bHeightsModified = false;   // [B] 저장 안 된 Landscape 편집이 있다
+	bool bSplatModified = false;     // [B] 저장 안 된 Landscape Paint가 있다
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
 	TArray<FTerrainIndexRange> IndexRanges;

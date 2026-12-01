@@ -13,6 +13,8 @@ class FHeightmapExporter
 {
 public:
 	static bool Export(const FString& Path, int32 SizeX, int32 SizeY, const TArray<uint16>& Heights, FString& OutError);
+	// Landscape Paint 저장: 8bit RGBA PNG (SplatMap). Pixels는 행 우선 RGBA, Width * Height * 4 바이트
+	static bool ExportRGBA8Png(const FString& Path, int32 Width, int32 Height, const TArray<uint8>& Pixels, FString& OutError);
 
 private:
 	static bool WriteRaw16(const FString& Path, const TArray<uint16>& Heights, FString& OutError);

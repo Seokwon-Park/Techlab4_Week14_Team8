@@ -9,6 +9,10 @@
 #include "Engine/World.h"
 #include "Collision/Ray.h"
 #include "Math/Frustum.h"
+#include "Core/Misc/Paths.h"
+
+#include <filesystem>
+#include <format>
 
 ATerrain::ATerrain()
 {
@@ -144,6 +148,81 @@ bool ATerrain::SaveHeightmapIfModified(FString& OutError)
 		return false;
 	bHeightsModified = false;
 	HTR_LOG(Info, "[Terrain] {}: saved heightmap '{}'", GetName(), HeightmapPath);
+	return true;
+}
+
+bool ATerrain::BeginSplatEdit(FString& OutError)
+{
+	if (!HasHeightData() || !TerrainMaterial.IsLoaded())
+	{
+		OutError = "terrain material is not loaded";
+		return false;
+	}
+	if (TerrainMaterial.IsSplatEditable())
+		return true;
+
+	if (Material.SplatMap.empty())
+	{
+		// 하이트맵 옆에 "<하이트맵 이름>_Splat.png". 이미 있으면 _1, _2 ... (다른 지형의 파일을 덮어쓰지 않게)
+		const std::filesystem::path HeightPath = FPaths::FromUtf8(HeightmapPath);
+		const std::filesystem::path Folder = HeightPath.parent_path();
+		const FString Stem = FPaths::ToUtf8(HeightPath.stem());
+		FString Candidate;
+		for (int32 Suffix = 0; Suffix < 100; ++Suffix)
+		{
+			const FString Name = Suffix == 0 ? std::format("{}_Splat.png", Stem) : std::format("{}_Splat_{}.png", Stem, Suffix);
+			FString Path = FPaths::ToUtf8(Folder / FPaths::FromUtf8(Name));
+			std::replace(Path.begin(), Path.end(), '\\', '/');
+			if (!std::filesystem::exists(FPaths::FromUtf8(FPaths::ResolveEngineResourcePath(Path))))
+			{
+				Candidate = Path;
+				break;
+			}
+		}
+		if (Candidate.empty())
+		{
+			OutError = "cannot choose a SplatMap file name";
+			return false;
+		}
+
+		// 흰색 = 네 레이어 같은 비율. 셰이더가 가중치 합으로 나누므로 지금까지(SplatMap 없음)와 같은 모습에서 시작한다
+		TArray<uint8> White;
+		White.SetNum(Coordinates.SizeX * Coordinates.SizeY * 4);
+		std::fill(White.begin(), White.end(), static_cast<uint8>(255));
+		if (!FHeightmapExporter::ExportRGBA8Png(FPaths::ResolveEngineResourcePath(Candidate), Coordinates.SizeX, Coordinates.SizeY, White, OutError))
+			return false;
+		Material.SplatMap = Candidate;
+		TerrainMaterial.Load(Material);
+		HTR_LOG(Info, "[Terrain] {}: created SplatMap '{}' (save the scene to keep the reference)", GetName(), Candidate);
+	}
+
+	return TerrainMaterial.BeginSplatEdit(Material.SplatMap, OutError);
+}
+
+TArray<uint8>* ATerrain::GetSplatPixels(int32& OutWidth, int32& OutHeight)
+{
+	if (!TerrainMaterial.IsSplatEditable())
+		return nullptr;
+	OutWidth = TerrainMaterial.GetSplatWidth();
+	OutHeight = TerrainMaterial.GetSplatHeight();
+	return &TerrainMaterial.GetSplatPixels();
+}
+
+bool ATerrain::SaveSplatMapIfModified(FString& OutError)
+{
+	if (!bSplatModified)
+		return true;
+	if (!TerrainMaterial.IsSplatEditable())
+	{
+		// 그 사이 SplatMap 경로를 바꿔 칠한 내용을 들고 있지 않다
+		bSplatModified = false;
+		return true;
+	}
+	if (!FHeightmapExporter::ExportRGBA8Png(FPaths::ResolveEngineResourcePath(Material.SplatMap),
+		TerrainMaterial.GetSplatWidth(), TerrainMaterial.GetSplatHeight(), TerrainMaterial.GetSplatPixels(), OutError))
+		return false;
+	bSplatModified = false;
+	HTR_LOG(Info, "[Terrain] {}: saved SplatMap '{}'", GetName(), Material.SplatMap);
 	return true;
 }
 

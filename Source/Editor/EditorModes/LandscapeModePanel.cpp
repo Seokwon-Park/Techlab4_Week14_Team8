@@ -209,7 +209,22 @@ void FLandscapeModePanel::DrawSculptTab()
 void FLandscapeModePanel::DrawPaintTab()
 {
 	ToolPalette("##PaintTools", PaintTools, PaintTool);
+
+	// 지금 동작하는 도구와 조작법 (Noise는 다음 단계)
+	ImGui::Indent(8.0f * EditorIcons::GetScale());
+	if (PaintTool <= 2)
+		ImGui::TextDisabled(PaintTool == 0 ? "LMB: paint layer   Shift+LMB: erase   RMB: camera" : "LMB: apply   RMB: camera");
+	else
+		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s is not implemented yet (UI only)", PaintTools[PaintTool].Label);
+	ImGui::Unindent(8.0f * EditorIcons::GetScale());
+
 	DrawBrushSections(false);
+
+	if (PaintTool == 1 && SectionHeader("Tool Settings##PaintSmooth") && BeginRows("##PaintSmoothRows"))   // Smooth
+	{
+		IntRow("Filter Kernel Radius", SmoothKernelRadius, 1, 31, "Larger = smoother, slower");
+		EndRows();
+	}
 
 	if (PaintTool == 3 && SectionHeader("Tool Settings##Noise"))   // Noise
 	{
