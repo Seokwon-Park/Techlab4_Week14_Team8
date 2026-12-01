@@ -26,6 +26,7 @@
 #include "Editor/WorldSettings/WorldSettingsPanel.h"
 #include "Editor/EditorControls/EditorControlsPanel.h"
 #include "Editor/EditorModes/LandscapeEdMode.h"
+#include "Editor/EditorModes/FoliageEdMode.h"
 #include "Editor/Settings/SettingsPanel.h"
 #include "Editor/Sequencer/SequencerPanel.h"
 #include "Editor/Viewports/ViewportsPanel.h"
@@ -246,6 +247,8 @@ private:
 	// Landscape 모드: 패널은 값, EdMode는 실제 지형 편집 (UpdateGizmoAndPicking이 부른다)
 	class FLandscapeModePanel* LandscapeModePanel = nullptr;
 	FLandscapeEdMode LandscapeEdMode;
+	class FFoliageModePanel* FoliageModePanel = nullptr;
+	FFoliageEdMode FoliageEdMode;
 	FSettingsPanel* SettingsPanel = nullptr;
 	FSequencerPanel* SequencerPanel = nullptr;
 	FViewportsPanel* ViewportsPanel = nullptr;

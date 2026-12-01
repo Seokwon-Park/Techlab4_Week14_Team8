@@ -1,5 +1,6 @@
 // Source/Editor/EditorModes/FoliageModePanel.h
-// UE5 Foliage 모드 툴킷 패널 (Shift+3). 지금은 UI만 있다: 도구·브러시 값·Foliage 목록을 고칠 수 있지만 아직 배치하지 않는다.
+// UE5 Foliage 모드 툴킷 패널 (Shift+3). Foliage 타입 목록은 레벨의 AInstancedFoliageActor에 있고(.scene에 저장) 이 패널은 그것을 보여 주고 고친다.
+// 배치 도구(Paint·Erase 등)는 아직 UI만 있다 (다음 단계).
 // 도구 중 Select·Lasso·Paint·Reapply·Single·Fill·Erase는 고른 상태로 남는 도구이고,
 // All·Deselect·Invalid·Remove·Move는 누르는 순간 한 번 실행되는 동작이다 (UE와 같다).
 #pragma once
@@ -7,31 +8,15 @@
 #include "Editor/EditorModes/ModeToolkitUI.h"
 #include "Containers/Array.h"
 #include "Core/EngineString.h"
+#include "Foliage/FoliageType.h"
+
+class AInstancedFoliageActor;
 
 class FFoliageModePanel : public ModeToolkitUI::FModePanelBase
 {
 public:
 	FFoliageModePanel() : FModePanelBase(EEditorModeID::Foliage) {}
 	const char* GetPanelName() const override { return "Foliage"; }
-
-	// 이후 배치 구현이 읽을 Foliage 타입 하나 (UE UFoliageType_InstancedStaticMesh 자리)
-	struct FFoliageTypeEntry
-	{
-		FString MeshKey;               // 스태틱 메시 에셋 키
-		bool bPaint = true;            // 칠할 대상에 포함 (목록 왼쪽 체크)
-		float Density = 100.0f;        // 1000x1000 cm(10m x 10m)당 개수
-		float Radius = 0.0f;           // 인스턴스 사이 최소 거리 (cm)
-		float ScaleMin = 1.0f;
-		float ScaleMax = 1.0f;
-		bool bAlignToNormal = true;
-		bool bRandomYaw = true;
-		float HeightMin = -262144.0f;  // 이 높이 범위 안에만 놓는다 (cm)
-		float HeightMax = 262144.0f;
-		float SlopeMin = 0.0f;         // 이 경사 범위 안에만 놓는다 (도)
-		float SlopeMax = 45.0f;
-		float CullDistance = 20000.0f; // 이 거리보다 멀면 그리지 않는다 (cm)
-		int InstanceCount = 0;
-	};
 
 	struct FBrushOptions
 	{
@@ -51,7 +36,6 @@ public:
 
 	int GetTool() const { return Tool; }
 	const FBrushOptions& GetBrush() const { return Brush; }
-	const TArray<FFoliageTypeEntry>& GetFoliageTypes() const { return FoliageTypes; }
 
 protected:
 	void DrawContents() override;
@@ -59,14 +43,15 @@ protected:
 private:
 	void DrawToolOptions();
 	void DrawFoliageList();
-	void DrawFoliageTypeDetails(FFoliageTypeEntry& Entry);
+	void DrawFoliageTypeDetails(FFoliageType& Entry);
 	void DrawAddFoliagePopup();
 	void RunAction(int ActionIndex);
 
 	int Tool = 5;   // Paint
 	FBrushOptions Brush;
-	TArray<FFoliageTypeEntry> FoliageTypes;
 	int SelectedType = -1;
+	// 레벨의 Foliage 액터 (매 프레임 찾는다. 레벨 실행 취소가 월드를 다시 읽으면 바뀐다). bCreate면 없을 때 만든다
+	static AInstancedFoliageActor* GetFoliageActor(bool bCreate);
 	char Search[128] = {};
 	char AddSearch[128] = {};
 	bool bShowTypeDetails = true;
