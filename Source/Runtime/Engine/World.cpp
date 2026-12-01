@@ -1104,10 +1104,11 @@ void UWorld::BeginPlay()
 	Subsystems.BeginPlay(*this);
 }
 
-void UWorld::NotifyLevelLoaded(const FString& MapPath)
+void UWorld::NotifyLevelLoaded(const FString& MapPath, const UWorld* PIESourceWorld)
 {
 	LoadedMapPath = MapPath;
-	const FLevelLoadContext Context = BuildLevelLoadContext(MapPath);
+	FLevelLoadContext Context = BuildLevelLoadContext(MapPath);
+	Context.PIESourceWorld = PIESourceWorld;
 	Subsystems.LoadLevel(Context);
 }
 
@@ -1245,10 +1246,10 @@ UWorld* UWorld::GetDuplicatedWorldForPIE(UWorld* InWorld)
 	Params.PortFlags = EPropertyPortFlags::PPF_DuplicateForPIE;
 
 	StaticDuplicateObjectEx(Params);
-	
+
 	// PIE 월드는 파일이 아니라 에디터 월드를 복제해서 만들므로 LoadWorld를 거치지 않는다.
 	// 그래서 여기서 직접 레벨 로드를 알린다. 이게 없으면 PIE에서 지형·충돌·NavMesh가 하나도 만들어지지 않는다.
-	PIEWorld->NotifyLevelLoaded(InWorld->GetLoadedMapPath());
+	PIEWorld->NotifyLevelLoaded(InWorld->GetLoadedMapPath(), InWorld);
 	return PIEWorld;
 }
 
