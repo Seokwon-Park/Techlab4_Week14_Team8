@@ -11,5 +11,6 @@ struct FNavMeshDebugGeometry
     TArray<uint32>  TriangleIndices;    // 걸을 수 있는 폴리곤을 삼각형으로 푼 것
     TArray<FVector> PolyEdges;          // 폴리곤 사이 경계 (2개씩 = 선 하나)
     TArray<FVector> BoundaryEdges;      // NavMesh 바깥 경계
+    TArray<FVector> TilePortalEdges;    // 타일 경계의 연결 후보
     uint32 Revision = 0;                // NavMesh를 다시 빌드할 때마다 +1 → B는 바뀔 때만 다시 굽는다
 };
