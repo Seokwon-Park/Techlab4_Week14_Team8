@@ -167,7 +167,7 @@ void AActor::Serialize(FStructuredArchive::FRecord Record)
 	{
 		for (UActorComponent* Component : Components)
 		{
-			if (Component)
+			if (Component && !Component->HasAnyFlags(EObjectFlags::RF_Transient))
 			{
 				SavedComponents.Add(Component);
 			}
