@@ -13,9 +13,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/EngineLog.h"
 #include "Engine/Classes/Sound/SoundWave.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "LevelSequence/LevelSequenceActor.h"
+#include "LevelSequence/LevelSequencePlayer.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationConstant.h"
 #include "Particles/Acceleration/ParticleModuleAccelerationDrag.h"
 #include "Particles/Color/ParticleModuleColorOverLife.h"
@@ -54,6 +57,9 @@ namespace
 	constexpr float WheelWidth = 0.20f;
 	constexpr float AvanteNMeshScale = 0.01f;
 	constexpr PxU32 VehicleChassisQueryBit = 1u << 31;
+	// 스폿라이트 감쇠가 역제곱이 아니라 중간 거리에서도 강하게 남는다
+	constexpr float HeadlightIntensity = 7.0f;
+	constexpr float EngineVolumeScale = 0.55f;
 	constexpr float RacingStraight = 82.0f;
 	constexpr float RacingRadius = 46.0f;
 	constexpr float RacingArc = PxPi * RacingRadius;
@@ -115,6 +121,205 @@ namespace
 			return PxQueryHitType::eBLOCK;
 		}
 	};
+
+	bool HasAutoPlayIntroSequence(const UWorld* World)
+	{
+		if (!World) return false;
+		for (ULevel* Level : World->GetLevels())
+		{
+			if (!Level) continue;
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (const ALevelSequenceActor* Seq = Cast<ALevelSequenceActor>(Actor))
+				{
+					if (Seq->bAutoPlay && !Seq->LevelSequenceAsset.empty())
+						return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	bool IsAnyIntroSequencePlaying(const UWorld* World)
+	{
+		if (!World) return false;
+		for (ULevel* Level : World->GetLevels())
+		{
+			if (!Level) continue;
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (const ALevelSequenceActor* Seq = Cast<ALevelSequenceActor>(Actor))
+				{
+					if (const ULevelSequencePlayer* Player = Seq->GetSequencePlayer())
+					{
+						if (Player->IsPlaying())
+							return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	// Control level 2D looping BGM actors (e.g. BGM_Dejavu) so music drops right on GO!
+	void SetLevelBGMPlaying(const UWorld* World, bool bPlay)
+	{
+		if (!World) return;
+		for (ULevel* Level : World->GetLevels())
+		{
+			if (!Level) continue;
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (!Actor || Cast<AVehiclePawn>(Actor)) continue;
+				for (UActorComponent* Comp : Actor->GetComponents())
+				{
+					if (UAudioComponent* Audio = Cast<UAudioComponent>(Comp))
+					{
+						if (Audio->bLooping && !Audio->bAllowSpatialization && !Audio->SoundPath.empty())
+						{
+							if (bPlay)
+							{
+								if (!Audio->IsPlaying())
+									Audio->Play();
+							}
+							else if (Audio->IsPlaying())
+							{
+								Audio->Stop();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Trigger Leg 4 mountain rockfall boulders when player drives onto the 4th road segment
+	void TriggerLeg4Rockfall(const UWorld* World)
+	{
+		if (!World) return;
+		int32 Idx = 0;
+		for (ULevel* Level : World->GetLevels())
+		{
+			if (!Level) continue;
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (!Actor) continue;
+				const FString& NameStr = Actor->GetName();
+				if (NameStr.rfind("Rockfall_Boulder_", 0) != 0) continue;
+				for (UActorComponent* Comp : Actor->GetComponents())
+				{
+					UStaticMeshComponent* Prim = Cast<UStaticMeshComponent>(Comp);
+					if (!Prim || !Prim->GetStaticMesh()) continue;
+					if (!Prim->BodyInstance.IsValidBodyInstance())
+						Prim->RecreatePhysicsState();
+					Prim->SetSimulatePhysics(true);
+					// Launch boulders cleanly over the stone retaining wall onto Leg 4 road (+Y, slight -X, small upward pop)
+					const float SideVel = 11.5f + static_cast<float>(Idx % 3) * 2.4f;
+					const float AlongVel = -2.4f - static_cast<float>(Idx % 2) * 1.8f;
+					const float UpVel = 2.0f + static_cast<float>(Idx % 2) * 1.2f;
+					Prim->BodyInstance.SetLinearVelocity(FVector(AlongVel, SideVel, UpVel), false);
+					if (PxRigidDynamic* Dyn = Prim->BodyInstance.GetRigidDynamic())
+					{
+						if (FPhysicsScene* PhysScene = World->GetPhysicsScene())
+						{
+							SCOPED_SCENE_WRITE_LOCK(PhysScene->GetPxScene());
+							Dyn->setAngularVelocity(PxVec3(6.5f, -3.0f, 2.0f));
+							Dyn->wakeUp();
+						}
+					}
+					++Idx;
+				}
+			}
+		}
+		if (Idx > 0)
+			HTR_LOG(Info, "Leg 4 Rockfall triggered! Released {} boulders onto touge road.", Idx);
+	}
+
+	// Exact Akina / Irohazaka Touge downhill centerline (mirrors gen_akina_irohazaka_v4.ps1)
+	const std::vector<PxVec2>& GetAkinaTougeWaypoints()
+	{
+		static const std::vector<PxVec2> Waypoints = []()
+		{
+			std::vector<PxVec2> Raw;
+			Raw.reserve(1600);
+			auto CatmullRom = [](const PxVec2& P0, const PxVec2& P1, const PxVec2& P2, const PxVec2& P3, float T)
+			{
+				const float T2 = T * T;
+				const float T3 = T2 * T;
+				const float X = 0.5f * ((2.0f * P1.x) + (-P0.x + P2.x) * T +
+					(2.0f * P0.x - 5.0f * P1.x + 4.0f * P2.x - P3.x) * T2 +
+					(-P0.x + 3.0f * P1.x - 3.0f * P2.x + P3.x) * T3);
+				const float Y = 0.5f * ((2.0f * P1.y) + (-P0.y + P2.y) * T +
+					(2.0f * P0.y - 5.0f * P1.y + 4.0f * P2.y - P3.y) * T2 +
+					(-P0.y + 3.0f * P1.y - 3.0f * P2.y + P3.y) * T3);
+				return PxVec2(X, Y);
+			};
+			auto AddSpline = [&](std::initializer_list<PxVec2> CtrlList, int Steps)
+			{
+				std::vector<PxVec2> C(CtrlList);
+				for (size_t i = 0; i + 1 < C.size(); ++i)
+				{
+					const PxVec2& P0 = C[i > 0 ? i - 1 : 0];
+					const PxVec2& P1 = C[i];
+					const PxVec2& P2 = C[i + 1];
+					const PxVec2& P3 = C[i + 2 < C.size() ? i + 2 : C.size() - 1];
+					for (int k = 0; k < Steps; ++k)
+						Raw.push_back(CatmullRom(P0, P1, P2, P3, static_cast<float>(k) / static_cast<float>(Steps)));
+				}
+			};
+			auto AddHairpin = [&](float Cx, float Cy, float R, bool bTurnRight, int Segs)
+			{
+				for (int i = 0; i <= Segs; ++i)
+				{
+					const float F = static_cast<float>(i) / static_cast<float>(Segs);
+					const float Ang = bTurnRight ? (-0.5f * PxPi + F * PxPi) : (-0.5f * PxPi - F * PxPi);
+					Raw.emplace_back(Cx + R * std::cos(Ang), Cy + R * std::sin(Ang));
+				}
+			};
+
+			constexpr float R = 11.5f;
+			AddSpline({ {95.0f, 85.0f}, {165.0f, 85.0f}, {250.0f, 88.0f}, {350.0f, 118.0f}, {455.0f, 84.0f}, {560.0f, 103.5f}, {635.0f, 103.5f} }, 20);
+			AddHairpin(635.0f, 115.0f, R, true, 20);
+			AddSpline({ {635.0f, 126.5f}, {540.0f, 132.0f}, {420.0f, 178.0f}, {290.0f, 152.0f}, {195.0f, 188.5f}, {140.0f, 188.5f} }, 20);
+			AddHairpin(140.0f, 200.0f, R, false, 20);
+			AddSpline({ {140.0f, 211.5f}, {220.0f, 222.0f}, {345.0f, 266.0f}, {475.0f, 242.0f}, {565.0f, 278.5f}, {620.0f, 278.5f} }, 20);
+			AddHairpin(620.0f, 290.0f, R, true, 20);
+			AddSpline({ {620.0f, 301.5f}, {530.0f, 314.0f}, {400.0f, 362.0f}, {270.0f, 336.0f}, {195.0f, 373.5f}, {145.0f, 373.5f} }, 20);
+			AddHairpin(145.0f, 385.0f, R, false, 20);
+			AddSpline({ {145.0f, 396.5f}, {235.0f, 408.0f}, {360.0f, 456.0f}, {485.0f, 434.0f}, {565.0f, 473.5f}, {615.0f, 473.5f} }, 20);
+			AddHairpin(615.0f, 485.0f, R, true, 20);
+			AddSpline({ {615.0f, 496.5f}, {515.0f, 514.0f}, {395.0f, 565.0f}, {275.0f, 540.0f}, {180.0f, 595.0f}, {105.0f, 615.0f} }, 20);
+			Raw.emplace_back(105.0f, 615.0f);
+
+			// Resample at ~2.5m spacing so look-ahead and curvature queries are uniform
+			std::vector<PxVec2> Uniform;
+			Uniform.reserve(1400);
+			Uniform.push_back(Raw.front());
+			float Accum = 0.0f;
+			constexpr float StepDist = 2.5f;
+			for (size_t i = 1; i < Raw.size(); ++i)
+			{
+				PxVec2 A = Raw[i - 1];
+				const PxVec2 B = Raw[i];
+				PxVec2 Diff = B - A;
+				float Len = Diff.magnitude();
+				if (Len < 1e-3f) continue;
+				while (Accum + Len >= StepDist)
+				{
+					const float T = (StepDist - Accum) / Len;
+					A = A + Diff * T;
+					Uniform.push_back(A);
+					Diff = B - A;
+					Len = Diff.magnitude();
+					Accum = 0.0f;
+				}
+				Accum += Len;
+			}
+			Uniform.push_back(Raw.back());
+			return Uniform;
+		}();
+		return Waypoints;
+	}
 }
 
 struct AVehiclePawn::FVehiclePhysics
@@ -215,6 +420,14 @@ struct AVehiclePawn::FVehiclePhysics
 	bool bBackfirePopPending = false;
 	float PendingImpactVol = 0.0f;
 	float ImpactSoundCooldown = 0.0f;
+	// Intro Sequence -> 3, 2, 1, GO! Race Start Gate & Akina Touge Rival AI
+	enum class ERacePhase : uint8 { IntroSequence, Countdown, Racing };
+	ERacePhase RacePhase = ERacePhase::Racing;
+	float IntroElapsed = 0.0f;
+	float CountdownTimer = 0.0f;
+	float GoBannerTimer = 0.0f;
+	int32 TougeWaypointIdx = 0;
+	bool bLeg4RockfallTriggered = false;
 	// #8 Dynamic FOV / Shake, #9 Drift Look-Ahead, #10 Weight Transfer (Squat/Dive/Roll)
 	float SmoothedFov = 70.0f;
 	float SmoothedDriftYaw = 0.0f;
@@ -561,6 +774,12 @@ void AVehiclePawn::BeginPlay()
 				break;
 			}
 		}
+		if (HasAutoPlayIntroSequence(GetWorld()))
+		{
+			State->RacePhase = FVehiclePhysics::ERacePhase::IntroSequence;
+			State->IntroElapsed = 0.0f;
+			State->SmoothedTelemetry.bIntroPlaying = true;
+		}
 		VehiclePhysics = std::move(State);
 		SetupVehicleLightsAndTrails();
 	}
@@ -621,7 +840,16 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	const bool bInAir = PxVehicleIsInAir(Results);
 	PxVehicleDrive4WRawInputData Input;
 	FRivalDriveInput RivalInput;
-	if (RivalDriver && RivalDriver->IsReady())
+	if (State.RacePhase != FVehiclePhysics::ERacePhase::Racing)
+	{
+		// Lock both Player and Rival at the starting grid during Intro Sequence & 3-2-1 Countdown!
+		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_ACCEL, 0.0f);
+		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_BRAKE, 1.0f);
+		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_HANDBRAKE, 1.0f);
+		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_STEER_LEFT, 0.0f);
+		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_STEER_RIGHT, 0.0f);
+	}
+	else if (RivalDriver && RivalDriver->IsReady())
 	{
 		const PxTransform Pose = State.ChassisBody->getGlobalPose();
 		FRivalVehicleState Vehicle;
@@ -648,12 +876,103 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	}
 	else if (bRacingOpponent && !bRacingDemo)
 	{
-		// Parked rival showcase mode until touge AI is enabled
-		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_ACCEL, 0.0f);
-		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_BRAKE, 1.0f);
-		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_HANDBRAKE, 1.0f);
-		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_STEER_LEFT, 0.0f);
-		State.Drive->mDriveDynData.setAnalogInput(PxVehicleDrive4WControl::eANALOG_INPUT_STEER_RIGHT, 0.0f);
+		// Akina / Irohazaka Touge Rival AI — launches cleanly at GO!
+		const std::vector<PxVec2>& Wps = GetAkinaTougeWaypoints();
+		const int32 TotalWps = static_cast<int32>(Wps.size());
+		const PxTransform Pose = State.ChassisBody->getGlobalPose();
+		const PxVec2 Pos2D(Pose.p.x, Pose.p.y);
+
+		// Track closest waypoint forward along the downhill road
+		int32 BestIdx = State.TougeWaypointIdx;
+		float BestDistSq = (Wps[BestIdx] - Pos2D).magnitudeSquared();
+		const int32 SearchEnd = std::min(TotalWps - 1, State.TougeWaypointIdx + 45);
+		for (int32 i = std::max(0, State.TougeWaypointIdx - 3); i <= SearchEnd; ++i)
+		{
+			const float D2 = (Wps[i] - Pos2D).magnitudeSquared();
+			if (D2 < BestDistSq)
+			{
+				BestDistSq = D2;
+				BestIdx = i;
+			}
+		}
+		State.TougeWaypointIdx = BestIdx;
+
+		if (BestIdx >= TotalWps - 5)
+		{
+			// Reached valley finish — brake smoothly to a stop
+			State.bRivalDrifting = false;
+			Input.setAnalogAccel(0.0f);
+			Input.setAnalogBrake(1.0f);
+			Input.setAnalogHandbrake(ForwardSpeed < 2.0f ? 1.0f : 0.0f);
+			Input.setAnalogSteer(0.0f);
+		}
+		else
+		{
+			const float LookAheadDist = PxClamp(6.5f + PxMax(0.0f, ForwardSpeed) * 0.45f, 6.5f, 15.5f);
+			const int32 LookSteps = static_cast<int32>(LookAheadDist / 2.5f);
+			const int32 TargetIdx = std::min(TotalWps - 1, BestIdx + std::max(2, LookSteps));
+			PxVec2 Target2D = Wps[TargetIdx];
+
+			// Hold right-hand starting lane for the first ~40m so side-by-side launch with AE86 is clean
+			if (BestIdx < 18)
+			{
+				const float Blend = 1.0f - static_cast<float>(BestIdx) / 18.0f;
+				Target2D.y -= 2.2f * Blend;
+			}
+
+			const PxVec3 ToTarget(Target2D.x - Pose.p.x, Target2D.y - Pose.p.y, 0.0f);
+			const PxVec3 Local = Pose.q.rotateInv(ToTarget);
+			const bool bTurningAround = Local.x < 0.0f;
+			const float Wheelbase = State.Drive->mDriveSimData.getAckermannGeometryData().mAxleSeparation;
+			const float WheelAngle = std::atan2(2.0f * Wheelbase * Local.y, PxMax(Local.x * Local.x + Local.y * Local.y, 1.0f));
+			const float Speed = PxMax(0.0f, ForwardSpeed);
+			const float SteeringLimit = PxClamp(1.0f - Speed * 0.028f, 0.25f, 1.0f);
+			const float Steer = bTurningAround ? (Local.y >= 0.0f ? 1.0f : -1.0f) :
+				PxClamp(WheelAngle / (SteeringLimit * 42.0f * (PxPi / 180.0f)), -1.0f, 1.0f);
+
+			// Look ahead along centerline to brake early for tight R=11.5m Irohazaka hairpins
+			auto TangentAt = [&](int32 Idx) -> PxVec2
+			{
+				const int32 A = std::clamp(Idx, 0, TotalWps - 2);
+				const int32 B = std::clamp(Idx + 2, 1, TotalWps - 1);
+				PxVec2 D = Wps[B] - Wps[A];
+				const float M = D.magnitude();
+				return (M > 1e-4f) ? (D / M) : PxVec2(1.0f, 0.0f);
+			};
+			const PxVec2 T0 = TangentAt(BestIdx);
+			float MaxTurnRad = 0.0f;
+			for (int32 Off : { 6, 12, 20, 28 })
+			{
+				const PxVec2 Tf = TangentAt(BestIdx + Off);
+				const float Dot = PxClamp(T0.dot(Tf), -1.0f, 1.0f);
+				MaxTurnRad = PxMax(MaxTurnRad, std::acos(Dot));
+			}
+
+			float DesiredSpeed = 26.5f; // ~95 km/h downhill straight pace
+			if (bTurningAround)
+				DesiredSpeed = 6.5f;
+			else if (MaxTurnRad > 0.22f)
+			{
+				const float CornerAlpha = PxClamp((MaxTurnRad - 0.22f) / 1.35f, 0.0f, 1.0f);
+				DesiredSpeed = 26.5f - CornerAlpha * 16.5f; // smoothly drops to ~10.0 m/s for tight hairpins
+			}
+
+			const float Pedal = (DesiredSpeed - ForwardSpeed) * 0.55f;
+			Input.setAnalogAccel(PxClamp(Pedal, 0.0f, 1.0f));
+			Input.setAnalogBrake(PxClamp(-Pedal, 0.0f, 1.0f));
+			Input.setAnalogHandbrake(0.0f);
+			Input.setAnalogSteer(Steer);
+			State.bRivalDrifting = (MaxTurnRad > 0.90f && ForwardSpeed > 8.5f);
+		}
+
+		static const PxVehiclePadSmoothingData Smoothing{
+			{6.0f, 8.0f, 6.0f, 5.0f, 5.0f},
+			{10.0f, 12.0f, 10.0f, 6.0f, 6.0f}
+		};
+		static const PxReal SteerPairs[] = { 0.0f, 1.0f, 24.375f, 0.22f };
+		static const PxFixedSizeLookupTable<8> SteerBySpeed(SteerPairs, 2);
+		PxVehicleDrive4WSmoothAnalogRawInputsAndSetAnalogInputs(
+			Smoothing, SteerBySpeed, Input, StepDelta, bInAir, *State.Drive);
 	}
 	else if (bRacingOpponent)
 	{
@@ -1004,6 +1323,49 @@ void AVehiclePawn::Tick(float DeltaTime)
 
 	// 고정 스텝이 없는 프레임에도 차체와 바퀴의 렌더 위치만 갱신한다.
 	FVehiclePhysics& State = *VehiclePhysics;
+
+	// Intro Sequence -> 3, 2, 1, GO! Race Start State Machine
+	if (State.RacePhase == FVehiclePhysics::ERacePhase::IntroSequence)
+	{
+		if (!bRacingOpponent && State.IntroElapsed == 0.0f)
+			SetLevelBGMPlaying(GetWorld(), false);
+		State.IntroElapsed += DeltaTime;
+		if (State.IntroElapsed >= 0.25f && !IsAnyIntroSequencePlaying(GetWorld()))
+		{
+			State.RacePhase = FVehiclePhysics::ERacePhase::Countdown;
+			State.CountdownTimer = 3.0f;
+		}
+	}
+	else if (State.RacePhase == FVehiclePhysics::ERacePhase::Countdown)
+	{
+		State.CountdownTimer -= DeltaTime;
+		if (State.CountdownTimer <= 0.0f)
+		{
+			State.RacePhase = FVehiclePhysics::ERacePhase::Racing;
+			State.CountdownTimer = 0.0f;
+			State.GoBannerTimer = 1.15f;
+			if (!bRacingOpponent)
+				SetLevelBGMPlaying(GetWorld(), true);
+		}
+	}
+	else if (State.GoBannerTimer > 0.0f)
+	{
+		State.GoBannerTimer = std::max(0.0f, State.GoBannerTimer - DeltaTime);
+	}
+
+	// Leg 4 Rockfall Trigger: release hillside boulders right as player enters the 4th road segment!
+	if (!bRacingOpponent && !State.bLeg4RockfallTriggered && State.RacePhase == FVehiclePhysics::ERacePhase::Racing)
+	{
+		const FVector Loc = GetActorLocation();
+		const float Dx = Loc.X - 465.0f;
+		const float Dy = Loc.Y - 335.0f;
+		if (Dx * Dx + Dy * Dy < 68.0f * 68.0f)
+		{
+			State.bLeg4RockfallTriggered = true;
+			TriggerLeg4Rockfall(GetWorld());
+		}
+	}
+
 	if (RivalDriver)
 	{
 		FVector ResetLocation;
@@ -1056,7 +1418,7 @@ void AVehiclePawn::Tick(float DeltaTime)
 	}
 
 	const APlayerController* Controller = GetController();
-	if (Controller && !bRacingOpponent)
+	if (Controller && !bRacingOpponent && State.RacePhase != FVehiclePhysics::ERacePhase::IntroSequence)
 	{
 		const bool bCDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::C));
 		if (bCDown && !State.bPrevCKeyDown)
@@ -1067,7 +1429,7 @@ void AVehiclePawn::Tick(float DeltaTime)
 		State.bPrevCKeyDown = bCDown;
 
 		const bool bRDown = Controller->IsKeyDown(static_cast<int32>(EKeyCode::R));
-		if (bRDown && !State.bPrevRKeyDown)
+		if (bRDown && !State.bPrevRKeyDown && State.RacePhase == FVehiclePhysics::ERacePhase::Racing)
 		{
 			ResetVehicleAboveGround();
 		}
@@ -1221,6 +1583,12 @@ void AVehiclePawn::Tick(float DeltaTime)
 	const float RpmLerp = 1.0f - std::exp(-18.0f * DeltaTime);
 	const float SpeedLerp = 1.0f - std::exp(-14.0f * DeltaTime);
 	float TargetRpm = State.RawTelemetry.RpmRatio;
+	// Allow launch-control revving on the starting grid during 3-2-1 countdown!
+	if (!bRacingOpponent && State.RacePhase == FVehiclePhysics::ERacePhase::Countdown && Controller &&
+		(Controller->IsKeyDown(static_cast<int32>(EKeyCode::W)) || Controller->IsKeyDown(static_cast<int32>(EKeyCode::Up))))
+	{
+		TargetRpm = 0.68f + 0.045f * std::sin(State.HudTime * 36.0f);
+	}
 	// Subtle lively engine idle hum + energetic redline limiter bounce so the needle feels alive!
 	if (TargetRpm > 0.90f)
 		TargetRpm = PxClamp(TargetRpm + 0.022f * std::sin(State.HudTime * 48.0f), 0.0f, 1.0f);
@@ -1234,6 +1602,28 @@ void AVehiclePawn::Tick(float DeltaTime)
 	State.SmoothedTelemetry.bBoosting = State.RawTelemetry.bBoosting;
 	State.SmoothedTelemetry.bBraking = State.RawTelemetry.bBraking;
 	State.SmoothedTelemetry.bHandbraking = State.RawTelemetry.bHandbraking;
+	State.SmoothedTelemetry.bIntroPlaying = (State.RacePhase == FVehiclePhysics::ERacePhase::IntroSequence);
+	if (State.RacePhase == FVehiclePhysics::ERacePhase::Countdown)
+	{
+		const int32 Stage = std::clamp(static_cast<int32>(std::ceil(State.CountdownTimer)), 1, 3);
+		const float Frac = static_cast<float>(Stage) - State.CountdownTimer; // 0..1 within this second
+		State.SmoothedTelemetry.CountdownStage = Stage;
+		State.SmoothedTelemetry.CountdownScale = 1.48f - 0.48f * std::min(1.0f, Frac * 4.5f);
+		State.SmoothedTelemetry.CountdownAlpha = (Frac < 0.72f) ? 1.0f : std::max(0.0f, 1.0f - (Frac - 0.72f) / 0.28f);
+	}
+	else if (State.GoBannerTimer > 0.0f)
+	{
+		const float Frac = 1.0f - (State.GoBannerTimer / 1.15f);
+		State.SmoothedTelemetry.CountdownStage = 0; // GO!
+		State.SmoothedTelemetry.CountdownScale = 1.62f - 0.56f * std::min(1.0f, Frac * 5.0f);
+		State.SmoothedTelemetry.CountdownAlpha = (Frac < 0.55f) ? 1.0f : std::max(0.0f, 1.0f - (Frac - 0.55f) / 0.45f);
+	}
+	else
+	{
+		State.SmoothedTelemetry.CountdownStage = -1;
+		State.SmoothedTelemetry.CountdownAlpha = 0.0f;
+		State.SmoothedTelemetry.CountdownScale = 1.0f;
+	}
 
 	// #8 Dynamic FOV + Camera Shake & #9 Drift Look-Ahead Swing!
 	if (!bRacingOpponent)
@@ -1266,9 +1656,10 @@ void AVehiclePawn::Tick(float DeltaTime)
 		{
 			const float Rpm = State.SmoothedTelemetry.RpmRatio;
 			const float EngPitch = 0.56f + 1.72f * Rpm + (State.RawTelemetry.bBoosting ? 0.14f : 0.0f);
-			const float EngVol = 0.22f + 0.34f * Rpm + (State.bPrevAccelerate ? 0.08f : 0.0f);
+			const float IntroAtten = (State.RacePhase == FVehiclePhysics::ERacePhase::IntroSequence) ? 0.25f : 1.0f;
+			const float EngVol = (0.22f + 0.34f * Rpm + (State.bPrevAccelerate ? 0.08f : 0.0f)) * IntroAtten;
 			State.EngineAudio->SetPitchMultiplier(PxClamp(EngPitch, 0.45f, 2.60f));
-			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.15f, 0.70f));
+			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.05f, 0.70f) * EngineVolumeScale);
 		}
 		if (State.SkidAudio)
 		{
@@ -1666,7 +2057,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 		{
 			Spot->SetRelativeLocationAndRotation(HeadPos[i], HeadRot[i]);
 			Spot->SetLightColor(FColor(248, 246, 232, 255));
-			Spot->SetIntensity(18.0f);
+			Spot->SetIntensity(HeadlightIntensity);
 			Spot->SetAttenuationRadius(38.0f);
 			Spot->SetInnerConeAngle(14.0f);
 			Spot->SetOuterConeAngle(36.0f);
@@ -2090,7 +2481,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			if (bStartNow) AC->Play();
 			return AC;
 		};
-		State.EngineAudio   = CreateVehAudio("VehicleEngineAudio",   "Content/Sounds/AE86_EngineLoop.wav",   true,  0.22f, true);
+		State.EngineAudio   = CreateVehAudio("VehicleEngineAudio",   "Content/Sounds/AE86_EngineLoop.wav",   true,  0.22f * EngineVolumeScale, true);
 		State.SkidAudio     = CreateVehAudio("VehicleSkidAudio",     "Content/Sounds/AE86_TireSkidLoop.wav", true,  0.00f, true);
 		State.BackfireAudio = CreateVehAudio("VehicleBackfireAudio", "Content/Sounds/AE86_BackfirePop.wav",  false, 0.65f, false);
 		State.ImpactAudio   = CreateVehAudio("VehicleImpactAudio",   "Content/Sounds/Hit.wav",               false, 0.55f, false);
@@ -2110,7 +2501,7 @@ void AVehiclePawn::ApplyVehicleLightState()
 
 	for (USpotLightComponent* Spot : State.Headlights)
 	{
-		if (Spot) Spot->SetIntensity(bOn ? 18.0f : 0.0f);
+		if (Spot) Spot->SetIntensity(bOn ? HeadlightIntensity : 0.0f);
 	}
 	for (USpotLightComponent* Tail : State.Taillights)
 	{
