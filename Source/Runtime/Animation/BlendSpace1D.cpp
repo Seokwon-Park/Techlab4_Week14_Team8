@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "BlendSpace1D.h"
 #include "Serialization/MathSerialization.h"
+#include <cmath>
 
 bool UBlendSpace1D::AddSample(UAnimSequence* Animation, const FVector& SampleValue)
 {
@@ -128,4 +129,31 @@ bool UBlendSpace1D::RemoveSample(int32 Index)
 	
 	BlendSampleData.RemoveAt(Index);
 	return true;
+}
+bool UBlendSpace1D::SetSampleValue(int32 Index, float X)
+{
+    if (Index < 0 || Index >= BlendSampleData.Num() || !std::isfinite(X))
+        return false;
+
+    FBlendSample Sample = BlendSampleData[Index];
+    if (Sample.SampleValue.X == X)
+        return true;
+
+    int32 Destination = 0;
+    for (int32 Other = 0; Other < BlendSampleData.Num(); ++Other)
+    {
+        if (Other == Index)
+            continue;
+
+        const float OtherX = BlendSampleData[Other].SampleValue.X;
+        if (OtherX == X)
+            return false;
+        if (OtherX < X)
+            ++Destination;
+    }
+
+    Sample.SampleValue.X = X;
+    BlendSampleData.RemoveAt(Index);
+    BlendSampleData.Insert(Sample, Destination);
+    return true;
 }

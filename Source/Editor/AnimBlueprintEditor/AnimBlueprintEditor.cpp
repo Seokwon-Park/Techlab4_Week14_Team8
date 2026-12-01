@@ -17,6 +17,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "Animation/AnimGraphInstance.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace1D.h"
 #include "Core/NameTypes.h"
@@ -80,11 +81,14 @@ void FAnimBlueprintEditor::ShutdownResources()
 {
     bApplyPreviewRequested = false;
 
-    if (MeshComponent && PreviewInstance && MeshComponent->GetAnimInstance() == PreviewInstance.get())
+    if (MeshComponent && (bSequencePreviewActive || MeshComponent->GetAnimInstance() == PreviewInstance.get()))
     {
         MeshComponent->SetAnimInstance(nullptr);
     }
 
+    bSequencePreviewActive = false;
+    SequencePreviewNodeId = INDEX_NONE;
+    SelectedSequencePath.clear();
     PreviewInstance.reset();
     PreviewNodeIndices.Empty();
     AppliedVariables.Empty();
@@ -106,13 +110,75 @@ void FAnimBlueprintEditor::TickBeforeWorld(float DeltaTime)
         Save();
     }
 
+    UpdateSequencePreview();
+
     if (bApplyPreviewRequested)
     {
         bApplyPreviewRequested = false;
         ApplyPreview();
     }
 
-    ApplyPreviewRootMotion();
+    if (!bSequencePreviewActive)
+        ApplyPreviewRootMotion();
+}
+
+void FAnimBlueprintEditor::UpdateSequencePreview()
+{
+    if (!MeshComponent)
+        return;
+
+    const FAnimBlueprintNode* Node = GetSelectedNode();
+    const bool bSequence = Node && Node->Type == EAnimBlueprintNodeType::SequencePlayer;
+    const int32 NodeId = bSequence ? Node->Id : INDEX_NONE;
+    const FString Path = bSequence ? Node->SequencePath : FString{};
+    if (NodeId != SequencePreviewNodeId || Path != SelectedSequencePath)
+    {
+        SequencePreviewNodeId = NodeId;
+        SelectedSequencePath = Path;
+        if (bSequencePreviewActive)
+        {
+            MeshComponent->SetAnimInstance(PreviewInstance.get());
+            ResetPreviewRootMotion();
+            MeshComponent->RefreshAnimationPose();
+            bSequencePreviewActive = false;
+            PreviewMessage.clear();
+        }
+
+        if (!Path.empty())
+        {
+            UAnimSequence* Sequence = UAssetManager::LoadAnimSequence(Path);
+            const UAnimDataModel* Model = Sequence ? Sequence->GetDataModel() : nullptr;
+            if (!Model || !std::isfinite(Model->GetPlayLength()) || Model->GetPlayLength() <= 0.0f ||
+                Model->GetBoneAnimationTracks().IsEmpty())
+            {
+                SetPreviewError(NodeId, "The selected sequence could not be played.");
+                return;
+            }
+
+            for (const FBoneAnimationTrack& Track : Model->GetBoneAnimationTracks())
+            {
+                if (MeshComponent->FindBoneIndex(Track.Name) < 0)
+                {
+                    SetPreviewError(NodeId, "Animation bone does not match the preview mesh: " + Track.Name);
+                    return;
+                }
+            }
+
+            ResetPreviewRootMotion();
+            MeshComponent->PlayAnimation(Sequence, Node->bLooping);
+            bSequencePreviewActive = true;
+            PreviewMessage = "Previewing selected sequence. Apply Preview to play the full graph.";
+        }
+    }
+
+    if (bSequencePreviewActive && bSequence)
+    {
+        if (UAnimSingleNodeInstance* Instance = MeshComponent->GetSingleNodeInstance())
+        {
+            Instance->SetLooping(Node->bLooping);
+            Instance->SetPlayRate(std::isfinite(Node->PlayRate) ? Node->PlayRate : 1.0f);
+        }
+    }
 }
 
 void FAnimBlueprintEditor::ApplyPreviewRootMotion()
@@ -196,6 +262,7 @@ bool FAnimBlueprintEditor::ApplyPreview()
     }
 
     MeshComponent->SetAnimInstance(NewInstance.get());
+    bSequencePreviewActive = false;
     PreviewInstance = std::move(NewInstance);
     PreviewNodeIndices = std::move(NewNodeIndices);
     AppliedVariables = BlueprintData.Variables;
@@ -933,6 +1000,37 @@ bool FAnimBlueprintEditor::OpenNodeGraph(int32 NodeId)
     return NavigateToGraph(Node->ChildGraphId);
 }
 
+void FAnimBlueprintEditor::ActivateGraphNode(int32 NodeId)
+{
+    const FAnimBlueprintNode* Node = FindNode(NodeId);
+    if (!Node || OpenNodeGraph(NodeId))
+        return;
+
+    const FString* Path = nullptr;
+    if (Node->Type == EAnimBlueprintNodeType::SequencePlayer)
+        Path = &Node->SequencePath;
+    else if (Node->Type == EAnimBlueprintNodeType::BlendSpacePlayer)
+        Path = &Node->BlendSpacePath;
+
+    if (!Path)
+        return;
+
+    if (Path->empty())
+    {
+        SetPreviewError(NodeId, "Assign an animation asset in Details first.");
+        return;
+    }
+
+    std::error_code Error;
+    if (!std::filesystem::is_regular_file(FPaths::FromUtf8(FAssetUtils::ResolveAssetFilePath(*Path)), Error))
+    {
+        SetPreviewError(NodeId, "Animation asset is missing: " + *Path);
+        return;
+    }
+
+    EditorManager.OpenEditor(*Path);
+}
+
 bool FAnimBlueprintEditor::RenameNode(int32 NodeId, const FString& Name)
 {
     FAnimBlueprintNode* Node = FindNode(NodeId);
@@ -1150,7 +1248,7 @@ int32 FAnimBlueprintEditor::AddAnyState(const FAnimBlueprintPosition& Position)
 
 bool FAnimBlueprintEditor::IsPreviewStateActive(int32 NodeId) const
 {
-    if (!PreviewInstance)
+    if (!PreviewInstance || bSequencePreviewActive)
     {
         return false;
     }
