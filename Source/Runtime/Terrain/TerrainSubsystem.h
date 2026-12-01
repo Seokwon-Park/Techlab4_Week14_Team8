@@ -23,6 +23,9 @@ public:
 	// ★ nullptr 가능 (던전 레벨)
 	ATerrain* GetTerrain() const;
 
+	// [B] 레벨을 연 뒤 에디터(Landscape > New)에서 지형을 새로 놓았을 때. 이미 지형이 있으면 바꾸지 않는다 (레벨당 하나)
+	void RegisterTerrain(ATerrain* InTerrain) { if (!Terrain) Terrain = InTerrain; }
+
 private:
 	ATerrain* Terrain = nullptr;   // 수명은 UWorld 소유. OnLevelUnload에서 끊는다
 };
