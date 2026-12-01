@@ -2,6 +2,11 @@
 #include "Editor/EditorModes/FoliageModePanel.h"
 
 #include "Asset/AssetManager.h"
+#include "Editor/HitoriEd/Editor.h"
+#include "Editor/HitoriEd/EditorEngine.h"
+#include "Editor/HitoriEd/LevelUndoHistory.h"
+#include "Foliage/FoliageInstancedComponent.h"
+#include "Foliage/InstancedFoliageActor.h"
 #include "Render/Mesh.h"
 #include "UObject/UObjectIterator.h"
 
@@ -66,6 +71,14 @@ void FFoliageModePanel::DrawContents()
 	DrawFoliageList();
 	// "+ Foliage" 버튼과 빈 목록 칸이 같은 팝업을 연다. 한 프레임에 한 번만 그린다.
 	DrawAddFoliagePopup();
+}
+
+AInstancedFoliageActor* FFoliageModePanel::GetFoliageActor(bool bCreate)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorld() : nullptr;
+	if (!World || GEditor->IsPlaying())
+		return nullptr;   // PIE 중에는 에디터 월드를 고치지 않는다
+	return bCreate ? AInstancedFoliageActor::GetOrCreate(World) : AInstancedFoliageActor::Find(World);
 }
 
 void FFoliageModePanel::RunAction(int ActionIndex)
@@ -164,20 +177,27 @@ void FFoliageModePanel::DrawFoliageList()
 		ImGui::OpenPopup("##FoliageListSettings");
 	if (ImGui::BeginPopup("##FoliageListSettings"))
 	{
-		if (ImGui::MenuItem("Check All")) for (FFoliageTypeEntry& E : FoliageTypes) E.bPaint = true;
-		if (ImGui::MenuItem("Uncheck All")) for (FFoliageTypeEntry& E : FoliageTypes) E.bPaint = false;
+		AInstancedFoliageActor* Foliage = GetFoliageActor(false);
+		const int TypeCount = Foliage ? static_cast<int>(Foliage->GetFoliageTypes().Num()) : 0;
+		if (ImGui::MenuItem("Check All", nullptr, false, TypeCount > 0))
+			for (int I = 0; I < TypeCount; ++I) Foliage->GetFoliageType(I)->bPaint = true;
+		if (ImGui::MenuItem("Uncheck All", nullptr, false, TypeCount > 0))
+			for (int I = 0; I < TypeCount; ++I) Foliage->GetFoliageType(I)->bPaint = false;
 		ImGui::Separator();
-		if (ImGui::MenuItem("Remove Selected Type", nullptr, false, SelectedType >= 0))
+		if (ImGui::MenuItem("Remove Selected Type", nullptr, false, Foliage && SelectedType >= 0 && SelectedType < TypeCount))
 		{
-			FoliageTypes.RemoveAt(static_cast<uint32>(SelectedType));
+			Foliage->RemoveType(SelectedType);   // 그 타입의 인스턴스도 지운다
 			SelectedType = -1;
+			FLevelUndoHistory::MarkDirty();
 		}
 		ImGui::EndPopup();
 	}
 	ImGui::Unindent(6.0f * S);
 	ImGui::Dummy(ImVec2(0.0f, 4.0f * S));
 
-	if (FoliageTypes.IsEmpty())
+	AInstancedFoliageActor* Foliage = GetFoliageActor(false);
+	const int TypeCount = Foliage ? static_cast<int>(Foliage->GetFoliageTypes().Num()) : 0;
+	if (TypeCount == 0)
 	{
 		// UE의 빈 목록 안내 "+ Drop Foliage Here"
 		const ImVec2 Avail = ImGui::GetContentRegionAvail();
@@ -198,36 +218,54 @@ void FFoliageModePanel::DrawFoliageList()
 		return;
 	}
 
+	// 타입별 인스턴스 수 (한 번 훑어 센다)
+	TArray<int32> Counts;
+	Counts.SetNum(TypeCount);
+	for (const FFoliageInstance& Instance : Foliage->GetInstances())
+		if (Instance.Type >= 0 && Instance.Type < TypeCount)
+			++Counts[Instance.Type];
+
 	// Foliage 타입 목록: [체크] 이름 (인스턴스 수)
-	for (int I = 0; I < static_cast<int>(FoliageTypes.Num()); ++I)
+	for (int I = 0; I < TypeCount; ++I)
 	{
-		FFoliageTypeEntry& Entry = FoliageTypes[I];
-		const FString Name = ShortName(Entry.MeshKey);
+		FFoliageType& Type = *Foliage->GetFoliageType(I);
+		const FString Name = ShortName(Type.Mesh);
 		if (!EditorIcons::MatchesFilter(Name.c_str(), Search))
 			continue;
 		ImGui::PushID(I);
-		ImGui::Checkbox("##Paint", &Entry.bPaint);
+		if (ImGui::Checkbox("##Paint", &Type.bPaint))
+			FLevelUndoHistory::MarkDirty();
 		ImGui::SetItemTooltip("Include this type when painting");
 		ImGui::SameLine();
-		const FString Label = std::format("{}  ({} instances)", Name, Entry.InstanceCount);
+		const FString Label = std::format("{}  ({} instances)", Name, Counts[I]);
 		if (ImGui::Selectable(Label.c_str(), SelectedType == I, ImGuiSelectableFlags_SpanAvailWidth))
 			SelectedType = I;
 		ImGui::PopID();
 	}
 
-	if (bShowTypeDetails && SelectedType >= 0 && SelectedType < static_cast<int>(FoliageTypes.Num()))
+	if (UFoliageInstancedComponent* Component = Foliage->GetFoliageComponent())
+	{
+		ImGui::Indent(6.0f * S);
+		ImGui::TextDisabled("%d instances total, %d drawn in the last view", static_cast<int>(Foliage->GetInstances().Num()), Component->GetLastDrawnInstances());
+		ImGui::Unindent(6.0f * S);
+	}
+
+	if (bShowTypeDetails && SelectedType >= 0 && SelectedType < TypeCount)
 	{
 		ImGui::Dummy(ImVec2(0.0f, 4.0f * S));
-		DrawFoliageTypeDetails(FoliageTypes[SelectedType]);
+		DrawFoliageTypeDetails(*Foliage->GetFoliageType(SelectedType));
+		// 설정을 끌어 바꾼 뒤 손을 떼면 레벨 실행 취소 한 단계로 (바뀐 것이 없으면 단계가 생기지 않는다)
+		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			FLevelUndoHistory::MarkDirty();
 	}
 }
 
-void FFoliageModePanel::DrawFoliageTypeDetails(FFoliageTypeEntry& Entry)
+void FFoliageModePanel::DrawFoliageTypeDetails(FFoliageType& Entry)
 {
 	if (SectionHeader("Painting") && BeginRows("##FoliagePainting"))
 	{
 		Row("Static Mesh");
-		ImGui::TextUnformatted(Entry.MeshKey.c_str());
+		ImGui::TextUnformatted(Entry.Mesh.c_str());
 		Row("Density / 1Kuu", "Instances per 1000 x 1000 cm");
 		SliderValue("##Density", Entry.Density, 0.0f, 1000.0f, "%.1f");
 		Row("Radius", "Minimum distance between instances (cm)");
@@ -298,14 +336,17 @@ void FFoliageModePanel::DrawAddFoliagePopup()
 		if (!EditorIcons::MatchesFilter(Path.c_str(), AddSearch))
 			continue;
 		++Shown;
-		const bool bAlreadyAdded = std::any_of(FoliageTypes.begin(), FoliageTypes.end(),
-			[&](const FFoliageTypeEntry& E) { return E.MeshKey == Path; });
+		const AInstancedFoliageActor* Existing = GetFoliageActor(false);
+		const bool bAlreadyAdded = Existing && Existing->FindType(Path) >= 0;
 		ImGui::PushID(Path.c_str());
 		if (EditorIcons::MenuRow(ShortName(Path).c_str(), EEditorIcon::Local, bAlreadyAdded, !bAlreadyAdded))
 		{
-			FFoliageTypeEntry& Entry = FoliageTypes.AddDefaulted_GetRef();
-			Entry.MeshKey = Path;
-			SelectedType = static_cast<int>(FoliageTypes.Num()) - 1;
+			// 레벨에 Foliage 액터가 없으면 이때 원점에 만든다 (UE도 첫 Foliage를 추가할 때 만든다)
+			if (AInstancedFoliageActor* Foliage = GetFoliageActor(true))
+			{
+				SelectedType = Foliage->AddType(Path);
+				FLevelUndoHistory::MarkDirty();
+			}
 		}
 		ImGui::SetItemTooltip("%s", Path.c_str());
 		ImGui::PopID();
