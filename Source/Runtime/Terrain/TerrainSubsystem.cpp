@@ -3,16 +3,34 @@
 #include "Terrain/Terrain.h"
 
 #include "Debug/DrawDebugHelpers.h"
+#include "Engine/World.h"
 
 void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
 	Terrain = Context.Terrain;
-	if (Terrain)
+	if (!Terrain)
 	{
-		if (Terrain->LoadHeightmap())
-		{
-			Terrain->BuildRenderResources();
-		}
+		return;
+	}
+
+	const auto* SourceSubsystem = Context.PIESourceWorld ? Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>() : nullptr;
+	const ATerrain* Source = SourceSubsystem ? SourceSubsystem->GetTerrain() : nullptr;
+	const bool bEditedHeight = Source && Source->AreHeightsModified();
+	const bool bCopiedHeight = bEditedHeight && Terrain->CopyHeightmapForPlay(*Source);
+	if (bEditedHeight && !bCopiedHeight)
+	{
+		HTR_LOG(Warning, "[Terrain] could not copy edited heightmap to PIE");
+	}
+
+	if (!bCopiedHeight && !Terrain->LoadHeightmap())
+	{
+		return;
+	}
+
+	Terrain->BuildRenderResources();
+	if (Source && Source->IsSplatModified() && !Terrain->CopySplatForPlay(*Source))
+	{
+		HTR_LOG(Warning, "[Terrain] could not copy edited SplatMap to PIE");
 	}
 }
 
