@@ -1070,6 +1070,8 @@ FWorldContext* UEditorEngine::GetPIEWorldContext(int32 WorldPIEInstance)
 void UEditorEngine::UpdateGizmoAndPicking()
 {
 	const bool bLandscapeMode = GLevelEditorModeTools().IsModeActive(EEditorModeID::Landscape) && LandscapeModePanel;
+	// 지형을 고친 뒤 NavMesh 다시 만들기 (뷰포트 밖에 있어도 돌아야 하므로 맨 앞에서)
+	LandscapeEdMode.TickNavigationRebuild(EditorWorld, ImGui::GetIO().DeltaTime);
 	const int32 ViewIndex = ViewportsPanel ? ViewportsPanel->GetActiveViewIndex() : -1;
 	if (ViewIndex < 0 || ViewIndex >= 4 || !ViewportsPanel || !ViewportsPanel->IsHovered() || IsPlayingView(ViewIndex))
 	{

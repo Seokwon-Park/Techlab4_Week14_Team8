@@ -10,6 +10,7 @@
 #include "Math/EngineMath.h"
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainSubsystem.h"
+#include "AI/Navigation/NavigationSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
 #include <algorithm>
@@ -72,6 +73,7 @@ namespace
 			Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
 			Terrain->OnHeightEditFinished();
 			Terrain->MarkHeightsModified();
+			FLandscapeEdMode::RequestNavigationRebuild();
 		}
 
 		FName ActorName;
@@ -198,6 +200,7 @@ void FLandscapeEdMode::EndStroke()
 	if (bStroking && StrokeTerrain && bTouched)
 	{
 		StrokeTerrain->OnHeightEditFinished();   // 충돌을 새 높이로
+		RequestNavigationRebuild();              // NavMesh도 새 높이로 (잠깐 뒤에)
 
 		// 바뀐 범위의 전/후 높이를 실행 취소 한 단계로 쌓는다
 		if (UndoHistory && UndoHistory->CanRecord())
@@ -322,6 +325,27 @@ void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool b
 		TouchedMinX = std::min(TouchedMinX, MinX); TouchedMinY = std::min(TouchedMinY, MinY);
 		TouchedMaxX = std::max(TouchedMaxX, MaxX); TouchedMaxY = std::max(TouchedMaxY, MaxY);
 	}
+}
+
+void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
+{
+	if (NavRebuildDelay < 0.0f)
+		return;
+	if (bStroking)
+	{
+		NavRebuildDelay = NavRebuildIdleSeconds;   // 칠하는 중에는 미룬다
+		return;
+	}
+	NavRebuildDelay -= DeltaTime;
+	if (NavRebuildDelay > 0.0f)
+		return;
+	NavRebuildDelay = -1.0f;
+
+	// 이미 NavMesh가 있는 레벨만 다시 만든다. 한 번도 빌드하지 않은 레벨은 사용자가 Build Navigation을 누를 때까지 둔다.
+	// 다시 만들지 않으면 조각 전 높이의 NavMesh가 언덕 속에 묻혀 오버레이가 안 보이고, 경로도 옛 지형을 따른다.
+	FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
+	if (Navigation && Navigation->GetDebugGeometry())
+		Navigation->BuildNavigation();
 }
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)

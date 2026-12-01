@@ -32,6 +32,11 @@ public:
 	// 획을 실행 취소 단계로 쌓을 곳 (에디터 엔진의 UndoHistory)
 	void SetUndoHistory(FEditorUndoHistory* InHistory) { UndoHistory = InHistory; }
 
+	// 지형 높이가 바뀌었으니 NavMesh를 다시 만들어 달라 (획 끝, 실행 취소/다시 실행)
+	static void RequestNavigationRebuild() { NavRebuildDelay = NavRebuildIdleSeconds; }
+	// 매 프레임. 요청이 있고 획이 없는 채로 잠깐 지나면 NavMesh를 다시 만든다 (UE의 Update Navigation Automatically)
+	void TickNavigationRebuild(UWorld* World, float DeltaTime);
+
 private:
 	static ATerrain* FindTerrain(UWorld* World);
 	static bool TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FVector& OutHit);
@@ -53,5 +58,9 @@ private:
 	bool bTouched = false;
 	int32 TouchedMinX = 0, TouchedMinY = 0, TouchedMaxX = 0, TouchedMaxY = 0;
 	int32 StrokeTool = 0;
+
+	// 획을 연달아 칠하는 동안 매번 다시 만들지 않게, 마지막 요청 뒤 이만큼 조용하면 한 번 만든다
+	static constexpr float NavRebuildIdleSeconds = 0.5f;
+	static inline float NavRebuildDelay = -1.0f;   // < 0 이면 요청 없음
 	FEditorUndoHistory* UndoHistory = nullptr;
 };
