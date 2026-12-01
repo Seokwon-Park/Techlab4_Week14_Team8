@@ -283,6 +283,7 @@ void UEditorEngine::InitPanels()
 
 	// 편집 모드 툴킷 (UE5 Landscape / Foliage 모드). 모드를 켤 때만 Details 옆 탭으로 열린다.
 	LandscapeModePanel = LevelEditorTab->AddPanel<FLandscapeModePanel>();
+	LandscapeEdMode.SetUndoHistory(&UndoHistory);
 	LevelEditorTab->AddPanel<FFoliageModePanel>();
 
 	// GameMode의 클래스 이름 칸은 Details와 Blueprint 에디터에서 클래스 고르기 콤보로 그린다 (UE의 TSubclassOf).
@@ -1069,6 +1070,8 @@ FWorldContext* UEditorEngine::GetPIEWorldContext(int32 WorldPIEInstance)
 void UEditorEngine::UpdateGizmoAndPicking()
 {
 	const bool bLandscapeMode = GLevelEditorModeTools().IsModeActive(EEditorModeID::Landscape) && LandscapeModePanel;
+	// 지형을 고친 뒤 NavMesh 다시 만들기 (뷰포트 밖에 있어도 돌아야 하므로 맨 앞에서)
+	LandscapeEdMode.TickNavigationRebuild(EditorWorld, ImGui::GetIO().DeltaTime);
 	const int32 ViewIndex = ViewportsPanel ? ViewportsPanel->GetActiveViewIndex() : -1;
 	if (ViewIndex < 0 || ViewIndex >= 4 || !ViewportsPanel || !ViewportsPanel->IsHovered() || IsPlayingView(ViewIndex))
 	{

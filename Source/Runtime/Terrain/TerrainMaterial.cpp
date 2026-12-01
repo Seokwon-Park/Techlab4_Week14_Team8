@@ -2,12 +2,15 @@
 #include "Terrain/TerrainMaterial.h"
 
 #include "Asset/AssetManager.h"
+#include "Core/Misc/Paths.h"
 #include "Debug/DrawDebugHelpers.h"
 #include "Render/Material.h"
 #include "Render/MeshPassProcessor.h"
 #include "Render/RenderCommand.h"
 #include "Render/RenderResourceManager.h"
 #include "Render/Texture2D.h"
+
+#include <format>
 
 namespace
 {
@@ -64,10 +67,27 @@ FTerrainMaterial::~FTerrainMaterial()
 
 bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 {
+	// Details에서 TileScale 등을 바꿔 다시 읽어도, SplatMap 경로가 같으면 저장 안 한 칠하기(CPU 사본)를 버리지 않는다
+	const bool bKeepSplatEdit = bSplatEditable && Desc.SplatMap == SplatEditPath;
+	TArray<uint8> KeptPixels;
+	const int32 KeptWidth = SplatWidth, KeptHeight = SplatHeight;
+	const uint32 KeptMips = SplatMipLevels;
+	if (bKeepSplatEdit)
+		KeptPixels = std::move(SplatPixels);
+
 	Release();
 
 	// SplatMap이 없으면 흰색(1,1,1,1) → 네 레이어가 같은 비율로 섞인다. "칠하지 않은 지형"이 회색 섞임으로 보여 바로 티가 난다.
 	SplatMap = LoadOrFallback(Desc.SplatMap, "WhiteTexture", "splat map");
+	if (bKeepSplatEdit)
+	{
+		SplatPixels = std::move(KeptPixels);
+		SplatWidth = KeptWidth;
+		SplatHeight = KeptHeight;
+		SplatMipLevels = KeptMips;
+		SplatEditPath = Desc.SplatMap;
+		bSplatEditable = true;
+	}
 	bHasNormalMaps = false;
 	for (int32 i = 0; i < TerrainShaderSlot::LayerCount; ++i)
 	{
@@ -106,9 +126,81 @@ bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 	return bLoaded;
 }
 
+bool FTerrainMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
+{
+	if (bSplatEditable && SplatEditPath == Path)
+		return true;
+	if (Path.empty())
+	{
+		OutError = "SplatMap path is empty";
+		return false;
+	}
+
+	UTexture2D* Texture = UAssetManager::Get().LoadTexture(Path);
+	FTexture2D* Resource = Texture ? Texture->GetResource() : nullptr;
+	if (!Resource || !Resource->GetRawPtr())
+	{
+		OutError = std::format("cannot load '{}'", Path);
+		return false;
+	}
+
+	D3D11_TEXTURE2D_DESC Desc{};
+	static_cast<ID3D11Texture2D*>(Resource->GetRawPtr())->GetDesc(&Desc);
+	if (Desc.Usage != D3D11_USAGE_DEFAULT || Desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
+	{
+		OutError = std::format("'{}' is not an editable RGBA8 texture (use a .png)", Path);
+		return false;
+	}
+
+	FImageData Image = ImageLoader::Load(FPaths::ResolveEngineResourcePath(Path));
+	if (!Image.IsValid() || Image.Width != Desc.Width || Image.Height != Desc.Height)
+	{
+		OutError = std::format("cannot read pixels of '{}'", Path);
+		return false;
+	}
+
+	SplatPixels = std::move(Image.Pixels);
+	SplatWidth = static_cast<int32>(Desc.Width);
+	SplatHeight = static_cast<int32>(Desc.Height);
+	SplatMipLevels = Desc.MipLevels;
+	SplatEditPath = Path;
+	SplatMap = Texture;
+	bSplatEditable = true;
+
+	// 저장 안 한 칠하기가 GPU 캐시에만 남아 있을 수 있으니 파일 내용으로 한 번 맞춘다 (CPU 사본 = 화면 = 저장될 내용)
+	UploadSplatRegion(0, 0, SplatWidth - 1, SplatHeight - 1);
+	return true;
+}
+
+void FTerrainMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	FTexture2D* Resource = SplatMap ? SplatMap->GetResource() : nullptr;
+	if (!bSplatEditable || !Resource || !FRenderDevice::Get())
+		return;
+	MinX = std::max(MinX, 0);
+	MinY = std::max(MinY, 0);
+	MaxX = std::min(MaxX, SplatWidth - 1);
+	MaxY = std::min(MaxY, SplatHeight - 1);
+	if (MinX > MaxX || MinY > MaxY)
+		return;
+
+	ID3D11DeviceContext* Context = FRenderDevice::Get()->GetContext();
+	const D3D11_BOX Box{ static_cast<UINT>(MinX), static_cast<UINT>(MinY), 0, static_cast<UINT>(MaxX + 1), static_cast<UINT>(MaxY + 1), 1 };
+	const uint8* Source = SplatPixels.GetData() + (static_cast<size_t>(MinY) * SplatWidth + MinX) * 4;
+	Context->UpdateSubresource(Resource->GetRawPtr(), 0, &Box, Source, static_cast<UINT>(SplatWidth * 4), 0);
+	// 멀리서 보는 mip도 새 가중치로 (에셋 매니저가 GENERATE_MIPS로 만들었다)
+	if (SplatMipLevels > 1 && Resource->GetSRV())
+		Context->GenerateMips(Resource->GetSRV());
+}
+
 void FTerrainMaterial::Release()
 {
 	SplatMap = nullptr;
+	SplatPixels.Empty();
+	SplatWidth = SplatHeight = 0;
+	SplatMipLevels = 1;
+	SplatEditPath.clear();
+	bSplatEditable = false;
 	for (int32 i = 0; i < TerrainShaderSlot::LayerCount; ++i)
 	{
 		Albedo[i] = nullptr;

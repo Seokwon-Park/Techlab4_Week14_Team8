@@ -60,6 +60,9 @@ public:
 	// D(NavMesh) 입력. LOD0 전체 그리드를 월드 좌표 메시로 돌려준다. 높이 데이터가 없으면 빈 배열.
 	// 감김은 위(+Z)가 앞면. Recast로 넘길 때는 삼각형마다 2·3번째 인덱스를 바꾼다 (좌표계 det −1).
 	void GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const;
+	// [B] 위와 같지만 샘플 사각형 [MinX..MaxX] x [MinY..MaxY]만. NavMesh 부분 재빌드가 쓴다.
+	void GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+		TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const;
 
 	// 청크 컴포넌트 하나가 자기 청크만 트레이스할 때 쓴다. LineTraceLocal은 이걸 전부 돈다 (B의 브러시가 사용)
 	bool LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float& InOutNearestT) const;
@@ -88,6 +91,28 @@ public:
 	void RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	// 브러시 획 하나가 끝났을 때: 지형 충돌(PxHeightField)을 새 높이로 다시 만든다.
 	void OnHeightEditFinished();
+	// 높이를 고쳤지만 아직 HeightmapPath 파일에 쓰지 않았다. 레벨을 저장할 때 SaveHeightmapIfModified가 쓴다.
+	void MarkHeightsModified() { bHeightsModified = true; }
+	bool AreHeightsModified() const { return bHeightsModified; }
+	// 고친 높이를 HeightmapPath 파일(.png / .r16 / .raw)에 쓴다. 고친 게 없으면 아무것도 하지 않고 true
+	bool SaveHeightmapIfModified(FString& OutError);
+
+	// [B] Landscape Paint. SplatMap(Material.SplatMap)을 칠할 수 있게 준비한다.
+	// SplatMap 경로가 비어 있으면 하이트맵 옆에 흰색(네 레이어 같은 비율) PNG를 새로 만들고 경로를 채운다 (씬을 저장해야 씬에 남는다).
+	bool BeginSplatEdit(FString& OutError);
+	// BeginSplatEdit 뒤의 CPU 사본 (행 우선 RGBA8). 준비 전이면 nullptr
+	TArray<uint8>* GetSplatPixels(int32& OutWidth, int32& OutHeight);
+	// 픽셀 사각형을 GPU에 올린다 (칠한 범위만)
+	void UpdateSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY) { TerrainMaterial.UploadSplatRegion(MinX, MinY, MaxX, MaxY); }
+	void MarkSplatModified() { bSplatModified = true; }
+	bool IsSplatModified() const { return bSplatModified; }
+	// 칠한 SplatMap을 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다. 고친 게 없으면 true
+	bool SaveSplatMapIfModified(FString& OutError);
+	const FString& GetSplatMapPath() const { return Material.SplatMap; }
+
+	// [B] Landscape 모드 Manage > New. 방금 놓은 지형에 하이트맵 경로·좌표·SplatMap을 정하고,
+	// 레벨 로드(FTerrainSubsystem::OnLevelLoad)가 하던 일(읽기 → 청크 → 충돌)을 바로 한다. 레벨에 지형이 없었으면 서브시스템에 등록한다.
+	bool InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap);
 
 	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
@@ -131,6 +156,9 @@ protected:
 	TArray<uint16> Heights;
 	UTerrainCollisionComponent* CollisionComponent = nullptr;
 	FBox LocalBounds{};
+
+	bool bHeightsModified = false;   // [B] 저장 안 된 Landscape 편집이 있다
+	bool bSplatModified = false;     // [B] 저장 안 된 Landscape Paint가 있다
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
 	TArray<FTerrainIndexRange> IndexRanges;
