@@ -1,14 +1,20 @@
 #include "EnginePCH.h"
 
-#include "Asset/AssetManager.h"
-#include "Math/Frustum.h"
-#include "Render/RenderPacket.h"
-
 #include <algorithm>
 #include <cmath>
 
+#include "Asset/AssetManager.h"
+#include "Math/Frustum.h"
+#include "Render/RenderPacket.h"
+#include "Engine/TerrainSceneProxy.h"
+
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/Terrain.h"
+
+FPrimitiveSceneProxy* UTerrainComponent::CreateSceneProxy()
+{
+	return new FTerrainSceneProxy(this);
+}
 
 ATerrain* UTerrainComponent::GetTerrain() const
 {
@@ -36,6 +42,15 @@ bool UTerrainComponent::LineTraceComponentLocal(const FRay& LocalRay, float& Out
 
 void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext)
 {
+	if (ViewContext.bShadowPass)
+	{
+		if (const ATerrain* Terrain = GetTerrain(); Terrain && Terrain->HasHeightData())
+		{
+			SubmitShadowChunks(RenderQueue, *Terrain);
+		}
+		return;   // 그림자 패스는 ChunkVisible·ChunkLODs·stat을 건드리지 않는다
+	}
+
 	VisibleChunkCount = 0;
 
 	const ATerrain* Terrain = GetTerrain();
@@ -99,6 +114,33 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 			ViewContext.bShowTerrainLODColor, ViewContext.bShowTerrainWireframe);
 	}
 }
+
+void UTerrainComponent::SubmitShadowChunks(FRenderQueue& RenderQueue, const ATerrain& Terrain) const
+{
+	const TArray<FTerrainChunk>& Chunks = Terrain.GetChunks();
+	const bool bHasViewLODs = ChunkLODs.Num() == Chunks.Num();
+	const int32 CoarsestLOD = std::max(0, Terrain.GetLODCount() - 1);
+
+	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
+	{
+		const int32 LOD = bHasViewLODs ? ChunkLODs[ChunkIndex] : CoarsestLOD;
+		const uint32 EdgeMask = bHasViewLODs ? ComputeEdgeMask(Terrain, ChunkIndex) : 0;
+		const FTerrainIndexRange Range = Terrain.GetIndexRange(LOD, EdgeMask);
+		if (Range.Count == 0)
+		{
+			continue;
+		}
+
+		FRenderPacket& Packet = RenderQueue.AddDefaulted_GetRef();
+		Packet.Proxy = GetSceneProxy();
+		Packet.VertexFactory = &Chunks[ChunkIndex].VertexFactory;
+		Packet.StartIndex = Range.Start;
+		Packet.IndexCount = Range.Count;
+		Packet.LODIndex = static_cast<uint8>(LOD);
+	}
+}
+
+
 
 void UTerrainComponent::CullQuadNode(const ATerrain& Terrain, const FFrustumPlanes& Frustum,
 	int32 Level, int32 X, int32 Y, uint32 PlaneMask)

@@ -22,6 +22,7 @@ public:
 	FBox CalcLocalBounds() const override;
 	// 에디터 클릭 선택(UWorld::LineTraceSingle)이 부른다. 메시가 없어서 기본 구현은 항상 false
 	bool LineTraceComponentLocal(const FRay& LocalRay, float& OutT) override;
+	FPrimitiveSceneProxy* CreateSceneProxy() override;
 
 	int32 GetVisibleChunkCount() const;
 	bool IsChunkVisible(int32 ChunkIndex) const;
@@ -34,6 +35,7 @@ public:
 
 private:
 	ATerrain* GetTerrain() const;
+	void SubmitShadowChunks(FRenderQueue& RenderQueue, const ATerrain& Terrain) const;
 	// 거리로 LOD를 고르고 이웃과 차이를 1 이하로 맞춘다. 컬링과 상관없이 모든 청크를 계산한다
 	// (화면 밖 이웃도 보이는 청크의 모서리 판정에 쓰이기 때문)
 	void UpdateChunkLODs(const ATerrain& Terrain, const FVector& CameraPosition);
