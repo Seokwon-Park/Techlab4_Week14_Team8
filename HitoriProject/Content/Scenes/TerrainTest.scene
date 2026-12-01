@@ -35,43 +35,6 @@
                             }
                         },
                         {
-                            "Class": "UTerrainComponent",
-                            "Name": "TerrainComponent",
-                            "Parent": "DefaultSceneRoot",
-                            "ParentActor": "",
-                            "Properties": {
-                                "LODDistanceScale": 1.0,
-                                "Transform": {
-                                    "Location": {
-                                        "X": 0.0,
-                                        "Y": 0.0,
-                                        "Z": 0.0
-                                    },
-                                    "Rotation": {
-                                        "Pitch": 0.0,
-                                        "Roll": 0.0,
-                                        "Yaw": 0.0
-                                    },
-                                    "Scale": {
-                                        "X": 1.0,
-                                        "Y": 1.0,
-                                        "Z": 1.0
-                                    }
-                                },
-                                "TranslucencySortPriority": 0,
-                                "bAutoActivate": true,
-                                "bBlockComponent": false,
-                                "bCastShadow": true,
-                                "bGenerateOverlapEvents": true,
-                                "bHiddenInGame": false,
-                                "bReceiveShadow": true,
-                                "bReceivesDecals": true,
-                                "bSimulatePhysics": false,
-                                "bUseCCD": false,
-                                "bVisible": true
-                            }
-                        },
-                        {
                             "Class": "UTerrainCollisionComponent",
                             "Name": "CollisionComponent",
                             "Parent": "DefaultSceneRoot",
@@ -119,6 +82,7 @@
                         },
                         "FolderPath": "",
                         "HeightmapPath": "Content/Terrain/Hills_513.png",
+                        "LODDistanceScale": 1.0,
                         "Material": {
                             "Albedo0": "Content/Terrain/Layers/Grass_Albedo.png",
                             "Albedo1": "Content/Terrain/Layers/Dirt_Albedo.png",

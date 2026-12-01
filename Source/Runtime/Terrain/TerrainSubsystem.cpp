@@ -1,6 +1,5 @@
 #include "EnginePCH.h"
 #include "Terrain/TerrainSubsystem.h"
-#include "Terrain/TerrainComponent.h"
 #include "Terrain/Terrain.h"
 
 #include "Debug/DrawDebugHelpers.h"
@@ -38,8 +37,7 @@ void FTerrainSubsystem::OnTerrainDestroyed(const ATerrain* DestroyedTerrain)
 void FTerrainSubsystem::Tick(float DeltaTime)
 {
 	UWorld* World = GetWorld();
-	UTerrainComponent* Component = Terrain ? Terrain->GetTerrainComponent() : nullptr;
-	if (!World || !Component)
+	if (!World || !Terrain)
 	{
 		return;
 	}
@@ -50,13 +48,13 @@ void FTerrainSubsystem::Tick(float DeltaTime)
 		const FVector4 VisibleColor(0.0f, 1.0f, 0.0f, 1.0f);
 		for (int32 ChunkIndex = 0; ChunkIndex < Terrain->GetChunks().Num(); ++ChunkIndex)
 		{
-			if (Component->IsChunkVisible(ChunkIndex))
+			if (Terrain->IsChunkVisible(ChunkIndex))
 				DrawDebugBox(World, Terrain->GetChunkWorldBounds(ChunkIndex), VisibleColor);
 		}
 	}
 
-	// 이번 프레임 렌더에서 Submit이 불리면 다시 채워지고, BVH에 통째로 컬링되면 0으로 남는다
-	Component->ResetChunkVisibility();
+	// 이번 프레임 렌더에서 BVH를 통과한 청크 컴포넌트가 Submit하면 다시 채워지고, 걸러진 청크는 0으로 남는다
+	Terrain->ResetChunkVisibility();
 }
 
 void FTerrainSubsystem::GetStats(FWorldSubsystemStats& Out) const
