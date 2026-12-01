@@ -85,6 +85,7 @@ struct FViewContext
 	// [Week14 B] 지형 디버그 뷰 (뷰포트 Show 메뉴 / PIE SHOW 명령). UTerrainComponent가 청크 패킷에 싣는다
 	bool bShowTerrainWireframe = false;
 	bool bShowTerrainLODColor = false;
+	bool bShadowPass = false;
 	float CameraDepth = 0.0f;
 	FMatrix ViewProjection = FMatrix::Identity;
 	void Prepare()
