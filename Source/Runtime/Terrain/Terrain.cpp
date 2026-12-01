@@ -11,6 +11,7 @@
 #include "Render/RenderDevice.h"
 #include "Render/RenderPacket.h"
 #include "Terrain/TerrainSubsystem.h"
+#include "AI/Navigation/NavigationSubsystem.h"
 #include "Engine/World.h"
 #include "Collision/Ray.h"
 #include "Math/Frustum.h"
@@ -727,6 +728,13 @@ void ATerrain::PostEditChangeProperty(const FProperty& Property)
 		}
 		if (CollisionComponent)
 			CollisionComponent->RecreatePhysicsState();
+
+		// [B] 높이맵이나 크기가 통째로 바뀌었으니 NavMesh도 다시 만든다. 지형 범위가 바뀔 수 있어 타일 일부가 아니라 전체를 다시 빌드한다.
+		// 이미 NavMesh가 있는 레벨만 (한 번도 빌드하지 않은 레벨은 Build Navigation을 누를 때까지 둔다. 조각 후 타일 재빌드와 같은 규칙)
+		UWorld* World = GetWorld();
+		FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
+		if (Navigation && Navigation->GetDebugGeometry())
+			Navigation->BuildNavigation();
 	}
 	// [B] 텍스처 경로만 바뀌었으면 청크는 그대로 두고 머티리얼만 다시 읽는다
 	else if (Property.Name == "Material" && HasHeightData())
