@@ -2,6 +2,7 @@
 #include "AnimBlueprintDetailsPanel.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <filesystem>
 
@@ -10,6 +11,23 @@
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetUtils.h"
 
+namespace
+{
+    void DrawFieldLabel(const char* Label)
+    {
+        const float Left = ImGui::GetCursorPosX();
+        ImGui::AlignTextToFramePadding();
+        const float LabelWidth = ImGui::GetContentRegionAvail().x * 0.43f;
+        ImGui::TextUnformatted(Label);
+        if (ImGui::GetItemRectSize().x + ImGui::GetStyle().ItemSpacing.x < LabelWidth)
+        {
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(Left + LabelWidth);
+        }
+        ImGui::SetNextItemWidth(-FLT_MIN);
+    }
+}
+
 FAnimBlueprintDetailsPanel::FAnimBlueprintDetailsPanel(FAnimBlueprintEditor& InEditor)
     : TAssetEditorPanel<FAnimBlueprintEditor>(InEditor, "Details", "AnimSequencePanel")
 {
@@ -17,13 +35,33 @@ FAnimBlueprintDetailsPanel::FAnimBlueprintDetailsPanel(FAnimBlueprintEditor& InE
 
 void FAnimBlueprintDetailsPanel::DrawContent()
 {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 7.0f));
+
+    if ((Editor.GetSelectedNode() || Editor.GetSelectedTransition()) &&
+        ImGui::CollapsingHeader("Selection", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        DrawSelection();
+        ImGui::Spacing();
+    }
+
+    DrawClassDefaults();
+    ImGui::Spacing();
+    DrawVariables();
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("Preview Values", ImGuiTreeNodeFlags_DefaultOpen))
+        DrawPreviewVariables();
+    ImGui::PopStyleVar(2);
+}
+
+void FAnimBlueprintDetailsPanel::DrawSelection()
+{
     FAnimBlueprintNode* Node = Editor.GetSelectedNode();
 
     if (Node)
     {
         ImGui::PushID(Node->Id);
-        ImGui::Text("Node: %s", Node->Name.c_str());
-        ImGui::Text("ID: %d", Node->Id);
+        ImGui::TextWrapped("%s", Node->Name.c_str());
         ImGui::Separator();
 
         switch (Node->Type)
@@ -54,19 +92,20 @@ void FAnimBlueprintDetailsPanel::DrawContent()
                 std::snprintf(NodeNameBuffer, sizeof(NodeNameBuffer), "%s", Node->Name.c_str());
             }
 
-            if (ImGui::InputText("Name", NodeNameBuffer, sizeof(NodeNameBuffer), ImGuiInputTextFlags_EnterReturnsTrue))
+            DrawFieldLabel("Name");
+            if (ImGui::InputText("##Name", NodeNameBuffer, sizeof(NodeNameBuffer), ImGuiInputTextFlags_EnterReturnsTrue))
             {
                 Editor.RenameNode(Node->Id, NodeNameBuffer);
             }
 
-            ImGui::TextUnformatted("Press Enter to rename.");
+            ImGui::TextDisabled("Enter to rename");
 
             if (ImGui::Button("Open Graph"))
             {
                 Editor.OpenNodeGraph(Node->Id);
             }
 
-            ImGui::TextWrapped(Node->Type == EAnimBlueprintNodeType::State ? "Connect Entry to choose the initial state. Connect State Out to another State In to create a transition." : "Double-click this node to edit states and transitions.");
+            ImGui::TextWrapped(Node->Type == EAnimBlueprintNodeType::State ? "Drag from the right edge of a state to the left edge of another state to create a transition." : "Double-click this node to edit states and transitions.");
 
             if (Node->Type == EAnimBlueprintNodeType::State)
             {
@@ -76,11 +115,11 @@ void FAnimBlueprintDetailsPanel::DrawContent()
             break;
 
         case EAnimBlueprintNodeType::Entry:
-            ImGui::TextWrapped("Connect this output to a State input to choose the initial state. A new connection replaces the previous initial state.");
+            ImGui::TextWrapped("Drag from the right edge of Entry to the left edge of the initial state.");
             break;
 
         case EAnimBlueprintNodeType::AnyState:
-            ImGui::TextWrapped("Connect to a State to create a transition from any current State. It will not transition to itself.");
+            ImGui::TextWrapped("Drag from the right edge of Any State to the left edge of the destination state.");
             break;
 
         default:
@@ -90,8 +129,10 @@ void FAnimBlueprintDetailsPanel::DrawContent()
 
         if (Node->Type == EAnimBlueprintNodeType::SequencePlayer || Node->Type == EAnimBlueprintNodeType::BlendSpacePlayer)
         {
+            ImGui::SeparatorText("Playback");
             ImGui::Checkbox("Loop", &Node->bLooping);
-            ImGui::DragFloat("Play Rate", &Node->PlayRate, 0.01f, 0.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            DrawFieldLabel("Play Rate");
+            ImGui::DragFloat("##Play Rate", &Node->PlayRate, 0.01f, 0.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         }
 
         ImGui::TextWrapped("Apply Preview updates node settings and restarts playback.");
@@ -107,28 +148,18 @@ void FAnimBlueprintDetailsPanel::DrawContent()
             const FAnimBlueprintNode* From = Editor.FindNode(Transition->FromStateId);
             const FAnimBlueprintNode* To = Editor.FindNode(Transition->ToStateId);
             ImGui::TextUnformatted("State Transition");
-            ImGui::Text("%s -> %s", From ? From->Name.c_str() : "Missing State", To ? To->Name.c_str() : "Missing State");
+            ImGui::TextWrapped("%s -> %s", From ? From->Name.c_str() : "Missing State", To ? To->Name.c_str() : "Missing State");
             DrawTransitionDetails(*Transition);
             ImGui::TextWrapped("Select the transition and press Delete to remove it. Each direction is a separate transition.");
         }
-        else
-        {
-            ImGui::TextUnformatted("Select a node or state transition.");
-        }
     }
-
-    ImGui::Separator();
-    DrawClassDefaults();
-    ImGui::Separator();
-    DrawVariables();
-    ImGui::Separator();
-    DrawPreviewVariables();
 }
 
 void FAnimBlueprintDetailsPanel::DrawAssetSelector(FString& AssetPath, bool bBlendSpace)
 {
     const FString SelectedName = AssetPath.empty() ? "None" : std::filesystem::path(AssetPath).filename().generic_string();
-    const bool bOpen = ImGui::BeginCombo(bBlendSpace ? "BlendSpace" : "Sequence", SelectedName.c_str());
+    DrawFieldLabel(bBlendSpace ? "Blend Space" : "Sequence");
+    const bool bOpen = ImGui::BeginCombo("##AnimationAsset", SelectedName.c_str());
 
     if (ImGui::IsItemHovered() && !AssetPath.empty())
     {
@@ -255,11 +286,13 @@ void FAnimBlueprintDetailsPanel::DrawFloatInput(const char* Label, FAnimBlueprin
     }
     else if (bAlpha)
     {
-        ImGui::SliderFloat("Constant", &Input.Constant, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        DrawFieldLabel("Constant");
+        ImGui::SliderFloat("##Constant", &Input.Constant, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
     }
     else
     {
-        ImGui::DragFloat("Constant", &Input.Constant, 1.0f);
+        DrawFieldLabel("Constant");
+        ImGui::DragFloat("##Constant", &Input.Constant, 1.0f);
     }
 
     ImGui::PopID();
@@ -276,7 +309,8 @@ void FAnimBlueprintDetailsPanel::DrawClassDefaults()
     ImGui::SeparatorText("Root Motion");
     static const char* const ModeNames[] = { "No Root Motion Extraction", "Ignore Root Motion", "Root Motion From Everything" };
     int Mode = static_cast<int>(Editor.GetRootMotionMode());
-    if (ImGui::Combo("Root Motion Mode", &Mode, ModeNames, IM_ARRAYSIZE(ModeNames)))
+    DrawFieldLabel("Root Motion Mode");
+    if (ImGui::Combo("##Root Motion Mode", &Mode, ModeNames, IM_ARRAYSIZE(ModeNames)))
     {
         Editor.SetRootMotionMode(static_cast<ERootMotionMode>(Mode));
         Editor.RequestApplyPreview();
@@ -290,8 +324,10 @@ void FAnimBlueprintDetailsPanel::DrawVariables()
         return;
     }
 
-    ImGui::InputText("Name", NewVariableName, sizeof(NewVariableName));
-    ImGui::Combo("Type", &NewVariableType, "Float\0Bool\0");
+    DrawFieldLabel("Name");
+    ImGui::InputText("##Name", NewVariableName, sizeof(NewVariableName));
+    DrawFieldLabel("Type");
+    ImGui::Combo("##Type", &NewVariableType, "Float\0Bool\0");
 
     if (ImGui::Button("Add Variable"))
     {
@@ -314,7 +350,8 @@ void FAnimBlueprintDetailsPanel::DrawVariables()
         {
             if (Variable.Type == EAnimBlueprintVariableType::Float)
             {
-                ImGui::DragFloat("Default", &Variable.DefaultFloat, 0.1f);
+                DrawFieldLabel("Default");
+                ImGui::DragFloat("##Default", &Variable.DefaultFloat, 0.1f);
             }
             else
             {
@@ -385,11 +422,6 @@ void FAnimBlueprintDetailsPanel::DrawVariables()
 
 void FAnimBlueprintDetailsPanel::DrawPreviewVariables()
 {
-    if (!ImGui::CollapsingHeader("Preview Values", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        return;
-    }
-
     const TArray<FAnimBlueprintVariable>& Variables = Editor.GetAppliedVariables();
 
     if (Variables.IsEmpty())
@@ -408,7 +440,8 @@ void FAnimBlueprintDetailsPanel::DrawPreviewVariables()
         {
             float Value = Editor.GetPreviewFloat(Variable.Name);
 
-            if (ImGui::DragFloat(Variable.Name.c_str(), &Value, 0.1f))
+            DrawFieldLabel(Variable.Name.c_str());
+            if (ImGui::DragFloat("##PreviewValue", &Value, 0.1f))
             {
                 Editor.SetPreviewFloat(Variable.Name, Value);
             }
@@ -431,7 +464,9 @@ void FAnimBlueprintDetailsPanel::DrawVariableSelector(const char* Label, FString
 {
     const char* Selected = Name.empty() ? "Select variable" : Name.c_str();
 
-    if (ImGui::BeginCombo(Label, Selected))
+    ImGui::PushID(Label);
+    DrawFieldLabel(Label);
+    if (ImGui::BeginCombo("##Value", Selected))
     {
         for (const FAnimBlueprintVariable& Variable : Editor.GetBlueprintData().Variables)
         {
@@ -448,6 +483,7 @@ void FAnimBlueprintDetailsPanel::DrawVariableSelector(const char* Label, FString
 
         ImGui::EndCombo();
     }
+    ImGui::PopID();
 }
 
 void FAnimBlueprintDetailsPanel::DrawStateEvent(const char* Label, FAnimBlueprintStateEvent& Event)
@@ -458,7 +494,8 @@ void FAnimBlueprintDetailsPanel::DrawStateEvent(const char* Label, FAnimBlueprin
     char EventBuffer[128] = {};
     std::snprintf(EventBuffer, sizeof(EventBuffer), "%s", Event.EventName.c_str());
 
-    if (ImGui::InputText("Event Name", EventBuffer, sizeof(EventBuffer)))
+    DrawFieldLabel("Event Name");
+    if (ImGui::InputText("##Event Name", EventBuffer, sizeof(EventBuffer)))
     {
         Event.EventName = EventBuffer;
     }
@@ -548,7 +585,8 @@ void FAnimBlueprintDetailsPanel::DrawTransitionDetails(FAnimBlueprintTransition&
     ImGui::PushID(Transition.Id);
     int Rule = static_cast<int>(Transition.Rule);
 
-    if (ImGui::Combo("Condition", &Rule, "Disabled\0Bool\0Float Compare\0Sequence Finished\0"))
+    DrawFieldLabel("Condition");
+    if (ImGui::Combo("##Condition", &Rule, "Disabled\0Bool\0Float Compare\0Sequence Finished\0"))
     {
         Transition.Rule = static_cast<EAnimBlueprintTransitionRule>(Rule);
         Transition.Variable.clear();
@@ -570,12 +608,14 @@ void FAnimBlueprintDetailsPanel::DrawTransitionDetails(FAnimBlueprintTransition&
         DrawVariableSelector("Variable", Transition.Variable, EAnimBlueprintVariableType::Float);
         int Compare = static_cast<int>(Transition.Compare);
 
-        if (ImGui::Combo("Compare", &Compare, "<\0<=\0>\0>=\0==\0!=\0"))
+        DrawFieldLabel("Compare");
+        if (ImGui::Combo("##Compare", &Compare, "<\0<=\0>\0>=\0==\0!=\0"))
         {
             Transition.Compare = static_cast<EAnimBlueprintCompare>(Compare);
         }
 
-        ImGui::DragFloat("Value", &Transition.Value, 0.1f);
+        DrawFieldLabel("Value");
+        ImGui::DragFloat("##Value", &Transition.Value, 0.1f);
         break;
     }
 
@@ -584,8 +624,11 @@ void FAnimBlueprintDetailsPanel::DrawTransitionDetails(FAnimBlueprintTransition&
         break;
     }
 
-    ImGui::DragFloat("Crossfade (seconds)", &Transition.CrossfadeDuration, 0.01f, 0.0f, 10.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::InputInt("Priority", &Transition.Priority);
+    ImGui::SeparatorText("Blend Settings");
+    DrawFieldLabel("Crossfade (seconds)");
+    ImGui::DragFloat("##Crossfade (seconds)", &Transition.CrossfadeDuration, 0.01f, 0.0f, 10.0f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+    DrawFieldLabel("Priority");
+    ImGui::InputInt("##Priority", &Transition.Priority);
     ImGui::TextWrapped("Smaller priority values are checked first. Apply Preview to update transitions.");
     ImGui::PopID();
 }
