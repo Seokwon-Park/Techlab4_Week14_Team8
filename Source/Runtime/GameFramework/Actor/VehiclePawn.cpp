@@ -54,6 +54,9 @@ namespace
 	constexpr float WheelWidth = 0.20f;
 	constexpr float AvanteNMeshScale = 0.01f;
 	constexpr PxU32 VehicleChassisQueryBit = 1u << 31;
+	// 스폿라이트 감쇠가 역제곱이 아니라 중간 거리에서도 강하게 남는다
+	constexpr float HeadlightIntensity = 7.0f;
+	constexpr float EngineVolumeScale = 0.55f;
 	constexpr float RacingStraight = 82.0f;
 	constexpr float RacingRadius = 46.0f;
 	constexpr float RacingArc = PxPi * RacingRadius;
@@ -1268,7 +1271,7 @@ void AVehiclePawn::Tick(float DeltaTime)
 			const float EngPitch = 0.56f + 1.72f * Rpm + (State.RawTelemetry.bBoosting ? 0.14f : 0.0f);
 			const float EngVol = 0.22f + 0.34f * Rpm + (State.bPrevAccelerate ? 0.08f : 0.0f);
 			State.EngineAudio->SetPitchMultiplier(PxClamp(EngPitch, 0.45f, 2.60f));
-			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.15f, 0.70f));
+			State.EngineAudio->SetVolumeMultiplier(PxClamp(EngVol, 0.15f, 0.70f) * EngineVolumeScale);
 		}
 		if (State.SkidAudio)
 		{
@@ -1666,7 +1669,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 		{
 			Spot->SetRelativeLocationAndRotation(HeadPos[i], HeadRot[i]);
 			Spot->SetLightColor(FColor(248, 246, 232, 255));
-			Spot->SetIntensity(18.0f);
+			Spot->SetIntensity(HeadlightIntensity);
 			Spot->SetAttenuationRadius(38.0f);
 			Spot->SetInnerConeAngle(14.0f);
 			Spot->SetOuterConeAngle(36.0f);
@@ -2090,7 +2093,7 @@ void AVehiclePawn::SetupVehicleLightsAndTrails()
 			if (bStartNow) AC->Play();
 			return AC;
 		};
-		State.EngineAudio   = CreateVehAudio("VehicleEngineAudio",   "Content/Sounds/AE86_EngineLoop.wav",   true,  0.22f, true);
+		State.EngineAudio   = CreateVehAudio("VehicleEngineAudio",   "Content/Sounds/AE86_EngineLoop.wav",   true,  0.22f * EngineVolumeScale, true);
 		State.SkidAudio     = CreateVehAudio("VehicleSkidAudio",     "Content/Sounds/AE86_TireSkidLoop.wav", true,  0.00f, true);
 		State.BackfireAudio = CreateVehAudio("VehicleBackfireAudio", "Content/Sounds/AE86_BackfirePop.wav",  false, 0.65f, false);
 		State.ImpactAudio   = CreateVehAudio("VehicleImpactAudio",   "Content/Sounds/Hit.wav",               false, 0.55f, false);
@@ -2110,7 +2113,7 @@ void AVehiclePawn::ApplyVehicleLightState()
 
 	for (USpotLightComponent* Spot : State.Headlights)
 	{
-		if (Spot) Spot->SetIntensity(bOn ? 18.0f : 0.0f);
+		if (Spot) Spot->SetIntensity(bOn ? HeadlightIntensity : 0.0f);
 	}
 	for (USpotLightComponent* Tail : State.Taillights)
 	{
