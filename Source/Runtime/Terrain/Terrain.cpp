@@ -1,10 +1,15 @@
 #include "EnginePCH.h"
+
+#include <algorithm>
+#include <cmath>
+
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/HeightmapImporter.h"
 #include "Terrain/HeightmapExporter.h"
 #include "Components/TerrainCollisionComponent.h"
 #include "Render/RenderDevice.h"
+#include "Render/RenderPacket.h"
 #include "Terrain/TerrainSubsystem.h"
 #include "Engine/World.h"
 #include "Collision/Ray.h"
@@ -16,9 +21,6 @@
 
 ATerrain::ATerrain()
 {
-	TerrainComponent = CreateDefaultSubobject<UTerrainComponent>("TerrainComponent");
-	TerrainComponent->SetupAttachment(GetRootComponent());
-
 	CollisionComponent = CreateDefaultSubobject<UTerrainCollisionComponent>("CollisionComponent");
 	CollisionComponent->SetupAttachment(GetRootComponent());
 }
@@ -30,6 +32,41 @@ ATerrain::~ATerrain()
 		if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
 			Subsystem->OnTerrainDestroyed(this);
 	}
+}
+
+void ATerrain::CreateChunkComponents()
+{
+	ChunkComponents.Reserve(Chunks.Num());
+	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
+	{
+		const FTerrainChunk& Chunk = Chunks[ChunkIndex];
+		const FString Name = std::format("TerrainChunk_{}_{}", Chunk.ChunkX, Chunk.ChunkY);
+		UTerrainComponent* Component = Cast<UTerrainComponent>(AddComponent(UTerrainComponent::StaticClass(), FName(Name)));
+		ChunkComponents.Add(Component);   // 실패해도 번호가 밀리지 않게 null도 넣는다
+		if (!Component)
+			continue;
+
+		Component->SetFlags(EObjectFlags::RF_Transient);// .scene에 저장하지 않는다 (로드할 때 하이트맵에서 다시 만든다)
+		Component->SetHiddenInDetails(true);            // 디테일 트리에 64개가 늘어서지 않게
+		Component->SetChunkIndex(ChunkIndex);
+		Component->OnTransformDirty();                  // 등록할 땐 번호가 없어 바운드가 비어 있었다 → 청크 AABB로 다시
+	}
+}
+
+void ATerrain::DestroyChunkComponents()
+{
+	// ChunkComponents만 보지 않고 소유 컴포넌트를 전부 훑는다.
+	// PIE 복제본과 예전 .scene에 저장된 "TerrainComponent"도 UTerrainComponent라 같이 지워진다
+	TArray<UTerrainComponent*> ToDestroy;
+	for (UActorComponent* Component : GetComponents())
+	{
+		if (UTerrainComponent* ChunkComponent = Cast<UTerrainComponent>(Component))
+			ToDestroy.Add(ChunkComponent);
+	}
+	for (UTerrainComponent* ChunkComponent : ToDestroy)
+		DestroyComponent(ChunkComponent);   // Components 배열을 바꾸므로 복사본으로 돈다
+
+	ChunkComponents.Empty();
 }
 
 void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
@@ -104,8 +141,16 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	const int32 ChunkMaxY = std::min(CountY - 1, MaxY / Quads);
 
 	for (int32 ChunkY = ChunkMinY; ChunkY <= ChunkMaxY; ++ChunkY)
+	{
 		for (int32 ChunkX = ChunkMinX; ChunkX <= ChunkMaxX; ++ChunkX)
-			BuildChunk(ChunkX, ChunkY, Chunks[ChunkY * CountX + ChunkX]);
+		{
+			const int32 ChunkIndex = ChunkY * CountX + ChunkX;
+			BuildChunk(ChunkX, ChunkY, Chunks[ChunkIndex]);
+			// 바뀐 청크만 BVH 바운드를 갱신한다
+			if (ChunkIndex < ChunkComponents.Num() && ChunkComponents[ChunkIndex])
+				ChunkComponents[ChunkIndex]->OnTransformDirty();
+		}
+	}
 
 	// 지형 전체 바운드의 높이도 청크 바운드에서 다시 모은다 (컬링·선택이 쓴다)
 	const float PrevMinZ = LocalBounds.Min.Z;
@@ -119,8 +164,7 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	}
 	LocalBounds.Min.Z = MinZ;
 	LocalBounds.Max.Z = MaxZ;
-	if (TerrainComponent)
-		TerrainComponent->OnTransformDirty();
+	bViewLODsValid = false;   // 박스 높이가 바뀌면 LOD 거리도 바뀐다
 
 	// 그림자는 캐시된다 (r.Shadow.CacheWholeSceneShadows). 고친 범위를 알려 주지 않으면 옛 지형 모양의 그림자가 남아
 	// 솟은 자리가 통째로 그늘져 보인다. 높이는 고치기 전·후를 모두 덮게 잡는다.
@@ -242,70 +286,80 @@ bool ATerrain::SaveSplatMapIfModified(FString& OutError)
 	return true;
 }
 
-bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
+bool ATerrain::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float& InOutNearestT) const
 {
-	if (!HasHeightData())
+	if (!HasHeightData() || ChunkIndex < 0 || ChunkIndex >= Chunks.Num())
 		return false;
 
 	// 정점 위치는 BuildChunk와 똑같이 멤버 Coordinates(Origin 0)로 만든다 = 액터 로컬
 	const FTerrainCoordinates& Coords = Coordinates;
 	const int32 Quads = Coords.ChunkQuads;
-	const FPreparedRay PreparedRay(LocalRay);
-	bool bHit = false;
+	const FTerrainChunk& Chunk = Chunks[ChunkIndex];
 
-	for (const FTerrainChunk& Chunk : Chunks)
+	// 평평한 청크는 Z 두께가 0이라 살짝 늘려서 박스 판정이 빠지지 않게 한다
+	FVector BoxMin = Chunk.Bounds.Min;
+	FVector BoxMax = Chunk.Bounds.Max;
+	BoxMin.Z -= 0.01f;
+	BoxMax.Z += 0.01f;
+
+	float BoxT = 0.0f;
+	if (!RayIntersectsAABB(FPreparedRay(LocalRay), BoxMin, BoxMax, BoxT) || BoxT >= InOutNearestT)
+		return false;
+
+	const int32 BaseX = Chunk.ChunkX * Quads;
+	const int32 BaseY = Chunk.ChunkY * Quads;
+	auto Vertex = [&](int32 X, int32 Y)
 	{
-		// 평평한 청크는 Z 두께가 0이라 살짝 늘려서 박스 판정이 빠지지 않게 한다
-		FVector BoxMin = Chunk.Bounds.Min;
-		FVector BoxMax = Chunk.Bounds.Max;
-		BoxMin.Z -= 0.01f;
-		BoxMax.Z += 0.01f;
+		return Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
+	};
 
-		float BoxT = 0.0f;
-		if (!RayIntersectsAABB(PreparedRay, BoxMin, BoxMax, BoxT) || BoxT >= InOutNearestT)
-			continue;
-
-		const int32 BaseX = Chunk.ChunkX * Quads;
-		const int32 BaseY = Chunk.ChunkY * Quads;
-		auto Vertex = [&](int32 X, int32 Y)
+	bool bHit = false;
+	for (int32 Y = BaseY; Y < BaseY + Quads; ++Y)
+	{
+		for (int32 X = BaseX; X < BaseX + Quads; ++X)
 		{
-			return Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
-		};
+			const FVector LeftDown = Vertex(X, Y);
+			const FVector RightDown = Vertex(X + 1, Y);
+			const FVector LeftUp = Vertex(X, Y + 1);
+			const FVector RightUp = Vertex(X + 1, Y + 1);
 
-		for (int32 Y = BaseY; Y < BaseY + Quads; ++Y)
-		{
-			for (int32 X = BaseX; X < BaseX + Quads; ++X)
+			// AppendTerrainQuadIndices와 같은 대각선(LeftDown–RightUp)으로 나눈다
+			float T = 0.0f;
+			if (RayIntersectsTriangle(LocalRay, LeftDown, RightDown, RightUp, T) && T < InOutNearestT)
 			{
-				const FVector LeftDown = Vertex(X, Y);
-				const FVector RightDown = Vertex(X + 1, Y);
-				const FVector LeftUp = Vertex(X, Y + 1);
-				const FVector RightUp = Vertex(X + 1, Y + 1);
-
-				// AppendTerrainQuadIndices와 같은 대각선(LeftDown–RightUp)으로 나눈다
-				float T = 0.0f;
-				if (RayIntersectsTriangle(LocalRay, LeftDown, RightDown, RightUp, T) && T < InOutNearestT)
-				{
-					InOutNearestT = T;
-					bHit = true;
-				}
-				if (RayIntersectsTriangle(LocalRay, LeftDown, RightUp, LeftUp, T) && T < InOutNearestT)
-				{
-					InOutNearestT = T;
-					bHit = true;
-				}
+				InOutNearestT = T;
+				bHit = true;
+			}
+			if (RayIntersectsTriangle(LocalRay, LeftDown, RightUp, LeftUp, T) && T < InOutNearestT)
+			{
+				InOutNearestT = T;
+				bHit = true;
 			}
 		}
 	}
 	return bHit;
 }
 
+bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
+{
+	// B의 브러시처럼 지형 전체를 대상으로 할 때. 렌더 피킹은 BVH가 맞은 청크 컴포넌트만 LineTraceChunkLocal을 부른다
+	bool bHit = false;
+	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
+		bHit |= LineTraceChunkLocal(ChunkIndex, LocalRay, InOutNearestT);
+	return bHit;
+}
+
 void ATerrain::Release()
 {
+	DestroyChunkComponents();
 	Chunks.Empty();
 	SharedIndexBuffer.reset();
 	IndexRanges.Empty();
 	LODCount = 0;
-	QuadLevels.Empty();
+	ChunkLODs.Empty();
+	bViewLODsValid = false;
+	ChunkVisible.Empty();
+	VisibleChunkCount = 0;
 	TerrainMaterial.Release();
 }
 
@@ -326,66 +380,6 @@ FBox ATerrain::GetChunkWorldBounds(int32 ChunkIndex) const
 	const FBox& ChunkLocalBounds = Chunks[ChunkIndex].Bounds;
 	return FBox{ ChunkLocalBounds.Min + Location, ChunkLocalBounds.Max + Location };
 
-}
-
-// 레벨 0은 청크 Bounds 그대로, 위 레벨은 아래 2×2를 합친다.
-// 청크 수가 2의 거듭제곱이 아니면(예: 12×12) 가장자리 노드는 자식이 1~3개뿐이다. 범위 밖 자식은 건너뛴다
-void ATerrain::BuildQuadTree()
-{
-	QuadLevels.Empty();
-	const int32 CountX = Coordinates.GetChunkCountX();
-	const int32 CountY = Coordinates.GetChunkCountY();
-	if (CountX <= 0 || CountY <= 0 || Chunks.Num() != CountX * CountY)
-		return;
-
-	FQuadLevel& Leaf = QuadLevels.AddDefaulted_GetRef();
-	Leaf.CountX = CountX;
-	Leaf.CountY = CountY;
-	Leaf.Bounds.SetNum(Chunks.Num());
-	for (int32 i = 0; i < Chunks.Num(); ++i)
-		Leaf.Bounds[i] = Chunks[i].Bounds;
-
-	while (QuadLevels.Last().CountX > 1 || QuadLevels.Last().CountY > 1)
-	{
-		// AddDefaulted가 배열을 다시 잡을 수 있어서 아래 레벨은 번호로 꺼낸다
-		const int32 ChildLevel = QuadLevels.Num() - 1;
-		FQuadLevel Parent;
-		Parent.CountX = (QuadLevels[ChildLevel].CountX + 1) / 2;
-		Parent.CountY = (QuadLevels[ChildLevel].CountY + 1) / 2;
-		Parent.Bounds.SetNum(Parent.CountX * Parent.CountY);
-
-		const FQuadLevel& Child = QuadLevels[ChildLevel];
-		for (int32 Y = 0; Y < Parent.CountY; ++Y)
-		{
-			for (int32 X = 0; X < Parent.CountX; ++X)
-			{
-				FBox Merged{ FVector(FLT_MAX, FLT_MAX, FLT_MAX), FVector(-FLT_MAX, -FLT_MAX, -FLT_MAX) };
-				for (int32 DY = 0; DY < 2; ++DY)
-				{
-					for (int32 DX = 0; DX < 2; ++DX)
-					{
-						const int32 CX = X * 2 + DX;
-						const int32 CY = Y * 2 + DY;
-						if (CX >= Child.CountX || CY >= Child.CountY)
-							continue;
-						const FBox& B = Child.Bounds[CY * Child.CountX + CX];
-						Merged.Min = FVector(std::min(Merged.Min.X, B.Min.X), std::min(Merged.Min.Y, B.Min.Y), std::min(Merged.Min.Z, B.Min.Z));
-						Merged.Max = FVector(std::max(Merged.Max.X, B.Max.X), std::max(Merged.Max.Y, B.Max.Y), std::max(Merged.Max.Z, B.Max.Z));
-					}
-				}
-				Parent.Bounds[Y * Parent.CountX + X] = Merged;
-			}
-		}
-		QuadLevels.Add(std::move(Parent));
-	}
-}
-
-FBox ATerrain::GetQuadNodeWorldBounds(int32 Level, int32 X, int32 Y) const
-{
-	const FQuadLevel& Node = QuadLevels[Level];
-	const FBox& Local = Node.Bounds[Y * Node.CountX + X];
-	const FVector Location = GetActorLocation();
-	return FBox{ Local.Min + Location, Local.Max + Location };
 }
 
 bool ATerrain::BuildRenderResources()
@@ -465,7 +459,9 @@ bool ATerrain::BuildRenderResources()
 		}
 	}
 
-	BuildQuadTree();
+	ChunkVisible.SetNum(Chunks.Num());
+	ResetChunkVisibility();
+	CreateChunkComponents();
 
 	// [B] 청크와 같은 수명으로 Splat 머티리얼을 읽는다. 실패해도 지형은 DefaultMaterial로 그려진다
 	TerrainMaterial.Load(Material);
@@ -518,8 +514,145 @@ void ATerrain::BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk)
 
 int32 ATerrain::GetChunkLOD(int32 ChunkIndex) const
 {
-	// LOD는 뷰마다 컴포넌트가 고른다. 여기서는 마지막으로 그린 뷰의 값을 돌려준다
-	return TerrainComponent ? TerrainComponent->GetChunkLOD(ChunkIndex) : 0;
+	// 마지막으로 그린 뷰에서 고른 LOD (B의 LOD 컬러, 그림자 패스)
+	return (ChunkIndex >= 0 && ChunkIndex < ChunkLODs.Num()) ? ChunkLODs[ChunkIndex] : 0;
+}
+
+void ATerrain::PrepareViewLODs(const FViewContext& View)
+{
+	// 청크 컴포넌트들이 같은 뷰에서 차례로 부른다. 처음 하나만 계산하고 나머지는 표를 읽는다
+	const bool bSameView = bViewLODsValid
+		&& LODViewIndex == View.ViewIndex && LODViewKey == View.ViewStateKey
+		&& LODCameraPosition.X == View.CameraPosition.X
+		&& LODCameraPosition.Y == View.CameraPosition.Y
+		&& LODCameraPosition.Z == View.CameraPosition.Z;
+	if (bSameView)
+		return;
+
+	bViewLODsValid = true;
+	LODViewIndex = View.ViewIndex;
+	LODViewKey = View.ViewStateKey;
+	LODCameraPosition = View.CameraPosition;
+	// 화면 밖 청크도 계산한다. 보이는 청크의 모서리 마스크가 이웃 LOD를 읽기 때문
+	UpdateChunkLODs(View.CameraPosition);
+	// 뷰가 바뀌면 그린 청크도 새로 센다 (뷰포트가 여럿이면 마지막 뷰 기준)
+	ResetChunkVisibility();
+}
+
+void ATerrain::UpdateChunkLODs(const FVector& CameraPosition)
+{
+	const int32 ChunkCount = Chunks.Num();
+	const FTerrainCoordinates Coords = GetCoordinates();
+	const int32 CountX = Coords.GetChunkCountX();
+	const int32 CountY = Coords.GetChunkCountY();
+	const int32 MaxLOD = std::max(LODCount - 1, 0);
+	const float LOD0Distance = static_cast<float>(Coords.ChunkQuads) * Coords.GetWorldCellSize() * LODDistanceScale;
+
+	ChunkLODs.SetNum(ChunkCount);
+
+	// 1) 카메라에서 청크 AABB까지 가장 가까운 거리로 LOD를 고른다.
+	//    중심 거리를 쓰면 카메라 바로 밑의 큰 청크가 멀다고 판정돼 거칠어진다.
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkCount; ++ChunkIndex)
+	{
+		const FBox Box = GetChunkWorldBounds(ChunkIndex);
+		const float DX = std::max({ Box.Min.X - CameraPosition.X, 0.0f, CameraPosition.X - Box.Max.X });
+		const float DY = std::max({ Box.Min.Y - CameraPosition.Y, 0.0f, CameraPosition.Y - Box.Max.Y });
+		const float DZ = std::max({ Box.Min.Z - CameraPosition.Z, 0.0f, CameraPosition.Z - Box.Max.Z });
+		const float Distance = std::sqrt(DX * DX + DY * DY + DZ * DZ);
+
+		// 거리가 LOD0Distance, 2배, 4배 ... 를 넘을 때마다 한 단계씩 거칠게
+		int32 LOD = 0;
+		float Threshold = LOD0Distance;
+		while (LOD < MaxLOD && Distance >= Threshold)
+		{
+			++LOD;
+			Threshold *= 2.0f;
+		}
+		ChunkLODs[ChunkIndex] = static_cast<uint8>(LOD);
+	}
+
+	if (CountX * CountY != ChunkCount)
+		return;   // 청크 배열이 좌표와 안 맞으면 이웃을 찾을 수 없다
+
+	// 2) 이웃보다 2 이상 거칠면 이웃 + 1로 내린다 (세밀한 쪽으로만 고친다).
+	//    값이 줄기만 하므로 반드시 끝나고, 거리 기반 LOD는 부드러워 보통 1~2번이면 멈춘다.
+	bool bChanged = true;
+	while (bChanged)
+	{
+		bChanged = false;
+		for (int32 ChunkY = 0; ChunkY < CountY; ++ChunkY)
+		{
+			for (int32 ChunkX = 0; ChunkX < CountX; ++ChunkX)
+			{
+				const int32 Index = ChunkY * CountX + ChunkX;
+				auto ClampTo = [&](int32 NeighborX, int32 NeighborY)
+				{
+					if (NeighborX < 0 || NeighborX >= CountX || NeighborY < 0 || NeighborY >= CountY)
+						return;
+					const uint8 Limit = static_cast<uint8>(ChunkLODs[NeighborY * CountX + NeighborX] + 1);
+					if (ChunkLODs[Index] > Limit)
+					{
+						ChunkLODs[Index] = Limit;
+						bChanged = true;
+					}
+				};
+				ClampTo(ChunkX, ChunkY + 1);
+				ClampTo(ChunkX + 1, ChunkY);
+				ClampTo(ChunkX, ChunkY - 1);
+				ClampTo(ChunkX - 1, ChunkY);
+			}
+		}
+	}
+}
+
+uint32 ATerrain::ComputeEdgeMask(int32 ChunkIndex) const
+{
+	const int32 CountX = Coordinates.GetChunkCountX();
+	const int32 CountY = Coordinates.GetChunkCountY();
+	if (CountX <= 0 || CountX * CountY != ChunkLODs.Num() || ChunkIndex < 0 || ChunkIndex >= ChunkLODs.Num())
+		return 0;   // LOD 표가 없으면(메인 뷰가 아직 안 그림) 모서리 처리 없음
+
+	// 청크 번호는 BuildRenderResources가 Y 바깥, X 안쪽 순서로 만들었다
+	const int32 ChunkX = ChunkIndex % CountX;
+	const int32 ChunkY = ChunkIndex / CountX;
+	const uint8 MyLOD = ChunkLODs[ChunkIndex];
+
+	// 이웃이 나보다 거칠면 그 방향 비트를 켠다. 지형 바깥(이웃 없음)은 0
+	auto IsCoarser = [&](int32 NeighborX, int32 NeighborY)
+	{
+		if (NeighborX < 0 || NeighborX >= CountX || NeighborY < 0 || NeighborY >= CountY)
+			return false;
+		return ChunkLODs[NeighborY * CountX + NeighborX] > MyLOD;
+	};
+
+	uint32 Mask = 0;
+	if (IsCoarser(ChunkX, ChunkY + 1)) Mask |= TerrainEdge_North;
+	if (IsCoarser(ChunkX + 1, ChunkY)) Mask |= TerrainEdge_East;
+	if (IsCoarser(ChunkX, ChunkY - 1)) Mask |= TerrainEdge_South;
+	if (IsCoarser(ChunkX - 1, ChunkY)) Mask |= TerrainEdge_West;
+	return Mask;
+}
+
+void ATerrain::MarkChunkVisible(int32 ChunkIndex)
+{
+	// 같은 뷰에서 두 번 불려도 한 번만 센다
+	if (ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && !ChunkVisible[ChunkIndex])
+	{
+		ChunkVisible[ChunkIndex] = 1;
+		++VisibleChunkCount;
+	}
+}
+
+bool ATerrain::IsChunkVisible(int32 ChunkIndex) const
+{
+	return ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && ChunkVisible[ChunkIndex] != 0;
+}
+
+void ATerrain::ResetChunkVisibility()
+{
+	VisibleChunkCount = 0;
+	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
+		ChunkVisible[ChunkIndex] = 0;
 }
 
 bool ATerrain::HasHeightData() const
@@ -570,11 +703,7 @@ bool ATerrain::LoadHeightmap()
 	LocalBounds.Min = FVector(0.0f, 0.0f, Coordinates.DecodeHeight(MinRaw));
 	LocalBounds.Max = FVector((Coordinates.SizeX - 1) * Cell, (Coordinates.SizeY - 1) * Cell, Coordinates.DecodeHeight(MaxRaw));
 
-	if (TerrainComponent)
-	{
-		TerrainComponent->OnTransformDirty();
-	}
-
+	// 청크 컴포넌트는 바로 뒤의 BuildRenderResources가 새로 만든다 (바운드도 그때 잡힌다)
 	HTR_LOG(Info, "[Terrain] {}: loaded '{}' ({}x{})", GetName(), HeightmapPath, Coordinates.SizeX, Coordinates.SizeY);
 	return true;
 }
@@ -582,6 +711,9 @@ bool ATerrain::LoadHeightmap()
 void ATerrain::PostEditChangeProperty(const FProperty& Property)
 {
 	Super::PostEditChangeProperty(Property);
+	// LODDistanceScale·Coordinates 등 무엇이 바뀌든 LOD 표는 다음 Submit에서 다시 계산한다
+	// (카메라가 그대로면 PrepareViewLODs의 캐시 키가 같아 계산을 건너뛰기 때문)
+	bViewLODsValid = false;
 
 	if (Property.Name == "HeightmapPath" || Property.Name == "Coordinates")
 	{
