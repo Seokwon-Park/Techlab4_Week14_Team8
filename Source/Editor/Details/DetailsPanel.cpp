@@ -1119,6 +1119,7 @@ namespace
 		std::vector<FString> Extensions;
 		FString RootFolder;   // "Content" 또는 "Content/Terrain"
 		FString EngineFolder; // 비어 있지 않으면 엔진 리소스의 이 폴더도 "Engine/..." 경로로 보여 준다 (예: "Fonts")
+		bool bPreview = false; // 이미지 파일을 썸네일과 함께 보여 준다
 	};
 
 	std::unordered_map<const FProperty*, FFilePickerInfo>& GetFilePickers()
@@ -1177,8 +1178,41 @@ namespace
 		if (!InOutPath.empty() && !std::filesystem::exists(FPaths::FromUtf8(FPaths::ResolveEngineResourcePath(InOutPath)), Ec))
 			Preview += " (Missing)";
 
+		// [B] bPreview: 이미지 경로를 썸네일로 보여 준다. 텍스처는 에셋 매니저가 한 번 읽어 캐시한다 (머티리얼이 쓰는 것과 같은 객체)
+		auto Thumbnail = [](const FString& Path) -> UTexture2D*
+		{
+			if (Path.empty())
+				return nullptr;
+			std::error_code ThumbEc;
+			if (!std::filesystem::exists(FPaths::FromUtf8(FPaths::ResolveEngineResourcePath(Path)), ThumbEc))
+				return nullptr;
+			UTexture2D* Texture = UAssetManager::GetAssetByPath<UTexture2D>(Path);
+			return Texture && Texture->GetResource() ? Texture : nullptr;
+		};
+		// 투명한 픽셀(예: SplatMap의 A = 모래 가중치가 0인 곳)도 보이게 어두운 바탕 위에 그린다
+		auto DrawThumb = [](UTexture2D* Texture, float Size)
+		{
+			const ImVec2 Min = ImGui::GetCursorScreenPos();
+			ImGui::GetWindowDrawList()->AddRectFilled(Min, ImVec2(Min.x + Size, Min.y + Size), IM_COL32(40, 40, 40, 255));
+			if (Texture)
+				ImGui::Image((ImTextureID)Texture->GetResource()->GetSRV(), { Size, Size });
+			else
+				ImGui::Dummy({ Size, Size });
+		};
+
+		if (Info.bPreview)
+		{
+			UTexture2D* Current = Thumbnail(InOutPath);
+			DrawThumb(Current, 64.0f);
+			if (ImGui::IsItemHovered() && !InOutPath.empty())
+				ImGui::SetTooltip("%s", InOutPath.c_str());
+			ImGui::SameLine();
+		}
+
 		bool bChanged = false;
-		if (ImGui::BeginCombo(Label, Preview.c_str(), ImGuiComboFlags_HeightLarge))
+		if (Info.bPreview)
+			ImGui::SetNextItemWidth(-1.0f);
+		if (ImGui::BeginCombo(Label, Info.bPreview && !InOutPath.empty() ? GetAssetDisplayName(InOutPath).c_str() : Preview.c_str(), ImGuiComboFlags_HeightLarge))
 		{
 			// 열리는 프레임에만 폴더를 훑는다. 새로 넣은 파일도 다시 열면 보인다.
 			if (ImGui::IsWindowAppearing())
@@ -1194,13 +1228,29 @@ namespace
 			if (Files.empty())
 				ImGui::TextDisabled("No matching files in %s/", Info.RootFolder.c_str());
 
+			constexpr float ItemThumb = 40.0f;
 			for (const FString& Path : Files)
 			{
-				if (ImGui::Selectable(Path.c_str(), InOutPath == Path))
+				ImGui::PushID(Path.c_str());
+				bool bPicked = false;
+				if (Info.bPreview)
+				{
+					DrawThumb(Thumbnail(Path), ItemThumb);
+					ImGui::SameLine();
+					bPicked = ImGui::Selectable(Path.c_str(), InOutPath == Path, ImGuiSelectableFlags_None, { 0.0f, ItemThumb });
+				}
+				else
+				{
+					bPicked = ImGui::Selectable(Path.c_str(), InOutPath == Path);
+				}
+				if (bPicked)
 				{
 					InOutPath = Path;
 					bChanged = true;
 				}
+				if (InOutPath == Path && ImGui::IsWindowAppearing())
+					ImGui::SetScrollHereY();
+				ImGui::PopID();
 			}
 			ImGui::EndCombo();
 		}
@@ -2242,8 +2292,8 @@ namespace FPropertyEditor
 		GetClassPickers()[Property] = BaseClass;
 	}
 
-	void RegisterFilePicker(UClass* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder,
-		const std::string& EngineSubFolder)
+	void RegisterFilePicker(const UStruct* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder,
+		const std::string& EngineSubFolder, bool bPreview)
 	{
 		const FProperty* Property = OwnerClass ? OwnerClass->FindPropertyByName(PropertyName) : nullptr;
 		if (!Property || !CastField<FStrProperty>(Property))
@@ -2251,7 +2301,7 @@ namespace FPropertyEditor
 			HTR_LOG(Warning, "RegisterFilePicker: {}.{} is not a string property", OwnerClass ? OwnerClass->Name : FString("?"), PropertyName);
 			return;
 		}
-		GetFilePickers()[Property] = { std::move(Extensions), FPaths::ProjectContentPath(SubFolder), EngineSubFolder };
+		GetFilePickers()[Property] = { std::move(Extensions), FPaths::ProjectContentPath(SubFolder), EngineSubFolder, bPreview };
 	}
 }
 
