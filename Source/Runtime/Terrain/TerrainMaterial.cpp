@@ -70,10 +70,14 @@ bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 	// Details에서 TileScale 등을 바꿔 다시 읽어도, SplatMap 경로가 같으면 저장 안 한 칠하기(CPU 사본)를 버리지 않는다
 	const bool bKeepSplatEdit = bSplatEditable && Desc.SplatMap == SplatEditPath;
 	TArray<uint8> KeptPixels;
+	TUniquePtr<FTexture2D> KeptPlaySplatTexture;
 	const int32 KeptWidth = SplatWidth, KeptHeight = SplatHeight;
 	const uint32 KeptMips = SplatMipLevels;
 	if (bKeepSplatEdit)
+	{
 		KeptPixels = std::move(SplatPixels);
+		KeptPlaySplatTexture = std::move(PlaySplatTexture);
+	}
 
 	Release();
 
@@ -82,6 +86,7 @@ bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 	if (bKeepSplatEdit)
 	{
 		SplatPixels = std::move(KeptPixels);
+		PlaySplatTexture = std::move(KeptPlaySplatTexture);
 		SplatWidth = KeptWidth;
 		SplatHeight = KeptHeight;
 		SplatMipLevels = KeptMips;
@@ -165,6 +170,7 @@ bool FTerrainMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
 	SplatMipLevels = Desc.MipLevels;
 	SplatEditPath = Path;
 	SplatMap = Texture;
+	PlaySplatTexture.reset();
 	bSplatEditable = true;
 
 	// 저장 안 한 칠하기가 GPU 캐시에만 남아 있을 수 있으니 파일 내용으로 한 번 맞춘다 (CPU 사본 = 화면 = 저장될 내용)
@@ -172,9 +178,53 @@ bool FTerrainMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
 	return true;
 }
 
+bool FTerrainMaterial::CopySplatForPlay(const FTerrainMaterial& Source, const FString& Path)
+{
+	FRenderDevice* Device = FRenderDevice::Get();
+	if (!Device || !Source.bSplatEditable || Source.SplatEditPath != Path)
+	{
+		return false;
+	}
+
+	D3D11_TEXTURE2D_DESC Desc{};
+	Desc.Width = static_cast<UINT>(Source.SplatWidth);
+	Desc.Height = static_cast<UINT>(Source.SplatHeight);
+	Desc.MipLevels = Source.SplatMipLevels;
+	Desc.ArraySize = 1;
+	Desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	Desc.SampleDesc.Count = 1;
+	Desc.Usage = D3D11_USAGE_DEFAULT;
+	Desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	if (Desc.MipLevels > 1)
+	{
+		Desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+		Desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+	}
+
+	auto Texture = Device->CreateTexture2D(Desc, Source.SplatPixels.GetData());
+	if (!Texture || !Texture->GetSRV())
+	{
+		return false;
+	}
+
+	PlaySplatTexture = std::move(Texture);
+	SplatPixels = Source.SplatPixels;
+	SplatWidth = Source.SplatWidth;
+	SplatHeight = Source.SplatHeight;
+	SplatMipLevels = Source.SplatMipLevels;
+	SplatEditPath = Path;
+	bSplatEditable = true;
+	return true;
+}
+
+FTexture2D* FTerrainMaterial::GetSplatResource() const
+{
+	return PlaySplatTexture ? PlaySplatTexture.get() : (SplatMap ? SplatMap->GetResource() : nullptr);
+}
+
 void FTerrainMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
-	FTexture2D* Resource = SplatMap ? SplatMap->GetResource() : nullptr;
+	FTexture2D* Resource = GetSplatResource();
 	if (!bSplatEditable || !Resource || !FRenderDevice::Get())
 		return;
 	MinX = std::max(MinX, 0);
@@ -196,6 +246,7 @@ void FTerrainMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int
 void FTerrainMaterial::Release()
 {
 	SplatMap = nullptr;
+	PlaySplatTexture.reset();
 	SplatPixels.Empty();
 	SplatWidth = SplatHeight = 0;
 	SplatMipLevels = 1;
@@ -273,7 +324,7 @@ void FTerrainMaterial::BindForDraw(const FMeshDrawBatch& Batch) const
 		EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel);
 
 	// 2) 텍스처: SplatMap 1장 + albedo 4장 + normal 4장
-	RenderCommand::BindShaderResource(TerrainShaderSlot::SplatMap, SplatMap, EShaderBindFlagBits::Pixel);
+	RenderCommand::BindShaderResource(TerrainShaderSlot::SplatMap, GetSplatResource(), EShaderBindFlagBits::Pixel);
 	for (unsigned i = 0; i < TerrainShaderSlot::LayerCount; ++i)
 	{
 		RenderCommand::BindShaderResource(TerrainShaderSlot::AlbedoFirst + i, Albedo[i], EShaderBindFlagBits::Pixel);

@@ -738,8 +738,31 @@ bool ATerrain::LoadHeightmap()
 	}
 
 	Heights = std::move(Data.Heights);
+	UpdateLocalBoundsFromHeights();
+	HTR_LOG(Info, "[Terrain] {}: loaded '{}' ({}x{})", GetName(), HeightmapPath, Coordinates.SizeX, Coordinates.SizeY);
+	return true;
+}
 
-	//랜더 컬링용 Local AABB
+bool ATerrain::CopyHeightmapForPlay(const ATerrain& Source)
+{
+	if (!Source.HasHeightData() || HeightmapPath != Source.HeightmapPath ||
+		Coordinates.SizeX != Source.Coordinates.SizeX || Coordinates.SizeY != Source.Coordinates.SizeY)
+	{
+		return false;
+	}
+
+	Heights = Source.Heights;
+	UpdateLocalBoundsFromHeights();
+	return true;
+}
+
+bool ATerrain::CopySplatForPlay(const ATerrain& Source)
+{
+	return Material.SplatMap == Source.Material.SplatMap && TerrainMaterial.CopySplatForPlay(Source.TerrainMaterial, Material.SplatMap);
+}
+
+void ATerrain::UpdateLocalBoundsFromHeights()
+{
 	uint16 MinRaw = UINT16_MAX;
 	uint16 MaxRaw = 0;
 
@@ -752,10 +775,6 @@ bool ATerrain::LoadHeightmap()
 	const float Cell = Coordinates.GetWorldCellSize();
 	LocalBounds.Min = FVector(0.0f, 0.0f, Coordinates.DecodeHeight(MinRaw));
 	LocalBounds.Max = FVector((Coordinates.SizeX - 1) * Cell, (Coordinates.SizeY - 1) * Cell, Coordinates.DecodeHeight(MaxRaw));
-
-	// 청크 컴포넌트는 바로 뒤의 BuildRenderResources가 새로 만든다 (바운드도 그때 잡힌다)
-	HTR_LOG(Info, "[Terrain] {}: loaded '{}' ({}x{})", GetName(), HeightmapPath, Coordinates.SizeX, Coordinates.SizeY);
-	return true;
 }
 
 void ATerrain::PostEditChangeProperty(const FProperty& Property)
