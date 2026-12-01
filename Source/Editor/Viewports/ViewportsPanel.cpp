@@ -30,7 +30,6 @@
 #include "Input/InputSystem.h"
 #include "GameFramework/Actor/VehiclePawn.h"
 #include "Terrain/Terrain.h"
-#include "Terrain/TerrainComponent.h"
 #include "Terrain/TerrainSubsystem.h"
 #include <cmath>
 #include <cstdio>
@@ -635,17 +634,16 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 		const UWorld* World = Client->GetWorld();
 		const FTerrainSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
 		const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
-		const UTerrainComponent* Component = Terrain ? Terrain->GetTerrainComponent() : nullptr;
 
 		// 레벨 왕복 누수 검사용: 지형 맵 ↔ 던전을 오가도 처음 값과 같아야 한다 (던전에서는 0)
 		FWorldSubsystemStats TerrainStats;
 		if (TerrainSubsystem)
 			TerrainSubsystem->GetStats(TerrainStats);
 
-		if (Component)
+		if (Terrain && Terrain->HasHeightData())
 		{
 			const int32 Total = Terrain->GetChunks().Num();
-			const int32 Drawn = Component->GetVisibleChunkCount();
+			const int32 Drawn = Terrain->GetVisibleChunkCount();   // BVH를 통과해 Submit된 청크 컴포넌트 수
 			// 컬링 결과는 마지막으로 그린 뷰 기준이다 (뷰포트가 여러 개면 섞인다)
 			Lines.Add({ std::format("  Chunks Drawn   {} / {}", Drawn, Total), ValueColor });
 			Lines.Add({ std::format("  Chunks Culled  {}", Total - Drawn), ValueColor });

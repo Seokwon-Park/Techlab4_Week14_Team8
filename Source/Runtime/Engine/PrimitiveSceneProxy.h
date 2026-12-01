@@ -20,6 +20,7 @@ public:
 	virtual void UpdateRenderState();
 
 	virtual bool HasDynamicMeshElements() const { return false; }
+	virtual bool HasDynamicShadowElements() const { return false; }
 	virtual void GetDynamicMeshElements(FRenderQueue& Queue, const FViewContext& View);
 
 	bool IsSkinned() const { return bSkinned; }
