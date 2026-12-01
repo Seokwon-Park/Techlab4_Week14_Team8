@@ -296,6 +296,81 @@ bool FLandscapeEdMode::TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FV
 	return true;
 }
 
+float FLandscapeEdMode::StartHeightAt(const FTerrainCoordinates& Coords, float GridX, float GridY) const
+{
+	const float GX = std::clamp(GridX, 0.0f, static_cast<float>(Coords.SizeX - 1));
+	const float GY = std::clamp(GridY, 0.0f, static_cast<float>(Coords.SizeY - 1));
+	const int32 X0 = std::min(static_cast<int32>(GX), Coords.SizeX - 2);
+	const int32 Y0 = std::min(static_cast<int32>(GY), Coords.SizeY - 2);
+	const float FX = GX - X0;
+	const float FY = GY - Y0;
+	auto H = [&](int32 SX, int32 SY) { return Coords.DecodeHeight(StartHeights[Coords.SampleIndex(SX, SY)]); };
+	const float Bottom = H(X0, Y0) + (H(X0 + 1, Y0) - H(X0, Y0)) * FX;
+	const float Top = H(X0, Y0 + 1) + (H(X0 + 1, Y0 + 1) - H(X0, Y0 + 1)) * FX;
+	return Bottom + (Top - Bottom) * FY;
+}
+
+bool FLandscapeEdMode::TraceStrokeStart(const FTerrainCoordinates& Coords, const FRay& Ray, FVector& OutHit) const
+{
+	if (Coords.SizeX < 2 || Coords.SizeY < 2 || StartHeights.Num() != Coords.SizeX * Coords.SizeY)
+		return false;
+
+	// 1) 지형 상자(XY 범위 × 획 시작 높이 범위)로 레이를 자른다
+	const float Cell = Coords.GetWorldCellSize();
+	const float BoxMin[3] = { Coords.Origin.X, Coords.Origin.Y, StartMinZ - Cell };
+	const float BoxMax[3] = { Coords.Origin.X + (Coords.SizeX - 1) * Cell, Coords.Origin.Y + (Coords.SizeY - 1) * Cell, StartMaxZ + Cell };
+	const float O[3] = { Ray.Origin.X, Ray.Origin.Y, Ray.Origin.Z };
+	const float D[3] = { Ray.Direction.X, Ray.Direction.Y, Ray.Direction.Z };
+	float TEnter = 0.0f, TExit = FLT_MAX;
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	{
+		if (std::fabs(D[Axis]) < 1e-8f)
+		{
+			if (O[Axis] < BoxMin[Axis] || O[Axis] > BoxMax[Axis])
+				return false;
+			continue;
+		}
+		float T0 = (BoxMin[Axis] - O[Axis]) / D[Axis];
+		float T1 = (BoxMax[Axis] - O[Axis]) / D[Axis];
+		if (T0 > T1)
+			std::swap(T0, T1);
+		TEnter = std::max(TEnter, T0);
+		TExit = std::min(TExit, T1);
+		if (TEnter > TExit)
+			return false;
+	}
+
+	// 2) 레이 높이 - 지형 높이가 처음 0 아래로 내려가는 곳을 찾는다 (셀의 1/4 간격으로 걷고, 찾으면 이분법으로 좁힌다)
+	auto Gap = [&](float T)
+	{
+		const FVector P = Ray.Origin + Ray.Direction * T;
+		const FVector2 Grid = Coords.WorldToGrid(P);
+		return P.Z - StartHeightAt(Coords, Grid.X, Grid.Y);
+	};
+	const float Step = Cell * 0.25f;
+	float PrevT = TEnter;
+	if (Gap(PrevT) < 0.0f)
+		return false;   // 카메라가 획 시작 지형 아래에 있다
+	for (float T = TEnter + Step; ; T += Step)
+	{
+		const float CurT = std::min(T, TExit);
+		if (Gap(CurT) <= 0.0f)
+		{
+			float Lo = PrevT, Hi = CurT;
+			for (int32 Iter = 0; Iter < 16; ++Iter)
+			{
+				const float Mid = (Lo + Hi) * 0.5f;
+				(Gap(Mid) > 0.0f ? Lo : Hi) = Mid;
+			}
+			OutHit = Ray.Origin + Ray.Direction * Hi;
+			return true;
+		}
+		if (CurT >= TExit)
+			return false;
+		PrevT = CurT;
+	}
+}
+
 bool FLandscapeEdMode::SampleHeight(const ATerrain& Terrain, float X, float Y, float& OutZ)
 {
 	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
@@ -396,6 +471,17 @@ bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 
 	const TArray<uint16>& Heights = Terrain.GetHeights();
 	StartHeights = Heights;
+	{
+		const FTerrainCoordinates StartCoords = Terrain.GetCoordinates();
+		uint16 MinRaw = 0xFFFF, MaxRaw = 0;
+		for (const uint16 Raw : StartHeights)
+		{
+			MinRaw = std::min(MinRaw, Raw);
+			MaxRaw = std::max(MaxRaw, Raw);
+		}
+		StartMinZ = StartCoords.DecodeHeight(MinRaw);
+		StartMaxZ = StartCoords.DecodeHeight(MaxRaw);
+	}
 	bTouched = false;
 	StrokeTool = Panel.GetSculptTool();
 	WorkHeights.SetNum(Heights.Num());
@@ -725,7 +811,10 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	}
 
 	FVector Hit;
-	const bool bHit = TraceTerrain(*Terrain, Ray, Hit);
+	// 조각 획 동안에는 획 시작 때의 지형에 쏜다. 마우스를 가만히 두면 브러시가 처음 자리에 머물러 그 자리가 계속 솟는다
+	const bool bHit = (bStroking && !bPaintStroke && bLeftDown)
+		? TraceStrokeStart(Terrain->GetCoordinates(), Ray, Hit)
+		: TraceTerrain(*Terrain, Ray, Hit);
 	const bool bSculptTab = Panel.GetTab() == FLandscapeModePanel::ETab::Sculpt;
 	const bool bPaintTab = Panel.GetTab() == FLandscapeModePanel::ETab::Paint;
 	const bool bBrushTab = bSculptTab || bPaintTab;
