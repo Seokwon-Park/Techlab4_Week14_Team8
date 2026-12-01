@@ -284,7 +284,7 @@ void UEditorEngine::InitPanels()
 	// 편집 모드 툴킷 (UE5 Landscape / Foliage 모드). 모드를 켤 때만 Details 옆 탭으로 열린다.
 	LandscapeModePanel = LevelEditorTab->AddPanel<FLandscapeModePanel>();
 	LandscapeEdMode.SetUndoHistory(&UndoHistory);
-	LevelEditorTab->AddPanel<FFoliageModePanel>();
+	FoliageModePanel = LevelEditorTab->AddPanel<FFoliageModePanel>();
 
 	// GameMode의 클래스 이름 칸은 Details와 Blueprint 에디터에서 클래스 고르기 콤보로 그린다 (UE의 TSubclassOf).
 	{
@@ -1070,12 +1070,14 @@ FWorldContext* UEditorEngine::GetPIEWorldContext(int32 WorldPIEInstance)
 void UEditorEngine::UpdateGizmoAndPicking()
 {
 	const bool bLandscapeMode = GLevelEditorModeTools().IsModeActive(EEditorModeID::Landscape) && LandscapeModePanel;
+	const bool bFoliageMode = GLevelEditorModeTools().IsModeActive(EEditorModeID::Foliage) && FoliageModePanel;
 	// 지형을 고친 뒤 NavMesh 다시 만들기 (뷰포트 밖에 있어도 돌아야 하므로 맨 앞에서)
 	LandscapeEdMode.TickNavigationRebuild(EditorWorld, ImGui::GetIO().DeltaTime);
 	const int32 ViewIndex = ViewportsPanel ? ViewportsPanel->GetActiveViewIndex() : -1;
 	if (ViewIndex < 0 || ViewIndex >= 4 || !ViewportsPanel || !ViewportsPanel->IsHovered() || IsPlayingView(ViewIndex))
 	{
 		LandscapeEdMode.EndStroke();   // 뷰포트 밖으로 나가면 획을 끝낸다
+		FoliageEdMode.EndStroke();
 		return;
 	}
 
@@ -1097,6 +1099,20 @@ void UEditorEngine::UpdateGizmoAndPicking()
 	else
 	{
 		LandscapeEdMode.EndStroke();
+	}
+
+	// Foliage 모드: 표면 위에서 왼쪽 버튼은 Paint/Erase/Single/Fill이 쓴다
+	if (bFoliageMode)
+	{
+		const FRect& Rect = ViewClient->GetRect();
+		const FRay Ray = ViewClient->DeprojectScreenToWorld(FVector2(LocalMousePosition.X - Rect.X, LocalMousePosition.Y - Rect.Y));
+		if (FoliageEdMode.Tick(ViewClient->GetWorld(), Ray, FInputSystem::IsMouseDown(EMouseButton::Left),
+			ImGui::GetIO().KeyShift, ImGui::GetIO().DeltaTime, *FoliageModePanel))
+			return;
+	}
+	else
+	{
+		FoliageEdMode.EndStroke();
 	}
 
 	// 여러 액터를 골랐고 기즈모가 주 선택 액터의 루트에 붙어 있으면, 기즈모가 옮긴 만큼 나머지 액터도 옮긴다.

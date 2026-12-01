@@ -83,8 +83,8 @@ AInstancedFoliageActor* FFoliageModePanel::GetFoliageActor(bool bCreate)
 
 void FFoliageModePanel::RunAction(int ActionIndex)
 {
-	// 아직 인스턴스가 없으므로 무엇을 할지만 알린다
-	LastActionMessage = std::format("{}: no foliage instances yet (UI only)", FoliageTools[ActionIndex].Label);
+	// 인스턴스 선택(Select·Lasso)이 아직 없어서 선택을 쓰는 동작도 없다
+	LastActionMessage = std::format("{}: instance selection is not implemented yet (UI only)", FoliageTools[ActionIndex].Label);
 }
 
 void FFoliageModePanel::DrawToolOptions()
@@ -95,6 +95,16 @@ void FFoliageModePanel::DrawToolOptions()
 	ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.15f);   // 배율 적용 전 크기를 넘긴다
 	ImGui::TextUnformatted(FoliageTools[Tool].Label);
 	ImGui::PopFont();
+
+	// 동작하는 도구와 조작법 (FFoliageEdMode). 나머지는 다음 단계
+	switch (Tool)
+	{
+	case Paint:  ImGui::TextDisabled("LMB: paint checked types   Shift+LMB: erase   RMB: camera"); break;
+	case Erase:  ImGui::TextDisabled("LMB: erase checked types down to Erase Density"); break;
+	case Single: ImGui::TextDisabled("LMB: place one instance per click"); break;
+	case Fill:   ImGui::TextDisabled("LMB: fill the clicked landscape or mesh"); break;
+	default:     ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "Not implemented yet (UI only)"); break;
+	}
 
 	if (!LastActionMessage.empty())
 		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s", LastActionMessage.c_str());
