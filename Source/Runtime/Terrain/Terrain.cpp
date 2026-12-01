@@ -6,12 +6,18 @@
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainComponent.h"
 #include "Terrain/HeightmapImporter.h"
+#include "Terrain/HeightmapExporter.h"
 #include "Components/TerrainCollisionComponent.h"
 #include "Render/RenderDevice.h"
 #include "Render/RenderPacket.h"
 #include "Terrain/TerrainSubsystem.h"
 #include "Engine/World.h"
 #include "Collision/Ray.h"
+#include "Math/Frustum.h"
+#include "Core/Misc/Paths.h"
+
+#include <filesystem>
+#include <format>
 
 ATerrain::ATerrain()
 {
@@ -65,6 +71,13 @@ void ATerrain::DestroyChunkComponents()
 
 void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
 {
+	const FTerrainCoordinates Coords = GetCoordinates();
+	GetLOD0GeometryInRegion(0, 0, Coords.SizeX - 1, Coords.SizeY - 1, OutVertices, OutIndices);
+}
+
+void ATerrain::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+	TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
+{
 	OutVertices.Empty();
 	OutIndices.Empty();
 	if (!HasHeightData())
@@ -72,32 +85,36 @@ void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& Out
 
 	// 멤버 Coordinates가 아니라 GetCoordinates()를 쓴다. Origin이 현재 액터 위치로 채워진 사본이다.
 	const FTerrainCoordinates Coords = GetCoordinates();
-	const int32 SizeX = Coords.SizeX;
-	const int32 SizeY = Coords.SizeY;
+	MinX = std::max(MinX, 0);
+	MinY = std::max(MinY, 0);
+	MaxX = std::min(MaxX, Coords.SizeX - 1);
+	MaxY = std::min(MaxY, Coords.SizeY - 1);
+	if (MaxX <= MinX || MaxY <= MinY)
+		return;
 
-	// 정점: 샘플마다 하나. 정점 번호 = SampleIndex(X, Y)라서 인덱스를 만들 때 그대로 쓴다.
-	OutVertices.SetNum(SizeX * SizeY);
-	for (int32 Y = 0; Y < SizeY; ++Y)
+	// 정점: 범위 안 샘플마다 하나. 정점 번호는 범위 안에서 행 우선 (전체 범위면 SampleIndex와 같다).
+	const int32 Width = MaxX - MinX + 1;
+	const int32 Height = MaxY - MinY + 1;
+	const auto Local = [Width, MinX, MinY](int32 X, int32 Y) { return static_cast<uint32>((Y - MinY) * Width + (X - MinX)); };
+	OutVertices.SetNum(Width * Height);
+	for (int32 Y = MinY; Y <= MaxY; ++Y)
 	{
-		for (int32 X = 0; X < SizeX; ++X)
+		for (int32 X = MinX; X <= MaxX; ++X)
 		{
-			const int32 Index = Coords.SampleIndex(X, Y);
-			OutVertices[Index] = Coords.GridToWorld(X, Y, Heights[Index]);
+			OutVertices[Local(X, Y)] = Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
 		}
 	}
 
-	const int32 QuadsX = SizeX - 1;
-	const int32 QuadsY = SizeY - 1;
-	OutIndices.Reserve(static_cast<uint32>(QuadsX * QuadsY * 6));
-	for (int32 Y = 0; Y < QuadsY; ++Y)
+	OutIndices.Reserve(static_cast<uint32>((Width - 1) * (Height - 1) * 6));
+	for (int32 Y = MinY; Y < MaxY; ++Y)
 	{
-		for (int32 X = 0; X < QuadsX; ++X)
+		for (int32 X = MinX; X < MaxX; ++X)
 		{
 			AppendTerrainQuadIndices(OutIndices,
-				Coords.SampleIndex(X, Y),       // LeftDown
-				Coords.SampleIndex(X + 1, Y),       // RightDown
-				Coords.SampleIndex(X, Y + 1),   // LeftUp
-				Coords.SampleIndex(X + 1, Y + 1));  // RightUp
+				Local(X, Y),            // LeftDown
+				Local(X + 1, Y),        // RightDown
+				Local(X, Y + 1),        // LeftUp
+				Local(X + 1, Y + 1));   // RightUp
 		}
 	}
 }
@@ -136,6 +153,8 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	}
 
 	// 지형 전체 바운드의 높이도 청크 바운드에서 다시 모은다 (컬링·선택이 쓴다)
+	const float PrevMinZ = LocalBounds.Min.Z;
+	const float PrevMaxZ = LocalBounds.Max.Z;
 	float MinZ = FLT_MAX;
 	float MaxZ = -FLT_MAX;
 	for (const FTerrainChunk& Chunk : Chunks)
@@ -145,13 +164,126 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	}
 	LocalBounds.Min.Z = MinZ;
 	LocalBounds.Max.Z = MaxZ;
-	bViewLODsValid = false;
+	bViewLODsValid = false;   // 박스 높이가 바뀌면 LOD 거리도 바뀐다
+
+	// 그림자는 캐시된다 (r.Shadow.CacheWholeSceneShadows). 고친 범위를 알려 주지 않으면 옛 지형 모양의 그림자가 남아
+	// 솟은 자리가 통째로 그늘져 보인다. 높이는 고치기 전·후를 모두 덮게 잡는다.
+	if (UWorld* World = GetWorld())
+	{
+		const FVector Location = GetActorLocation();
+		const float Cell = Coordinates.GetWorldCellSize();
+		const FVector BoxMin(Location.X + MinX * Cell, Location.Y + MinY * Cell, Location.Z + std::min(PrevMinZ, MinZ));
+		const FVector BoxMax(Location.X + MaxX * Cell, Location.Y + MaxY * Cell, Location.Z + std::max(PrevMaxZ, MaxZ));
+		World->GetScene().InvalidateShadowsInBounds(FAABB{ (BoxMin + BoxMax) * 0.5f, (BoxMax - BoxMin) * 0.5f });
+	}
 }
 
 void ATerrain::OnHeightEditFinished()
 {
 	if (CollisionComponent)
 		CollisionComponent->RecreatePhysicsState();
+}
+
+bool ATerrain::SaveHeightmapIfModified(FString& OutError)
+{
+	if (!bHeightsModified || !HasHeightData())
+		return true;
+	if (!FHeightmapExporter::Export(HeightmapPath, Coordinates.SizeX, Coordinates.SizeY, Heights, OutError))
+		return false;
+	bHeightsModified = false;
+	HTR_LOG(Info, "[Terrain] {}: saved heightmap '{}'", GetName(), HeightmapPath);
+	return true;
+}
+
+bool ATerrain::InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap)
+{
+	HeightmapPath = InHeightmapPath;
+	Coordinates = InCoordinates;
+	Material.SplatMap = InSplatMap;
+	if (!LoadHeightmap())
+		return false;
+	BuildRenderResources();
+	if (CollisionComponent)
+		CollisionComponent->RecreatePhysicsState();
+	if (UWorld* World = GetWorld())
+		if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
+			Subsystem->RegisterTerrain(this);
+	return true;
+}
+
+bool ATerrain::BeginSplatEdit(FString& OutError)
+{
+	if (!HasHeightData() || !TerrainMaterial.IsLoaded())
+	{
+		OutError = "terrain material is not loaded";
+		return false;
+	}
+	if (TerrainMaterial.IsSplatEditable())
+		return true;
+
+	if (Material.SplatMap.empty())
+	{
+		// 하이트맵 옆에 "<하이트맵 이름>_Splat.png". 이미 있으면 _1, _2 ... (다른 지형의 파일을 덮어쓰지 않게)
+		const std::filesystem::path HeightPath = FPaths::FromUtf8(HeightmapPath);
+		const std::filesystem::path Folder = HeightPath.parent_path();
+		const FString Stem = FPaths::ToUtf8(HeightPath.stem());
+		FString Candidate;
+		for (int32 Suffix = 0; Suffix < 100; ++Suffix)
+		{
+			const FString Name = Suffix == 0 ? std::format("{}_Splat.png", Stem) : std::format("{}_Splat_{}.png", Stem, Suffix);
+			FString Path = FPaths::ToUtf8(Folder / FPaths::FromUtf8(Name));
+			std::replace(Path.begin(), Path.end(), '\\', '/');
+			if (!std::filesystem::exists(FPaths::FromUtf8(FPaths::ResolveEngineResourcePath(Path))))
+			{
+				Candidate = Path;
+				break;
+			}
+		}
+		if (Candidate.empty())
+		{
+			OutError = "cannot choose a SplatMap file name";
+			return false;
+		}
+
+		// 흰색 = 네 레이어 같은 비율. 셰이더가 가중치 합으로 나누므로 지금까지(SplatMap 없음)와 같은 모습에서 시작한다
+		TArray<uint8> White;
+		White.SetNum(Coordinates.SizeX * Coordinates.SizeY * 4);
+		std::fill(White.begin(), White.end(), static_cast<uint8>(255));
+		if (!FHeightmapExporter::ExportRGBA8Png(FPaths::ResolveEngineResourcePath(Candidate), Coordinates.SizeX, Coordinates.SizeY, White, OutError))
+			return false;
+		Material.SplatMap = Candidate;
+		TerrainMaterial.Load(Material);
+		HTR_LOG(Info, "[Terrain] {}: created SplatMap '{}' (save the scene to keep the reference)", GetName(), Candidate);
+	}
+
+	return TerrainMaterial.BeginSplatEdit(Material.SplatMap, OutError);
+}
+
+TArray<uint8>* ATerrain::GetSplatPixels(int32& OutWidth, int32& OutHeight)
+{
+	if (!TerrainMaterial.IsSplatEditable())
+		return nullptr;
+	OutWidth = TerrainMaterial.GetSplatWidth();
+	OutHeight = TerrainMaterial.GetSplatHeight();
+	return &TerrainMaterial.GetSplatPixels();
+}
+
+bool ATerrain::SaveSplatMapIfModified(FString& OutError)
+{
+	if (!bSplatModified)
+		return true;
+	if (!TerrainMaterial.IsSplatEditable())
+	{
+		// 그 사이 SplatMap 경로를 바꿔 칠한 내용을 들고 있지 않다
+		bSplatModified = false;
+		return true;
+	}
+	if (!FHeightmapExporter::ExportRGBA8Png(FPaths::ResolveEngineResourcePath(Material.SplatMap),
+		TerrainMaterial.GetSplatWidth(), TerrainMaterial.GetSplatHeight(), TerrainMaterial.GetSplatPixels(), OutError))
+		return false;
+	bSplatModified = false;
+	HTR_LOG(Info, "[Terrain] {}: saved SplatMap '{}'", GetName(), Material.SplatMap);
+	return true;
 }
 
 bool ATerrain::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float& InOutNearestT) const
@@ -531,6 +663,7 @@ bool ATerrain::HasHeightData() const
 bool ATerrain::LoadHeightmap()
 {
 	Heights.Empty();
+	bHeightsModified = false;   // 파일에서 다시 읽으면 저장 안 된 편집은 버려진다
 
 	FHeightmapImportData Data;
 	FString Error;
