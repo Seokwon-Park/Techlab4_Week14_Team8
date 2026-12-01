@@ -8,7 +8,7 @@ class FBlendSpacePlayPanel : public TAssetEditorPanel<FBlendSpaceEditor>
 {
 public:
     explicit FBlendSpacePlayPanel(FBlendSpaceEditor& InEditor)
-        : TAssetEditorPanel<FBlendSpaceEditor>(InEditor, "Blend Space Details", "AnimSequencePanel")
+        : TAssetEditorPanel<FBlendSpaceEditor>(InEditor, "BlendSpace Details", "AnimSequencePanel")
     {
     }
 
