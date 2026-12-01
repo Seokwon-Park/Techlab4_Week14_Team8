@@ -4,6 +4,9 @@
 #include "Core/EngineLog.h"
 #include <commdlg.h>
 #include "Serialization/JsonArchive.h"
+#include "Engine/World.h"
+#include "Engine/Level.h"
+#include "Terrain/Terrain.h"
 #include "Editor/Asset/FbxImporter/FbxImporter.h"
  
 FString FEditorFileUtils::CurrentScenePath = "";
@@ -52,6 +55,32 @@ bool FEditorFileUtils::NewScene(UWorld* World)
 	return true;
 }
 
+// [B] Landscape 모드에서 고친 지형 높이를 각 지형의 HeightmapPath 파일에 쓴다.
+// 높이는 .scene에 들어가지 않고 하이트맵 파일에 있으므로, 씬을 저장할 때 같이 써야 다음에 열 때 남아 있다.
+static void SaveModifiedTerrains(UWorld* World)
+{
+	if (!World || !World->GetPersistentLevel())
+		return;
+	for (AActor* Actor : World->GetPersistentLevel()->GetActors())
+	{
+		ATerrain* Terrain = Cast<ATerrain>(Actor);
+		if (!Terrain || (!Terrain->AreHeightsModified() && !Terrain->IsSplatModified()))
+			continue;
+		FString Error;
+		if (!Terrain->SaveHeightmapIfModified(Error))
+		{
+			HTR_LOG(Error, "Failed to save heightmap of {}: {}", Terrain->GetName(), Error);
+			MessageBoxW(GetActiveWindow(), L"지형 하이트맵을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
+		}
+		// Landscape Paint로 칠한 SplatMap
+		if (!Terrain->SaveSplatMapIfModified(Error))
+		{
+			HTR_LOG(Error, "Failed to save splat map of {}: {}", Terrain->GetName(), Error);
+			MessageBoxW(GetActiveWindow(), L"지형 SplatMap을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
+		}
+	}
+}
+
 bool FEditorFileUtils::SaveScene(UWorld* World)
 {
 	if (!World)
@@ -75,6 +104,7 @@ bool FEditorFileUtils::SaveScene(UWorld* World)
 		return false;
 	}
 	HTR_LOG(Info, "Save Scene : {}", CurrentScenePath);
+	SaveModifiedTerrains(World);
 
 	return true;
 }
@@ -108,6 +138,7 @@ bool FEditorFileUtils::SaveSceneAs(UWorld* World)
 	CurrentScenePath = FilePath;
 
 	HTR_LOG(Info, "Save Scene As : {}", CurrentScenePath);
+	SaveModifiedTerrains(World);
 
 	return true;
 }

@@ -2,16 +2,25 @@
 #include "Editor/EditorModes/LandscapeEdMode.h"
 
 #include "Editor/EditorModes/LandscapeModePanel.h"
+#include "Editor/HitoriEd/EditorEngine.h"
+#include "Editor/HitoriEd/EditorUndo.h"
 #include "Collision/Ray.h"
 #include "Debug/DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Math/EngineMath.h"
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainSubsystem.h"
+#include "Terrain/HeightmapImporter.h"
+#include "Terrain/HeightmapExporter.h"
+#include "Core/Misc/Paths.h"
+#include "AI/Navigation/NavigationSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <format>
 
 namespace
 {
@@ -38,6 +47,225 @@ namespace
 
 	const FVector4 BrushOuterColor(0.25f, 0.6f, 1.0f, 1.0f);
 	const FVector4 BrushInnerColor(1.0f, 1.0f, 1.0f, 0.6f);
+
+	// 브러시 획 하나의 실행 취소. 바뀐 사각형 범위의 전/후 높이만 들고 있다 (지형 전체가 아니라).
+	// 지형은 이름으로 다시 찾는다 (다른 편집의 실행 취소로 액터가 다시 만들어져도 안전하게)
+	class FLandscapeHeightUndoCommand : public IEditorUndoCommand
+	{
+	public:
+		FLandscapeHeightUndoCommand(FName InActorName, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY,
+			TArray<uint16> InBefore, TArray<uint16> InAfter, const char* InDescription)
+			: ActorName(InActorName), MinX(InMinX), MinY(InMinY), MaxX(InMaxX), MaxY(InMaxY)
+			, Before(std::move(InBefore)), After(std::move(InAfter)), Description(InDescription) {}
+
+		const char* GetDescription() const override { return Description; }
+		void Undo(UEditorEngine& Editor) override { Apply(Editor, Before); }
+		void Redo(UEditorEngine& Editor) override { Apply(Editor, After); }
+
+	private:
+		void Apply(UEditorEngine& Editor, const TArray<uint16>& Region) const
+		{
+			ATerrain* Terrain = Cast<ATerrain>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
+			if (!Terrain || !Terrain->HasHeightData())
+				return;
+			const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+			if (MaxX >= Coords.SizeX || MaxY >= Coords.SizeY)
+				return;   // 그 사이에 지형 크기가 바뀌었다
+			TArray<uint16>& Heights = Terrain->GetMutableHeights();
+			const int32 Width = MaxX - MinX + 1;
+			for (int32 Y = MinY; Y <= MaxY; ++Y)
+				for (int32 X = MinX; X <= MaxX; ++X)
+					Heights[Coords.SampleIndex(X, Y)] = Region[(Y - MinY) * Width + (X - MinX)];
+			Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+			Terrain->OnHeightEditFinished();
+			Terrain->MarkHeightsModified();
+			FLandscapeEdMode::RequestNavigationRebuild(*Terrain, MinX, MinY, MaxX, MaxY);
+		}
+
+		FName ActorName;
+		int32 MinX, MinY, MaxX, MaxY;
+		TArray<uint16> Before;
+		TArray<uint16> After;
+		const char* Description;
+	};
+
+	const char* StrokeDescription(int32 Tool)
+	{
+		switch (Tool)
+		{
+		case Smooth: return "Landscape Smooth";
+		case Flatten: return "Landscape Flatten";
+		default: return "Landscape Sculpt";
+		}
+	}
+
+	// Paint 탭 도구 (LandscapeModePanel의 PaintTools 순서)
+	enum EPaintTool : int { PaintBrush = 0, PaintSmooth = 1, PaintFlatten = 2 };
+
+	const char* PaintDescription(int32 Tool)
+	{
+		switch (Tool)
+		{
+		case PaintSmooth: return "Landscape Paint Smooth";
+		case PaintFlatten: return "Landscape Paint Flatten";
+		default: return "Landscape Paint";
+		}
+	}
+
+	// RGBA8 한 픽셀 → 합이 1인 가중치 4개. 전부 0이면 같은 비율 (셰이더도 그렇게 보인다)
+	void PixelToWeights(const uint8* Pixel, float* OutWeights)
+	{
+		const float Sum = static_cast<float>(Pixel[0]) + Pixel[1] + Pixel[2] + Pixel[3];
+		for (int32 C = 0; C < 4; ++C)
+			OutWeights[C] = Sum > 0.0f ? Pixel[C] / Sum : 0.25f;
+	}
+
+	void WeightsToPixel(const float* Weights, uint8* OutPixel)
+	{
+		for (int32 C = 0; C < 4; ++C)
+			OutPixel[C] = static_cast<uint8>(std::clamp(std::lround(Weights[C] * 255.0f), 0L, 255L));
+	}
+
+	// 레이어 Layer의 가중치를 NewValue로 바꾸고, 나머지 레이어는 지금 비율대로 줄이거나 늘려 합을 1로 맞춘다 (UE Paint와 같은 생각)
+	void SetLayerWeight(float* Weights, int32 Layer, float NewValue)
+	{
+		NewValue = std::clamp(NewValue, 0.0f, 1.0f);
+		const float OthersBefore = 1.0f - Weights[Layer];
+		const float OthersAfter = 1.0f - NewValue;
+		for (int32 C = 0; C < 4; ++C)
+		{
+			if (C == Layer)
+				continue;
+			Weights[C] = OthersBefore > 1e-5f ? Weights[C] * (OthersAfter / OthersBefore) : OthersAfter / 3.0f;
+		}
+		Weights[Layer] = NewValue;
+	}
+
+	// Paint 획 하나의 실행 취소. 바뀐 픽셀 사각형의 전/후만 들고 있다
+	class FLandscapeSplatUndoCommand : public IEditorUndoCommand
+	{
+	public:
+		FLandscapeSplatUndoCommand(FName InActorName, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY,
+			TArray<uint8> InBefore, TArray<uint8> InAfter, const char* InDescription)
+			: ActorName(InActorName), MinX(InMinX), MinY(InMinY), MaxX(InMaxX), MaxY(InMaxY)
+			, Before(std::move(InBefore)), After(std::move(InAfter)), Description(InDescription) {}
+
+		const char* GetDescription() const override { return Description; }
+		void Undo(UEditorEngine& Editor) override { Apply(Editor, Before); }
+		void Redo(UEditorEngine& Editor) override { Apply(Editor, After); }
+
+	private:
+		void Apply(UEditorEngine& Editor, const TArray<uint8>& Region) const
+		{
+			ATerrain* Terrain = Cast<ATerrain>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
+			FString Error;
+			if (!Terrain || !Terrain->BeginSplatEdit(Error))
+				return;
+			int32 Width = 0, Height = 0;
+			TArray<uint8>* Pixels = Terrain->GetSplatPixels(Width, Height);
+			if (!Pixels || MaxX >= Width || MaxY >= Height)
+				return;   // 그 사이 SplatMap이 바뀌었다
+			const int32 RegionWidth = MaxX - MinX + 1;
+			for (int32 Y = MinY; Y <= MaxY; ++Y)
+				std::memcpy(Pixels->GetData() + (static_cast<size_t>(Y) * Width + MinX) * 4,
+					Region.GetData() + static_cast<size_t>(Y - MinY) * RegionWidth * 4, static_cast<size_t>(RegionWidth) * 4);
+			Terrain->UpdateSplatRegion(MinX, MinY, MaxX, MaxY);
+			Terrain->MarkSplatModified();
+		}
+
+		FName ActorName;
+		int32 MinX, MinY, MaxX, MaxY;
+		TArray<uint8> Before;
+		TArray<uint8> After;
+		const char* Description;
+	};
+}
+
+ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError)
+{
+	if (!World)
+	{
+		OutError = "No editor world";
+		return nullptr;
+	}
+	if (FindTerrain(World))
+	{
+		OutError = "This level already has a landscape (one per level)";
+		return nullptr;
+	}
+	for (TObjectIterator<ATerrain> It; It; ++It)
+		if (It->GetWorld() == World)
+		{
+			OutError = "This level already has a landscape actor (one per level)";
+			return nullptr;
+		}
+
+	FTerrainCoordinates Coords;
+	Coords.CellSize = std::max(Desc.CellSizeCm, 1.0f);
+	Coords.ZScale = std::max(Desc.ZScale, 1.0f);
+	Coords.ChunkQuads = Desc.ChunkQuads;
+
+	FString HeightPath;
+	if (Desc.bImport)
+	{
+		// 놓기 전에 파일을 먼저 읽어 본다 (실패하면 빈 액터를 남기지 않게)
+		HeightPath = Desc.HeightmapPath;
+		FHeightmapImportData Data;
+		if (!FHeightmapImporter::Import(HeightPath, Desc.ChunksX * Desc.ChunkQuads + 1, Desc.ChunksY * Desc.ChunkQuads + 1, Data, OutError) ||
+			!FHeightmapImporter::ValidateSize(Data.SizeX, Data.SizeY, Desc.ChunkQuads, OutError))
+			return nullptr;
+		Coords.SizeX = Data.SizeX;
+		Coords.SizeY = Data.SizeY;
+	}
+	else
+	{
+		Coords.SizeX = Desc.ChunksX * Desc.ChunkQuads + 1;
+		Coords.SizeY = Desc.ChunksY * Desc.ChunkQuads + 1;
+		if (!FHeightmapImporter::ValidateSize(Coords.SizeX, Coords.SizeY, Desc.ChunkQuads, OutError))
+			return nullptr;
+
+		// 새 폴더 Content/Terrain/Landscape, 있으면 Landscape_1, _2 ...
+		FString Folder;
+		for (int32 Suffix = 0; Suffix < 1000; ++Suffix)
+		{
+			const FString Candidate = Suffix == 0 ? FString("Content/Terrain/Landscape") : std::format("Content/Terrain/Landscape_{}", Suffix);
+			if (!std::filesystem::exists(FPaths::FromUtf8(Candidate)))
+			{
+				Folder = Candidate;
+				break;
+			}
+		}
+		std::error_code Error;
+		if (Folder.empty() || !std::filesystem::create_directories(FPaths::FromUtf8(Folder), Error))
+		{
+			OutError = std::format("Cannot create a folder under Content/Terrain ({})", Error.message());
+			return nullptr;
+		}
+
+		// 평평한 지형: 모든 샘플이 TERRAIN_HEIGHT_MID = 높이 0 (액터 위치의 Z)
+		TArray<uint16> Flat;
+		Flat.SetNum(Coords.SizeX * Coords.SizeY);
+		std::fill(Flat.begin(), Flat.end(), static_cast<uint16>(TERRAIN_HEIGHT_MID));
+		HeightPath = Folder + "/Height.png";
+		if (!FHeightmapExporter::Export(HeightPath, Coords.SizeX, Coords.SizeY, Flat, OutError))
+			return nullptr;
+	}
+
+	FTransform Transform = FTransform::Identity;
+	Transform.Location = Desc.LocationCm * CmToWorld;
+	ATerrain* Terrain = Cast<ATerrain>(World->SpawnActor(ATerrain::StaticClass(), NAME_None, &Transform));
+	if (!Terrain)
+	{
+		OutError = "SpawnActor(ATerrain) failed";
+		return nullptr;
+	}
+	if (!Terrain->InitializeLandscape(HeightPath, Coords, Desc.bImport ? Desc.SplatMapPath : FString()))
+	{
+		OutError = std::format("Cannot load '{}' (see Output Log)", HeightPath);
+		return Terrain;   // 액터는 남는다. Details에서 경로를 고치거나 지우면 된다
+	}
+	HTR_LOG(Info, "Landscape created: {} ({}x{} samples, '{}')", Terrain->GetName(), Coords.SizeX, Coords.SizeY, HeightPath);
+	return Terrain;
 }
 
 ATerrain* FLandscapeEdMode::FindTerrain(UWorld* World)
@@ -121,13 +349,55 @@ void FLandscapeEdMode::DrawBrush(UWorld* World, const ATerrain& Terrain, const F
 	DrawDebugLine(World, Center + FVector(0.0f, 0.0f, Lift), Center + FVector(0.0f, 0.0f, Lift + Radius * 0.15f), BrushOuterColor);
 }
 
-void FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel)
+bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel)
 {
+	const bool bPaint = Panel.GetTab() == FLandscapeModePanel::ETab::Paint;
+	if (bPaint)
+	{
+		// SplatMap을 칠할 수 있게 준비 (없으면 하이트맵 옆에 새로 만든다)
+		FString Error;
+		if (!Terrain.BeginSplatEdit(Error))
+		{
+			HTR_LOG(Warning, "Landscape Paint: {}", Error);
+			return false;
+		}
+		int32 Width = 0, Height = 0;
+		const TArray<uint8>* Pixels = Terrain.GetSplatPixels(Width, Height);
+		if (!Pixels || Width <= 0 || Height <= 0)
+			return false;
+
+		StartSplat = *Pixels;
+		WorkWeights.SetNum(Width * Height * 4);
+		for (int32 I = 0; I < Width * Height; ++I)
+			PixelToWeights(Pixels->GetData() + I * 4, WorkWeights.GetData() + I * 4);
+		PaintLayer = std::clamp(Panel.GetPaintLayer(), 0, 3);
+		StrokeTool = Panel.GetPaintTool();
+
+		// Flatten 목표 = 획을 시작한 자리의 가중치
+		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		const FVector2 Grid = Coords.WorldToGrid(Hit);
+		const int32 PX = std::clamp(static_cast<int32>(std::lround(Grid.X * Width / static_cast<float>(Coords.SizeX - 1) - 0.5f)), 0, Width - 1);
+		const int32 PY = std::clamp(static_cast<int32>(std::lround(Grid.Y * Height / static_cast<float>(Coords.SizeY - 1) - 0.5f)), 0, Height - 1);
+		for (int32 C = 0; C < 4; ++C)
+			FlattenWeights[C] = WorkWeights[(PY * Width + PX) * 4 + C];
+
+		StrokeTerrain = &Terrain;
+		bStroking = true;
+		bPaintStroke = true;
+		bTouched = false;
+		LastHit = Hit;
+		return true;
+	}
+
 	StrokeTerrain = &Terrain;
 	bStroking = true;
+	bPaintStroke = false;
 	LastHit = Hit;
 
 	const TArray<uint16>& Heights = Terrain.GetHeights();
+	StartHeights = Heights;
+	bTouched = false;
+	StrokeTool = Panel.GetSculptTool();
 	WorkHeights.SetNum(Heights.Num());
 	for (int32 I = 0; I < Heights.Num(); ++I)
 		WorkHeights[I] = static_cast<float>(Heights[I]);
@@ -136,15 +406,172 @@ void FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
 	const float TargetWorldZ = Panel.UsesFlattenTarget() ? Panel.GetFlattenTargetHeight() * CmToWorld : Hit.Z;
 	FlattenTargetRaw = (TargetWorldZ - Coords.Origin.Z) / Coords.GetWorldHeightScale() + TERRAIN_HEIGHT_MID;
+	return true;
+}
+
+void FLandscapeEdMode::EndPaintStroke()
+{
+	if (!StrokeTerrain || !bTouched || !UndoHistory || !UndoHistory->CanRecord())
+		return;
+	int32 Width = 0, Height = 0;
+	const TArray<uint8>* Pixels = StrokeTerrain->GetSplatPixels(Width, Height);
+	if (!Pixels || StartSplat.Num() != Pixels->Num())
+		return;
+
+	// 바뀐 픽셀 사각형의 전/후를 실행 취소 한 단계로 쌓는다
+	const int32 RowBytes = (TouchedMaxX - TouchedMinX + 1) * 4;
+	TArray<uint8> Before, After;
+	Before.Reserve(RowBytes * (TouchedMaxY - TouchedMinY + 1));
+	After.Reserve(RowBytes * (TouchedMaxY - TouchedMinY + 1));
+	for (int32 Y = TouchedMinY; Y <= TouchedMaxY; ++Y)
+	{
+		const size_t Offset = (static_cast<size_t>(Y) * Width + TouchedMinX) * 4;
+		for (int32 B = 0; B < RowBytes; ++B)
+		{
+			Before.Add(StartSplat[Offset + B]);
+			After.Add((*Pixels)[Offset + B]);
+		}
+	}
+	UndoHistory->Push(MakeUnique<FLandscapeSplatUndoCommand>(FName(StrokeTerrain->GetName()),
+		TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY, std::move(Before), std::move(After), PaintDescription(StrokeTool)));
 }
 
 void FLandscapeEdMode::EndStroke()
 {
-	if (bStroking && StrokeTerrain)
+	if (bStroking && bPaintStroke)
+	{
+		EndPaintStroke();   // 칠하기는 충돌·NavMesh와 상관없다
+	}
+	else if (bStroking && StrokeTerrain && bTouched)
+	{
 		StrokeTerrain->OnHeightEditFinished();   // 충돌을 새 높이로
+		// NavMesh도 새 높이로 (잠깐 뒤에, 이번 획이 바꾼 범위의 타일만)
+		RequestNavigationRebuild(*StrokeTerrain, TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY);
+
+		// 바뀐 범위의 전/후 높이를 실행 취소 한 단계로 쌓는다
+		if (UndoHistory && UndoHistory->CanRecord())
+		{
+			const FTerrainCoordinates Coords = StrokeTerrain->GetCoordinates();
+			const TArray<uint16>& Now = StrokeTerrain->GetHeights();
+			TArray<uint16> Before, After;
+			const int32 Count = (TouchedMaxX - TouchedMinX + 1) * (TouchedMaxY - TouchedMinY + 1);
+			Before.Reserve(Count);
+			After.Reserve(Count);
+			for (int32 Y = TouchedMinY; Y <= TouchedMaxY; ++Y)
+				for (int32 X = TouchedMinX; X <= TouchedMaxX; ++X)
+				{
+					Before.Add(StartHeights[Coords.SampleIndex(X, Y)]);
+					After.Add(Now[Coords.SampleIndex(X, Y)]);
+				}
+			UndoHistory->Push(MakeUnique<FLandscapeHeightUndoCommand>(FName(StrokeTerrain->GetName()),
+				TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY, std::move(Before), std::move(After), StrokeDescription(StrokeTool)));
+		}
+	}
 	bStroking = false;
+	bPaintStroke = false;
+	bTouched = false;
 	StrokeTerrain = nullptr;
 	WorkHeights.Empty();
+	StartHeights.Empty();
+	WorkWeights.Empty();
+	StartSplat.Empty();
+}
+
+void FLandscapeEdMode::ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
+{
+	int32 Width = 0, Height = 0;
+	TArray<uint8>* Pixels = Terrain.GetSplatPixels(Width, Height);
+	if (!Pixels || WorkWeights.Num() != Width * Height * 4)
+		return;
+
+	const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
+	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const float Cell = Coords.GetWorldCellSize();
+	const float Radius = std::max(Brush.BrushSize * 0.5f * CmToWorld, Cell);
+
+	// 정점 UV = 그리드 / (Size-1)이고, 픽셀 P의 가운데는 UV (P+0.5)/Width. 그래서 픽셀 P ↔ 그리드 (P+0.5) × (Size-1) / Width
+	const float PixelsPerCellX = Width / static_cast<float>(Coords.SizeX - 1);
+	const float PixelsPerCellY = Height / static_cast<float>(Coords.SizeY - 1);
+	const FVector2 CenterGrid = Coords.WorldToGrid(Hit);
+	const float CenterPX = CenterGrid.X * PixelsPerCellX - 0.5f;
+	const float CenterPY = CenterGrid.Y * PixelsPerCellY - 0.5f;
+	const float RadiusPX = Radius / Cell * PixelsPerCellX;
+	const float RadiusPY = Radius / Cell * PixelsPerCellY;
+	const int32 MinX = std::max(0, static_cast<int32>(std::floor(CenterPX - RadiusPX)));
+	const int32 MinY = std::max(0, static_cast<int32>(std::floor(CenterPY - RadiusPY)));
+	const int32 MaxX = std::min(Width - 1, static_cast<int32>(std::ceil(CenterPX + RadiusPX)));
+	const int32 MaxY = std::min(Height - 1, static_cast<int32>(std::ceil(CenterPY + RadiusPY)));
+	if (MinX > MaxX || MinY > MaxY)
+		return;
+
+	// 세기: 초당 목표로 다가가는 비율 (Sculpt의 Smooth·Flatten과 같은 규칙)
+	const float Blend = std::clamp(std::clamp(Brush.ToolStrength, 0.0f, 1.0f) * DeltaTime * 8.0f, 0.0f, 1.0f);
+	const int32 Kernel = std::clamp(Panel.GetSmoothKernelRadius() / 2, 1, 8);
+	TArray<float> Snapshot;
+	if (StrokeTool == PaintSmooth)
+		Snapshot = WorkWeights;   // 이번 프레임 시작 값으로 평균 (앞에서 고친 픽셀이 섞이지 않게)
+
+	for (int32 Y = MinY; Y <= MaxY; ++Y)
+	{
+		for (int32 X = MinX; X <= MaxX; ++X)
+		{
+			const float DX = ((X + 0.5f) / PixelsPerCellX - CenterGrid.X) * Cell;
+			const float DY = ((Y + 0.5f) / PixelsPerCellY - CenterGrid.Y) * Cell;
+			const float Weight = BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+			if (Weight <= 0.0f)
+				continue;
+			const float Amount = Blend * Weight;
+			const int32 Index = Y * Width + X;
+			float* W = WorkWeights.GetData() + Index * 4;
+
+			switch (StrokeTool)
+			{
+			case PaintBrush:
+			{
+				const float Target = bInvert ? 0.0f : 1.0f;   // Shift = 지우기
+				SetLayerWeight(W, PaintLayer, W[PaintLayer] + (Target - W[PaintLayer]) * Amount);
+				break;
+			}
+			case PaintSmooth:
+			{
+				float Sum[4] = {};
+				int32 Count = 0;
+				for (int32 KY = std::max(0, Y - Kernel); KY <= std::min(Height - 1, Y + Kernel); ++KY)
+					for (int32 KX = std::max(0, X - Kernel); KX <= std::min(Width - 1, X + Kernel); ++KX)
+					{
+						const float* N = Snapshot.GetData() + (KY * Width + KX) * 4;
+						for (int32 C = 0; C < 4; ++C)
+							Sum[C] += N[C];
+						++Count;
+					}
+				for (int32 C = 0; C < 4; ++C)
+					W[C] += (Sum[C] / Count - W[C]) * Amount;
+				break;
+			}
+			case PaintFlatten:
+				for (int32 C = 0; C < 4; ++C)
+					W[C] += (FlattenWeights[C] - W[C]) * Amount;
+				break;
+			default:
+				break;
+			}
+			WeightsToPixel(W, Pixels->GetData() + Index * 4);
+		}
+	}
+
+	Terrain.UpdateSplatRegion(MinX, MinY, MaxX, MaxY);
+	Terrain.MarkSplatModified();
+
+	if (!bTouched)
+	{
+		TouchedMinX = MinX; TouchedMinY = MinY; TouchedMaxX = MaxX; TouchedMaxY = MaxY;
+		bTouched = true;
+	}
+	else
+	{
+		TouchedMinX = std::min(TouchedMinX, MinX); TouchedMinY = std::min(TouchedMinY, MinY);
+		TouchedMaxX = std::max(TouchedMaxX, MaxX); TouchedMaxY = std::max(TouchedMaxY, MaxY);
+	}
 }
 
 void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
@@ -231,6 +658,61 @@ void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool b
 			Heights[Index] = static_cast<uint16>(std::lround(WorkHeights[Index]));
 		}
 	Terrain.RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+	Terrain.MarkHeightsModified();
+
+	// 이번 획이 바꾼 범위를 넓힌다 (실행 취소에 이 범위만 담는다)
+	if (!bTouched)
+	{
+		TouchedMinX = MinX; TouchedMinY = MinY; TouchedMaxX = MaxX; TouchedMaxY = MaxY;
+		bTouched = true;
+	}
+	else
+	{
+		TouchedMinX = std::min(TouchedMinX, MinX); TouchedMinY = std::min(TouchedMinY, MinY);
+		TouchedMaxX = std::max(TouchedMaxX, MaxX); TouchedMaxY = std::max(TouchedMaxY, MaxY);
+	}
+}
+
+void FLandscapeEdMode::RequestNavigationRebuild(const ATerrain& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+{
+	// 샘플 → 월드 XY. 바뀐 샘플에 닿는 삼각형까지 들어가게 한 칸씩 넓힌다
+	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const float Cell = Coords.GetWorldCellSize();
+	const FVector Min(Coords.Origin.X + (MinX - 1) * Cell, Coords.Origin.Y + (MinY - 1) * Cell, 0.0f);
+	const FVector Max(Coords.Origin.X + (MaxX + 1) * Cell, Coords.Origin.Y + (MaxY + 1) * Cell, 0.0f);
+	if (NavRebuildDelay < 0.0f)
+	{
+		NavDirtyMin = Min;
+		NavDirtyMax = Max;
+	}
+	else
+	{
+		NavDirtyMin = FVector(std::min(NavDirtyMin.X, Min.X), std::min(NavDirtyMin.Y, Min.Y), 0.0f);
+		NavDirtyMax = FVector(std::max(NavDirtyMax.X, Max.X), std::max(NavDirtyMax.Y, Max.Y), 0.0f);
+	}
+	NavRebuildDelay = NavRebuildIdleSeconds;
+}
+
+void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
+{
+	if (NavRebuildDelay < 0.0f)
+		return;
+	if (bStroking)
+	{
+		NavRebuildDelay = NavRebuildIdleSeconds;   // 칠하는 중에는 미룬다
+		return;
+	}
+	NavRebuildDelay -= DeltaTime;
+	if (NavRebuildDelay > 0.0f)
+		return;
+	NavRebuildDelay = -1.0f;
+
+	// 이미 NavMesh가 있는 레벨만 다시 만든다. 한 번도 빌드하지 않은 레벨은 사용자가 Build Navigation을 누를 때까지 둔다.
+	// 다시 만들지 않으면 조각 전 높이의 NavMesh가 언덕 속에 묻혀 오버레이가 안 보이고, 경로도 옛 지형을 따른다.
+	// 전체가 아니라 바뀐 범위에 걸친 타일(브러시 하나면 보통 1~4개)만 다시 만든다.
+	FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
+	if (Navigation && Navigation->GetDebugGeometry())
+		Navigation->RebuildTilesInBounds(FBox{ NavDirtyMin, NavDirtyMax });
 }
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)
@@ -245,27 +727,40 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	FVector Hit;
 	const bool bHit = TraceTerrain(*Terrain, Ray, Hit);
 	const bool bSculptTab = Panel.GetTab() == FLandscapeModePanel::ETab::Sculpt;
+	const bool bPaintTab = Panel.GetTab() == FLandscapeModePanel::ETab::Paint;
+	const bool bBrushTab = bSculptTab || bPaintTab;
 	const int32 Tool = Panel.GetSculptTool();
-	const bool bToolImplemented = bSculptTab && (Tool == Sculpt || Tool == Smooth || Tool == Flatten);
+	const int32 PaintTool = Panel.GetPaintTool();
+	const bool bToolImplemented = (bSculptTab && (Tool == Sculpt || Tool == Smooth || Tool == Flatten))
+		|| (bPaintTab && (PaintTool == PaintBrush || PaintTool == PaintSmooth || PaintTool == PaintFlatten));
 
-	if (bHit && bSculptTab)
+	if (bHit && bBrushTab)
 	{
 		const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
 		const float Radius = Brush.BrushSize * 0.5f * CmToWorld;
 		DrawBrush(World, *Terrain, Hit, Radius, Radius * (1.0f - std::clamp(Brush.BrushFalloff, 0.0f, 1.0f)));
 	}
 
-	if (!bLeftDown || !bToolImplemented)
+	if (!bLeftDown)
+		bStrokeRejected = false;
+	// 획 도중 탭을 바꾸면 그 획을 끝낸다 (Sculpt 획과 Paint 획은 담는 것이 다르다)
+	if (!bLeftDown || !bToolImplemented || (bStroking && bPaintStroke != bPaintTab))
 	{
 		EndStroke();
-		return bLeftDown && bSculptTab;   // 아직 없는 도구로 누른 클릭도 선택으로 넘기지 않는다
+		return bLeftDown && bBrushTab;   // 아직 없는 도구로 누른 클릭도 선택으로 넘기지 않는다
 	}
 
 	if (!bStroking)
 	{
 		if (!bHit)
 			return false;   // 지형 밖에서 누른 클릭은 평소처럼 선택으로
-		BeginStroke(*Terrain, Hit, Panel);
+		if (bStrokeRejected)
+			return true;
+		if (!BeginStroke(*Terrain, Hit, Panel))
+		{
+			bStrokeRejected = true;   // 칠할 수 없는 SplatMap. 버튼을 놓을 때까지 다시 시도하지 않는다
+			return true;
+		}
 	}
 
 	if (bHit)
@@ -273,7 +768,12 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 		// Apply Without Moving이 꺼져 있으면 마우스가 움직였을 때만 칠한다
 		const bool bMoved = (Hit - LastHit).Length() > 1e-3f;
 		if (Panel.GetBrush().bApplyWithoutMoving || bMoved)
-			ApplyStroke(*Terrain, Hit, bShiftDown, DeltaTime, Panel);
+		{
+			if (bPaintStroke)
+				ApplyPaintStroke(*Terrain, Hit, bShiftDown, DeltaTime, Panel);
+			else
+				ApplyStroke(*Terrain, Hit, bShiftDown, DeltaTime, Panel);
+		}
 		LastHit = Hit;
 	}
 	return true;
