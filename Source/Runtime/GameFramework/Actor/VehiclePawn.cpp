@@ -193,6 +193,48 @@ namespace
 		}
 	}
 
+	// Trigger Leg 4 mountain rockfall boulders when player drives onto the 4th road segment
+	void TriggerLeg4Rockfall(const UWorld* World)
+	{
+		if (!World) return;
+		int32 Idx = 0;
+		for (ULevel* Level : World->GetLevels())
+		{
+			if (!Level) continue;
+			for (AActor* Actor : Level->GetActors())
+			{
+				if (!Actor) continue;
+				const FString& NameStr = Actor->GetName();
+				if (NameStr.rfind("Rockfall_Boulder_", 0) != 0) continue;
+				for (UActorComponent* Comp : Actor->GetComponents())
+				{
+					UStaticMeshComponent* Prim = Cast<UStaticMeshComponent>(Comp);
+					if (!Prim || !Prim->GetStaticMesh()) continue;
+					if (!Prim->BodyInstance.IsValidBodyInstance())
+						Prim->RecreatePhysicsState();
+					Prim->SetSimulatePhysics(true);
+					// Launch boulders cleanly over the stone retaining wall onto Leg 4 road (+Y, slight -X, small upward pop)
+					const float SideVel = 11.5f + static_cast<float>(Idx % 3) * 2.4f;
+					const float AlongVel = -2.4f - static_cast<float>(Idx % 2) * 1.8f;
+					const float UpVel = 2.0f + static_cast<float>(Idx % 2) * 1.2f;
+					Prim->BodyInstance.SetLinearVelocity(FVector(AlongVel, SideVel, UpVel), false);
+					if (PxRigidDynamic* Dyn = Prim->BodyInstance.GetRigidDynamic())
+					{
+						if (FPhysicsScene* PhysScene = World->GetPhysicsScene())
+						{
+							SCOPED_SCENE_WRITE_LOCK(PhysScene->GetPxScene());
+							Dyn->setAngularVelocity(PxVec3(6.5f, -3.0f, 2.0f));
+							Dyn->wakeUp();
+						}
+					}
+					++Idx;
+				}
+			}
+		}
+		if (Idx > 0)
+			HTR_LOG(Info, "Leg 4 Rockfall triggered! Released {} boulders onto touge road.", Idx);
+	}
+
 	// Exact Akina / Irohazaka Touge downhill centerline (mirrors gen_akina_irohazaka_v4.ps1)
 	const std::vector<PxVec2>& GetAkinaTougeWaypoints()
 	{
@@ -385,6 +427,7 @@ struct AVehiclePawn::FVehiclePhysics
 	float CountdownTimer = 0.0f;
 	float GoBannerTimer = 0.0f;
 	int32 TougeWaypointIdx = 0;
+	bool bLeg4RockfallTriggered = false;
 	// #8 Dynamic FOV / Shake, #9 Drift Look-Ahead, #10 Weight Transfer (Squat/Dive/Roll)
 	float SmoothedFov = 70.0f;
 	float SmoothedDriftYaw = 0.0f;
@@ -1308,6 +1351,19 @@ void AVehiclePawn::Tick(float DeltaTime)
 	else if (State.GoBannerTimer > 0.0f)
 	{
 		State.GoBannerTimer = std::max(0.0f, State.GoBannerTimer - DeltaTime);
+	}
+
+	// Leg 4 Rockfall Trigger: release hillside boulders right as player enters the 4th road segment!
+	if (!bRacingOpponent && !State.bLeg4RockfallTriggered && State.RacePhase == FVehiclePhysics::ERacePhase::Racing)
+	{
+		const FVector Loc = GetActorLocation();
+		const float Dx = Loc.X - 465.0f;
+		const float Dy = Loc.Y - 335.0f;
+		if (Dx * Dx + Dy * Dy < 68.0f * 68.0f)
+		{
+			State.bLeg4RockfallTriggered = true;
+			TriggerLeg4Rockfall(GetWorld());
+		}
 	}
 
 	if (RivalDriver)
