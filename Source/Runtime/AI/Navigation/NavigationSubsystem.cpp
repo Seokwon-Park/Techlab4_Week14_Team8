@@ -8,8 +8,10 @@
 #include "DetourNavMeshBuilder.h"
 #include "DetourAlloc.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <utility>
 
 #include "Terrain/Terrain.h"
 #include "Terrain/TerrainSubsystem.h"
@@ -213,18 +215,11 @@ namespace
 			return Fail("Detour tile registration");
 		}
 
-		const uint32 VertexBase = static_cast<uint32>(DebugGeometry.Vertices.Num());
-		for (int Index = 0; Index < Polygons->nverts; ++Index)
-		{
-			const unsigned short* Vertex = &Polygons->verts[Index * 3];
-			const float Position[] = {
-				Polygons->bmin[0] + Vertex[0] * Polygons->cs,
-				Polygons->bmin[1] + Vertex[1] * Polygons->ch,
-				Polygons->bmin[2] + Vertex[2] * Polygons->cs,
-			};
-			DebugGeometry.Vertices.Add(Recast2UnrealPoint(Position));
-		}
-
+		// 오버레이는 DetailMesh로 만든다 (UE FRecastDebugGeometry와 같다).
+		// PolyMesh 폴리곤은 한 변이 maxEdgeLen(12m)까지 평평하게 이어져서, 언덕 위에서는 지형 속에 묻힌다.
+		// DetailMesh는 detailSampleDist(cs × 6)마다 높이를 다시 재고 오차를 detailSampleMaxError(ch) 안으로 맞춰 지형을 따라간다.
+		// 서브메시 i: meshes[i*4] = { 정점 시작, 정점 수, 삼각형 시작, 삼각형 수 }. 정점은 Recast 월드 좌표이고,
+		// 앞쪽 PolyVertexCount개가 폴리곤 꼭짓점(순서 같음), 그 뒤가 변 샘플과 안쪽 샘플이다.
 		for (int PolyIndex = 0; PolyIndex < Polygons->npolys; ++PolyIndex)
 		{
 			const unsigned short* Polygon = &Polygons->polys[PolyIndex * Polygons->nvp * 2];
@@ -235,11 +230,34 @@ namespace
 				++PolyVertexCount;
 			}
 
-			for (int Index = 1; Index + 1 < PolyVertexCount; ++Index)
+			const unsigned int* SubMesh = &Detail->meshes[PolyIndex * 4];
+			const int DetailVertBase = static_cast<int>(SubMesh[0]);
+			const int DetailVertCount = static_cast<int>(SubMesh[1]);
+			const int DetailTriBase = static_cast<int>(SubMesh[2]);
+			const int DetailTriCount = static_cast<int>(SubMesh[3]);
+			if (DetailVertCount < PolyVertexCount)
 			{
-				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[0]);
-				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[Index + 1]);
-				DebugGeometry.TriangleIndices.Add(VertexBase + Polygon[Index]);
+				continue; // 있을 수 없지만, 오버레이 때문에 범위를 벗어나 읽지 않는다
+			}
+
+			const float* DetailVerts = &Detail->verts[DetailVertBase * 3];
+			const uint32 VertexBase = static_cast<uint32>(DebugGeometry.Vertices.Num());
+			for (int Index = 0; Index < DetailVertCount; ++Index)
+			{
+				DebugGeometry.Vertices.Add(Recast2UnrealPoint(&DetailVerts[Index * 3]));
+			}
+
+			for (int TriIndex = 0; TriIndex < DetailTriCount; ++TriIndex)
+			{
+				const unsigned char* Tri = &Detail->tris[(DetailTriBase + TriIndex) * 4];
+				if (Tri[0] >= DetailVertCount || Tri[1] >= DetailVertCount || Tri[2] >= DetailVertCount)
+				{
+					continue;
+				}
+				// 좌표계를 바꾸면서 감기 방향이 뒤집히므로 1, 2를 바꾼다 (PolyMesh 때와 같은 방향)
+				DebugGeometry.TriangleIndices.Add(VertexBase + Tri[0]);
+				DebugGeometry.TriangleIndices.Add(VertexBase + Tri[2]);
+				DebugGeometry.TriangleIndices.Add(VertexBase + Tri[1]);
 			}
 
 			for (int EdgeIndex = 0; EdgeIndex < PolyVertexCount; ++EdgeIndex)
@@ -252,10 +270,47 @@ namespace
 					continue; // 공유 경계는 한쪽 폴리곤에서만 추가
 				}
 
+				// 폴리곤 변 위에 놓인 Detail 정점(변 샘플)을 이어서, 변도 지형 굴곡을 따라 긋는다.
+				// Recast는 공유 변을 같은 방향으로 샘플링하므로 이웃 폴리곤 쪽과 같은 선이 된다.
+				const int NextIndex = (EdgeIndex + 1) % PolyVertexCount;
+				const float* A = &DetailVerts[EdgeIndex * 3];
+				const float* B = &DetailVerts[NextIndex * 3];
+				const float EdgeX = B[0] - A[0];
+				const float EdgeZ = B[2] - A[2];
+				const float EdgeLengthSq = EdgeX * EdgeX + EdgeZ * EdgeZ;
+
+				TArray<std::pair<float, int>> OnEdge;
+				OnEdge.Add({ 0.0f, EdgeIndex });
+				OnEdge.Add({ 1.0f, NextIndex });
+				if (EdgeLengthSq > 1e-12f)
+				{
+					const float Tolerance = Polygons->cs * 0.01f;
+					for (int Index = PolyVertexCount; Index < DetailVertCount; ++Index)
+					{
+						const float* P = &DetailVerts[Index * 3];
+						const float T = ((P[0] - A[0]) * EdgeX + (P[2] - A[2]) * EdgeZ) / EdgeLengthSq;
+						if (T <= 0.0f || T >= 1.0f)
+						{
+							continue;
+						}
+						const float DX = A[0] + EdgeX * T - P[0];
+						const float DZ = A[2] + EdgeZ * T - P[2];
+						if (DX * DX + DZ * DZ <= Tolerance * Tolerance)
+						{
+							OnEdge.Add({ T, Index });
+						}
+					}
+				}
+				std::sort(OnEdge.begin(), OnEdge.end(),
+					[](const std::pair<float, int>& L, const std::pair<float, int>& R) { return L.first < R.first; });
+
 				TArray<FVector>& Edges = bPortal ? DebugGeometry.TilePortalEdges :
 					(bBoundary ? DebugGeometry.BoundaryEdges : DebugGeometry.PolyEdges);
-				Edges.Add(DebugGeometry.Vertices[VertexBase + Polygon[EdgeIndex]]);
-				Edges.Add(DebugGeometry.Vertices[VertexBase + Polygon[(EdgeIndex + 1) % PolyVertexCount]]);
+				for (int Index = 0; Index + 1 < OnEdge.Num(); ++Index)
+				{
+					Edges.Add(DebugGeometry.Vertices[VertexBase + OnEdge[Index].second]);
+					Edges.Add(DebugGeometry.Vertices[VertexBase + OnEdge[Index + 1].second]);
+				}
 			}
 		}
 
