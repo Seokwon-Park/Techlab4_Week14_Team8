@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <utility>
 
 #include "Terrain/Terrain.h"
@@ -524,13 +525,81 @@ namespace
 	}
 }
 
-
 void FNavigationSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
-	if (Context.bHasNavBounds)
+	if (!Context.bHasNavBounds)
 	{
-		BuildNavigation();
+		return;
 	}
+
+	if (Context.PIESourceWorld)
+	{
+		const auto* SourceNavigation = Context.PIESourceWorld->GetSubsystem<FNavigationSubsystem>();
+		const auto* SourceTerrainSubsystem = Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>();
+		const ATerrain* SourceTerrain = SourceTerrainSubsystem ? SourceTerrainSubsystem->GetTerrain() : nullptr;
+
+		// PIE는 하이트맵을 디스크에서 읽으므로, 저장 전 지형을 기준으로 한 타일은 복제하지 않음
+		if (SourceNavigation && (!SourceTerrain || !SourceTerrain->AreHeightsModified()) &&
+			CopyBuiltNavigationFrom(*SourceNavigation))
+		{
+			return;
+		}
+	}
+
+	BuildNavigation();
+}
+
+bool FNavigationSubsystem::CopyBuiltNavigationFrom(const FNavigationSubsystem& Source)
+{
+	const dtNavMesh* SourceMesh = Source.NavMesh.get();
+	if (!SourceMesh || !Source.Layout.IsValid())
+	{
+		return false;
+	}
+
+	std::unique_ptr<dtNavMesh, decltype(&dtFreeNavMesh)> Mesh(dtAllocNavMesh(), dtFreeNavMesh);
+	if (!Mesh || dtStatusFailed(Mesh->init(SourceMesh->getParams())))
+	{
+		return false;
+	}
+
+	int CopiedTiles = 0;
+	for (int Index = 0; Index < SourceMesh->getMaxTiles(); ++Index)
+	{
+		const dtMeshTile* Tile = SourceMesh->getTile(Index);
+		if (!Tile->header)
+		{
+			continue;
+		}
+
+		auto* Data = static_cast<unsigned char*>(dtAlloc(Tile->dataSize, DT_ALLOC_PERM));
+		if (!Data)
+		{
+			return false;
+		}
+
+		std::memcpy(Data, Tile->data, Tile->dataSize);
+		if (dtStatusFailed(Mesh->addTile(Data, Tile->dataSize, DT_TILE_FREE_DATA, 0, nullptr)))
+		{
+			dtFree(Data);
+			return false;
+		}
+		++CopiedTiles;
+	}
+
+	std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> Query(dtAllocNavMeshQuery(), dtFreeNavMeshQuery);
+	if (!Query || dtStatusFailed(Query->init(Mesh.get(), 2048)))
+	{
+		return false;
+	}
+
+	NavQuery.reset(Query.release());
+	NavMesh.reset(Mesh.release());
+	Layout = Source.Layout;
+	TileDebug = Source.TileDebug;
+	TileBytes = Source.TileBytes;
+	MergeTileDebugGeometry();
+	return true;
 }
 
 void FNavigationSubsystem::OnLevelUnload()
