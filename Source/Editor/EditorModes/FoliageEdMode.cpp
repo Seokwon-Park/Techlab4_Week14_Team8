@@ -107,8 +107,9 @@ bool FFoliageEdMode::TraceDown(UWorld* World, float X, float Y, float TopZ, cons
 
 void FFoliageEdMode::DrawBrush(UWorld* World, const FVector& Center, float Radius, bool bErase, const FFoliageModePanel& Panel) const
 {
-	// 표면을 따라가는 원. 점마다 위에서 아래로 쏴서 높이를 찾는다
-	constexpr int32 Segments = 40;
+	// 표면을 따라가는 원. 점마다 위에서 아래로 한 번만 쏴서 높이를 찾는다 (법선은 필요 없어서 TraceDown의 옆 두 레이는 쏘지 않는다)
+	(void)Panel;
+	constexpr int32 Segments = 32;
 	const FVector4& Color = bErase ? EraseBrushColor : PaintBrushColor;
 	const float Lift = 0.05f;
 	const float TopZ = Center.Z + Radius + 50.0f;
@@ -117,10 +118,13 @@ void FFoliageEdMode::DrawBrush(UWorld* World, const FVector& Center, float Radiu
 	for (int32 I = 0; I <= Segments; ++I)
 	{
 		const float Angle = 2.0f * Pi * static_cast<float>(I) / Segments;
-		FSurfaceHit Hit;
 		const float X = Center.X + std::cos(Angle) * Radius;
 		const float Y = Center.Y + std::sin(Angle) * Radius;
-		const FVector Point = TraceDown(World, X, Y, TopZ, Panel, Hit) ? Hit.Point + FVector(0.0f, 0.0f, Lift) : FVector(X, Y, Center.Z + Lift);
+		FRay Ray;
+		Ray.Origin = FVector(X, Y, TopZ);
+		Ray.Direction = FVector(0.0f, 0.0f, -1.0f);
+		FHitResult Hit;
+		const FVector Point = World->LineTraceSingle(Ray, Hit) ? Hit.ImpactPoint + FVector(0.0f, 0.0f, Lift) : FVector(X, Y, Center.Z + Lift);
 		if (bHasPrev)
 			DrawDebugLine(World, Prev, Point, Color);
 		Prev = Point;
