@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "BlendSpace2DGridPanel.h"
+#include "Editor/HitoriEd/EditorDragDrop.h"
 
 #include <cmath>
 #include <cstdio>
@@ -11,14 +12,14 @@
 
 namespace
 {
-	const ImU32 GridBg = IM_COL32(22, 22, 22, 255);
-	const ImU32 GridLine = IM_COL32(52, 52, 52, 255);
+	const ImU32 GridBg = IM_COL32(23, 26, 31, 255);
+	const ImU32 GridLine = IM_COL32(47, 52, 61, 255);
 	const ImU32 GridBorder = IM_COL32(90, 90, 90, 255);
 	const ImU32 TriangleLine = IM_COL32(110, 110, 140, 150);
 	const ImU32 SampleColor = IM_COL32(235, 235, 235, 255);
 	const ImU32 SampleSelected = IM_COL32(255, 150, 30, 255);
 	const ImU32 SampleHovered = IM_COL32(255, 220, 120, 255);
-	const ImU32 PreviewColor = IM_COL32(70, 230, 90, 255);
+	const ImU32 PreviewColor = IM_COL32(101, 217, 164, 255);
 
 	// "Models/A/UAL1_Walk_Loop.anim.bin" -> "UAL1_Walk_Loop"
 	FString ShortName(const UAnimSequence* Animation)
@@ -49,6 +50,7 @@ void FBlendSpace2DGridPanel::DrawContent()
 	const FBlendParameter& AxisY = BlendSpace->GetAxis(1);
 
 	// 격자 영역: 왼쪽에 Y 값, 아래에 X 값과 축 이름을 쓸 자리를 남긴다.
+	ImGui::TextDisabled("Drag samples to move them, or drag empty space to preview");
 	const float LineH = ImGui::GetTextLineHeight();
 	const ImVec2 Origin = ImGui::GetCursorScreenPos();
 	const ImVec2 Avail = ImGui::GetContentRegionAvail();
@@ -129,6 +131,35 @@ void FBlendSpace2DGridPanel::DrawContent()
 	const bool bHovered = ImGui::IsItemHovered();
 	const ImVec2 Mouse = ImGui::GetMousePos();
 	const float SampleRadius = 7.0f;
+	if (ImGui::BeginDragDropTarget())
+	{
+		if (const ImGuiPayload* Payload = ImGui::AcceptDragDropPayload(EditorDragDrop::AnimationSequence, ImGuiDragDropFlags_AcceptBeforeDelivery))
+		{
+			const FVector2 Value = BlendSpace->SnapValue(ToValue(Mouse));
+			if (Payload->IsPreview())
+				DrawDiamond(DL, ToScreen(Value), SampleRadius, SampleSelected, IM_COL32(0, 0, 0, 255));
+
+			if (Payload->IsDelivery())
+			{
+				const FString Path(static_cast<const char*>(Payload->Data), Payload->DataSize - 1);
+				ContextMessage.clear();
+				if (UAnimSequence* Sequence = Editor.LoadCompatibleAnimation(Path, ContextMessage))
+				{
+					const int32 Added = BlendSpace->AddSample(Sequence, Value);
+					if (Added >= 0)
+					{
+						Editor.SelectSample(Added);
+						Editor.NotifyBlendSpaceChanged();
+					}
+					else
+					{
+						ContextMessage = "A sample already exists at that position.";
+					}
+				}
+			}
+		}
+		ImGui::EndDragDropTarget();
+	}
 
 	int32 HoveredSample = -1;
 	if (bHovered || DraggingSample >= 0)
@@ -169,7 +200,8 @@ void FBlendSpace2DGridPanel::DrawContent()
 		}
 		else if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
 		{
-			DragValue = BlendSpace->SnapValue(ToValue(Mouse));
+			if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+				DragValue = BlendSpace->SnapValue(ToValue(Mouse));
 		}
 		else
 		{
@@ -214,7 +246,7 @@ void FBlendSpace2DGridPanel::DrawContent()
 	const ImVec2 PreviewPos = ToScreen(Editor.GetPreviewInput());
 	for (const FBlendSampleWeight& W : Weights)
 		if (W.SampleIndex >= 0 && W.SampleIndex < Samples.Num())
-			DL->AddLine(PreviewPos, ToScreen(SampleValue(W.SampleIndex)), IM_COL32(70, 230, 90, static_cast<int>(60 + 150 * W.Weight)), 1.5f);
+			DL->AddLine(PreviewPos, ToScreen(SampleValue(W.SampleIndex)), IM_COL32(101, 217, 164, static_cast<int>(60 + 150 * W.Weight)), 1.5f);
 
 	// 샘플
 	for (int32 Index = 0; Index < Samples.Num(); ++Index)
@@ -263,7 +295,7 @@ void FBlendSpace2DGridPanel::DrawContent()
 	}
 	if (Samples.IsEmpty())
 	{
-		const char* Hint = "Right-click the grid to add a sample";
+		const char* Hint = "Drop an animation from Animation Assets";
 		const ImVec2 HintSize = ImGui::CalcTextSize(Hint);
 		DL->AddText(ImVec2(Min.x + (Size.x - HintSize.x) * 0.5f, Min.y + (Size.y - HintSize.y) * 0.5f),
 			ImGui::GetColorU32(ImGuiCol_TextDisabled), Hint);

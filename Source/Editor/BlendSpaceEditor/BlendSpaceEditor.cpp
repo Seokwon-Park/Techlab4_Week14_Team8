@@ -49,6 +49,7 @@ bool FBlendSpaceEditor::InitializeResources()
     MeshComponent->SetAnimation(BlendSpace);
     MeshComponent->BlendSpaceInput = 0.0f;
     MeshComponent->RefreshAnimationPose();
+    MeshComponent->Play(true);
     return true;
 }
 void FBlendSpaceEditor::ShutdownResources()

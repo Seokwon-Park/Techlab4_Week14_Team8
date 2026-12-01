@@ -21,6 +21,7 @@ public:
 
 	const TArray<FBlendSample>& GetSampleData() const { return BlendSampleData; }
 	bool RemoveSample(int32 Index);
+	bool SetSampleValue(int32 Index, float X);
 
 	using Super::Serialize;
 	void Serialize(FStructuredArchive::FRecord Record) override;
