@@ -40,6 +40,11 @@
 #include "Physics/PhysXConversion.h"
 #include "Physics/PhysXSDK.h"
 #include "Render/RenderCommand.h"
+#include "UI/Image.h"
+#include "UI/PanelWidget.h"
+#include "UI/ProgressBar.h"
+#include "UI/TextBlock.h"
+#include "UI/UserWidget.h"
 
 #include <PxPhysicsAPI.h>
 #include <vehicle/PxVehicleDrive4W.h>
@@ -426,8 +431,21 @@ struct AVehiclePawn::FVehiclePhysics
 	float IntroElapsed = 0.0f;
 	float CountdownTimer = 0.0f;
 	float GoBannerTimer = 0.0f;
+	float RaceElapsedSec = 0.0f;
 	int32 TougeWaypointIdx = 0;
 	bool bLeg4RockfallTriggered = false;
+	// Native Runtime UUserWidget HUD (Forza-style Circular Tachometer, Countdown, Heading-Up Circular Radar Minimap)
+	UUserWidget* HudWidget = nullptr;
+	UTextBlock* HudSpeedText = nullptr;
+	UTextBlock* HudGearText = nullptr;
+	UTextBlock* HudHintText = nullptr;
+	UCanvasPanel* HudCountdownBox = nullptr;
+	UTextBlock* HudCountdownMain = nullptr;
+	UTextBlock* HudCountdownSub = nullptr;
+	UCanvasPanel* HudMinimapHeader = nullptr;
+	UTextBlock* HudRankText = nullptr;
+	UTextBlock* HudGapText = nullptr;
+	UTextBlock* HudTimerText = nullptr;
 	// #8 Dynamic FOV / Shake, #9 Drift Look-Ahead, #10 Weight Transfer (Squat/Dive/Roll)
 	float SmoothedFov = 70.0f;
 	float SmoothedDriftYaw = 0.0f;
@@ -454,7 +472,7 @@ struct AVehiclePawn::FVehiclePhysics
 
 	void ApplyCorneringAssist(float ForwardSpeed, const PxVec3& GroundNormal) const
 	{
-		const float Strength = PxClamp((ForwardSpeed - 8.0f) / 8.0f, 0.0f, 1.0f);
+		const float Strength = PxClamp((ForwardSpeed - 5.0f) / 7.0f, 0.0f, 1.0f);
 		if (Strength == 0.0f)
 			return;
 
@@ -462,16 +480,16 @@ struct AVehiclePawn::FVehiclePhysics
 		const PxVec3 Up = GroundNormal.getNormalized();
 		const PxVec3 Right = Up.cross(ChassisBody->getGlobalPose().q.getBasisVector0()).getNormalized();
 		const float SideSpeed = ChassisBody->getLinearVelocity().dot(Right);
-		const float SideAcceleration = PxClamp(-4.0f * SideSpeed, -7.0f, 7.0f);
+		const float SideAcceleration = PxClamp(-5.2f * SideSpeed, -10.5f, 10.5f);
 		ChassisBody->addForce(Right * (SideAcceleration * Strength), PxForceMode::eACCELERATION);
 
 		const float SteerAngle = 0.5f * (WheelResults[0].steerAngle + WheelResults[1].steerAngle);
 		const float Wheelbase = Drive->mDriveSimData.getAckermannGeometryData().mAxleSeparation;
 		const float YawRate = ForwardSpeed * PxTan(SteerAngle) / Wheelbase;
-		const float MaxYawRate = 18.5f / ForwardSpeed;
+		const float MaxYawRate = 24.0f / PxMax(ForwardSpeed, 5.0f);
 		const float TargetYawRate = PxClamp(YawRate, -MaxYawRate, MaxYawRate);
 		const float ActualYawRate = ChassisBody->getAngularVelocity().dot(Up);
-		const float YawAcceleration = PxClamp(5.0f * (TargetYawRate - ActualYawRate), -3.0f, 3.0f);
+		const float YawAcceleration = PxClamp(6.5f * (TargetYawRate - ActualYawRate), -5.0f, 5.0f);
 		ChassisBody->addTorque(Up * (YawAcceleration * Strength), PxForceMode::eACCELERATION);
 	}
 
@@ -675,8 +693,9 @@ void AVehiclePawn::BeginPlay()
 		const bool bFrontWheel =
 			Index == PxVehicleDrive4WWheelOrder::eFRONT_LEFT ||
 			Index == PxVehicleDrive4WWheelOrder::eFRONT_RIGHT;
-		Wheel.mMaxSteer = bFrontWheel ? PxPi * (40.0f / 180.0f) : 0.0f;
-		Wheel.mMaxHandBrakeTorque = bFrontWheel ? 0.0f : 3000.0f;
+		Wheel.mMaxSteer = bFrontWheel ? PxPi * (bTunedCar ? (48.0f / 180.0f) : (42.0f / 180.0f)) : 0.0f;
+		Wheel.mMaxBrakeTorque = bFrontWheel ? 3600.0f : 2600.0f;
+		Wheel.mMaxHandBrakeTorque = bFrontWheel ? 0.0f : 4800.0f;
 		Wheels->setWheelData(Index, Wheel);
 		Wheels->setTireData(Index, PxVehicleTireData{});
 		if (bTunedCar || bRacingOpponent)
@@ -780,6 +799,311 @@ void AVehiclePawn::BeginPlay()
 			State->IntroElapsed = 0.0f;
 			State->SmoothedTelemetry.bIntroPlaying = true;
 		}
+
+		// Build Native Runtime UUserWidget HUD (Forza Horizon Circular Tachometer + Heading-Up Circular Radar Minimap)
+		if (!bRacingOpponent && GetWorld() && GetWorld()->IsGameWorld())
+		{
+			auto MakeText = [](UPanelWidget* Parent, const FString& Str, float FontSize, int32 Justify,
+				const FVector4& Anchors, const FVector4& Offsets, const FLinearColor& Col,
+				float AlignX = 0.0f, float AlignY = 0.0f, int32 ZOrd = 2) -> UTextBlock*
+			{
+				UTextBlock* Txt = NewObject<UTextBlock>();
+				Txt->Text = Str;
+				Txt->FontSize = FontSize;
+				Txt->Justification = Justify;
+				Txt->Anchors = Anchors;
+				Txt->Offsets = Offsets;
+				Txt->AlignmentX = AlignX;
+				Txt->AlignmentY = AlignY;
+				Txt->ColorAndOpacity = Col;
+				Txt->ZOrder = ZOrd;
+				Txt->Visibility = static_cast<int32>(EUIVisibility::HitTestInvisible);
+				Txt->OnLoaded();
+				Parent->AddChild(Txt);
+				return Txt;
+			};
+
+			UUserWidget* Hud = NewObject<UUserWidget>();
+			Hud->SetOwningWorld(GetWorld());
+			Hud->Visibility = static_cast<int32>(
+				State->SmoothedTelemetry.bIntroPlaying ? EUIVisibility::Hidden : EUIVisibility::HitTestInvisible);
+
+			UCanvasPanel* Root = NewObject<UCanvasPanel>();
+			Root->Visibility = static_cast<int32>(EUIVisibility::HitTestInvisible);
+
+			// 1) Bottom-Right Circular Tachometer & Speedometer MSDF Text labels (aligned to circle center at (-182, -154))
+			State->HudGearText = MakeText(Root, "1", 38.0f, 1,
+				FVector4(1, 1, 1, 1), FVector4(-182.0f, -154.0f, 64.0f, 48.0f),
+				FLinearColor(0.98f, 0.99f, 1.0f, 1.0f), 0.5f, 0.5f, 3);
+			MakeText(Root, "KM/H", 16.0f, 2,
+				FVector4(1, 1, 1, 1), FVector4(-44.0f, -118.0f, 80.0f, 22.0f),
+				FLinearColor(0.84f, 0.87f, 0.92f, 0.92f), 1.0f, 0.5f, 3);
+			State->HudSpeedText = MakeText(Root, "0", 72.0f, 2,
+				FVector4(1, 1, 1, 1), FVector4(-44.0f, -72.0f, 210.0f, 76.0f),
+				FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), 1.0f, 0.5f, 3);
+			State->HudHintText = MakeText(Root, "[C] CHASE  [L] LIGHT ON  [R] RESET", 13.0f, 2,
+				FVector4(1, 1, 1, 1), FVector4(-44.0f, -24.0f, 290.0f, 20.0f),
+				FLinearColor(0.76f, 0.80f, 0.86f, 0.82f), 1.0f, 0.5f, 3);
+
+			// 2) Center 3-2-1-GO! Countdown Text (backed by circular glow ring in OnPaintBackground)
+			UCanvasPanel* CdBox = NewObject<UCanvasPanel>();
+			CdBox->Anchors = FVector4(0.5f, 0.36f, 0.5f, 0.36f);
+			CdBox->Offsets = FVector4(0.0f, 0.0f, 360.0f, 220.0f);
+			CdBox->AlignmentX = 0.5f;
+			CdBox->AlignmentY = 0.5f;
+			CdBox->Visibility = static_cast<int32>(EUIVisibility::Hidden);
+			Root->AddChild(CdBox);
+			State->HudCountdownBox = CdBox;
+
+			State->HudCountdownMain = MakeText(CdBox, "3", 122.0f, 1,
+				FVector4(0.5f, 0.5f, 0.5f, 0.5f), FVector4(0.0f, -4.0f, 300.0f, 140.0f),
+				FLinearColor(1.0f, 0.88f, 0.42f, 1.0f), 0.5f, 0.5f, 3);
+			State->HudCountdownSub = MakeText(CdBox, "GET READY", 20.0f, 1,
+				FVector4(0.5f, 1.0f, 0.5f, 1.0f), FVector4(0.0f, 22.0f, 340.0f, 28.0f),
+				FLinearColor(0.94f, 0.96f, 1.0f, 0.94f), 0.5f, 0.0f, 3);
+
+			// 3) Bottom-Left Circular Radar Minimap Status Strip (just above circular radar at (140, -142), R=106)
+			UCanvasPanel* MapHdr = NewObject<UCanvasPanel>();
+			MapHdr->Anchors = FVector4(0.0f, 1.0f, 0.0f, 1.0f);
+			MapHdr->Offsets = FVector4(34.0f, -262.0f, 212.0f, 28.0f);
+			MapHdr->AlignmentX = 0.0f;
+			MapHdr->AlignmentY = 1.0f;
+			MapHdr->Visibility = static_cast<int32>(EUIVisibility::Hidden);
+			Root->AddChild(MapHdr);
+			State->HudMinimapHeader = MapHdr;
+
+			State->HudRankText = MakeText(MapHdr, "1ST", 18.0f, 0,
+				FVector4(0, 0, 0, 1), FVector4(0.0f, 0.0f, 52.0f, 0.0f),
+				FLinearColor(1.0f, 0.84f, 0.33f, 1.0f), 0, 0, 3);
+			State->HudGapText = MakeText(MapHdr, "+0m", 15.0f, 0,
+				FVector4(0, 0, 0, 1), FVector4(50.0f, 0.0f, 70.0f, 0.0f),
+				FLinearColor(0.84f, 0.88f, 0.94f, 0.92f), 0, 0, 3);
+			State->HudTimerText = MakeText(MapHdr, "00:00.0", 16.0f, 2,
+				FVector4(1, 0, 1, 1), FVector4(0.0f, 0.0f, 96.0f, 0.0f),
+				FLinearColor(0.95f, 0.97f, 1.0f, 0.95f), 1.0f, 0, 3);
+
+			// Native Vector Painting inside UUserWidget::Paint() via FUIDrawList!
+			FVehiclePhysics* RawState = State.get();
+			Hud->OnPaintBackground = [RawState](FUIDrawList& DrawList, const FUIRect& Rect, float Scale, float Opacity)
+			{
+				if (!RawState || Opacity <= 0.01f) return;
+				const FVehicleHudTelemetry& T = RawState->SmoothedTelemetry;
+				if (T.bIntroPlaying) return;
+
+				constexpr float Deg2Rad = 3.14159265359f / 180.0f;
+				constexpr float TwoPi = 6.28318530718f;
+				const float S = Scale;
+
+				// === A) Bottom-Right Forza Horizon Circular Tachometer ===
+				{
+					const FVector2 Center(Rect.X + Rect.W - 182.0f * S, Rect.Y + Rect.H - 154.0f * S);
+					const float R = 112.0f * S;
+					constexpr float StartRad = 128.0f * Deg2Rad;
+					constexpr float SweepRad = 240.0f * Deg2Rad;
+					constexpr float RedlineRad = StartRad + SweepRad * (7.0f / 8.0f);
+					constexpr float EndRad = StartRad + SweepRad;
+
+					// Soft dark circular dial backdrop
+					DrawList.AddCircleFilled(Center, R * 1.12f, FLinearColor(0.04f, 0.05f, 0.07f, 0.36f * Opacity), 48);
+					DrawList.AddCircleFilled(Center, R * 0.96f, FLinearColor(0.05f, 0.06f, 0.09f, 0.44f * Opacity), 48);
+
+					// Outer tachometer arc (0..7 crisp light grey, 7..8 vibrant crimson-pink redline)
+					DrawList.AddArc(Center, R, StartRad, RedlineRad, 2.8f * S, FLinearColor(0.80f, 0.83f, 0.88f, 0.80f * Opacity), 44);
+					DrawList.AddArc(Center, R, RedlineRad, EndRad, 7.5f * S, FLinearColor(0.95f, 0.16f, 0.44f, 0.42f * Opacity), 14);
+					DrawList.AddArc(Center, R, RedlineRad, EndRad, 3.6f * S, FLinearColor(0.98f, 0.22f, 0.48f, 0.96f * Opacity), 14);
+
+					// 17 crisp major & minor RPM ticks around the circle
+					for (int32 i = 0; i <= 16; ++i)
+					{
+						const float Frac = static_cast<float>(i) / 16.0f;
+						const float Ang = StartRad + SweepRad * Frac;
+						const bool bMajor = (i % 2 == 0);
+						const bool bRed = (i >= 14);
+						const float ca = std::cos(Ang), sa = std::sin(Ang);
+						const float InnerR = R - (bMajor ? 11.0f : 5.5f) * S;
+						const FLinearColor TickCol = bRed
+							? FLinearColor(0.98f, 0.24f, 0.50f, 0.96f * Opacity)
+							: (bMajor ? FLinearColor(0.88f, 0.90f, 0.94f, 0.88f * Opacity) : FLinearColor(0.68f, 0.71f, 0.76f, 0.55f * Opacity));
+						DrawList.AddLine(
+							FVector2(Center.X + ca * InnerR, Center.Y + sa * InnerR),
+							FVector2(Center.X + ca * R, Center.Y + sa * R),
+							(bMajor ? 2.4f : 1.4f) * S, TickCol);
+					}
+
+					// Dynamic trailing sweep glow behind the animated RPM needle
+					const float Rpm = std::clamp(T.RpmRatio, 0.0f, 1.0f);
+					const float NeedleAng = StartRad + SweepRad * Rpm;
+					const bool bInRedline = Rpm >= (7.0f / 8.0f);
+					const float TrailSpan = std::min(Rpm * SweepRad, 34.0f * Deg2Rad);
+					if (TrailSpan > 0.01f)
+					{
+						constexpr int32 TrailSteps = 10;
+						for (int32 i = 0; i < TrailSteps; ++i)
+						{
+							const float t0 = static_cast<float>(i) / static_cast<float>(TrailSteps);
+							const float t1 = static_cast<float>(i + 1) / static_cast<float>(TrailSteps);
+							const float a0 = NeedleAng - TrailSpan * (1.0f - t0);
+							const float a1 = NeedleAng - TrailSpan * (1.0f - t1);
+							const float Alpha = t1 * t1 * (bInRedline ? 0.58f : 0.36f) * Opacity;
+							const FLinearColor TrailCol = bInRedline
+								? FLinearColor(0.98f, 0.22f, 0.50f, Alpha)
+								: FLinearColor(0.88f, 0.94f, 1.0f, Alpha);
+							DrawList.AddArcBand(Center, R * 0.58f, R * 0.99f, a0, a1, TrailCol, 2);
+						}
+					}
+
+					// Floating white-core animated tachometer needle ("작대기")
+					const float cn = std::cos(NeedleAng), sn = std::sin(NeedleAng);
+					const FVector2 NeedleIn(Center.X + cn * (R * 0.52f), Center.Y + sn * (R * 0.52f));
+					const FVector2 NeedleOut(Center.X + cn * (R * 1.04f), Center.Y + sn * (R * 1.04f));
+					DrawList.AddLine(NeedleIn, NeedleOut, 8.0f * S,
+						bInRedline ? FLinearColor(1.0f, 0.25f, 0.52f, 0.55f * Opacity) : FLinearColor(0.82f, 0.92f, 1.0f, 0.45f * Opacity));
+					DrawList.AddLine(NeedleIn, NeedleOut, 3.4f * S, FLinearColor(1.0f, 1.0f, 1.0f, 1.0f * Opacity));
+
+					// Center gear ring
+					const float GearR = 29.0f * S;
+					DrawList.AddCircleFilled(Center, GearR, FLinearColor(0.06f, 0.07f, 0.10f, 0.72f * Opacity), 32);
+					DrawList.AddArc(Center, GearR, 0.0f, TwoPi, 2.2f * S,
+						bInRedline ? FLinearColor(0.98f, 0.25f, 0.50f, 0.95f * Opacity) : FLinearColor(0.82f, 0.85f, 0.90f, 0.82f * Opacity), 32);
+				}
+
+				// === B) Center 3-2-1-GO! Circular Glow Backdrop ===
+				if (T.CountdownStage >= 0 && T.CountdownAlpha > 0.01f)
+				{
+					const float A = std::clamp(T.CountdownAlpha, 0.0f, 1.0f) * Opacity;
+					const float Pop = std::clamp(T.CountdownScale, 0.85f, 1.65f);
+					const bool bGo = (T.CountdownStage == 0);
+					const FVector2 CdCenter(Rect.X + Rect.W * 0.5f, Rect.Y + Rect.H * 0.36f);
+					const float RingR = (bGo ? 104.0f : 90.0f) * S * (0.90f + 0.10f * Pop);
+					DrawList.AddCircleFilled(CdCenter, RingR * 1.15f, FLinearColor(0.03f, 0.04f, 0.07f, 0.44f * A), 48);
+					DrawList.AddCircleFilled(CdCenter, RingR * 0.94f, FLinearColor(0.05f, 0.06f, 0.10f, 0.68f * A), 48);
+					DrawList.AddArc(CdCenter, RingR, 0.0f, TwoPi, 8.0f * S,
+						bGo ? FLinearColor(1.0f, 0.25f, 0.40f, 0.48f * A) : FLinearColor(1.0f, 0.76f, 0.22f, 0.42f * A), 48);
+					DrawList.AddArc(CdCenter, RingR, 0.0f, TwoPi, 3.0f * S,
+						bGo ? FLinearColor(1.0f, 0.38f, 0.52f, 0.96f * A) : FLinearColor(1.0f, 0.86f, 0.44f, 0.94f * A), 48);
+				}
+
+				// === C) Bottom-Left Forza Horizon Circular Heading-Up Radar Minimap (Grey Road Only!) ===
+				if (T.bHasMinimap)
+				{
+					const FVector2 MapCenter(Rect.X + 140.0f * S, Rect.Y + Rect.H - 142.0f * S);
+					const float MapR = 106.0f * S;
+					// Offset player slightly below circle center so you see ~115m of road ahead!
+					const FVector2 PlayerScreen(MapCenter.X, MapCenter.Y + MapR * 0.28f);
+					const float PxPerMeter = MapR / 78.0f;
+					const float ClipR = MapR - 3.5f * S;
+
+					// Soft dark translucent circular radar backdrop
+					DrawList.AddCircleFilled(MapCenter, MapR, FLinearColor(0.05f, 0.06f, 0.09f, 0.48f * Opacity), 48);
+
+					// Transform world (Wx, Wy) into heading-up screen coordinates around PlayerScreen
+					const float cy = std::cos(T.PlayerYawRad);
+					const float sy = std::sin(T.PlayerYawRad);
+					auto WorldToRadar = [&](float Wx, float Wy) -> FVector2
+					{
+						const float Dx = Wx - T.PlayerPosX;
+						const float Dy = Wy - T.PlayerPosY;
+						const float Fwd   =  Dx * cy + Dy * sy; // forward -> UP (-Y on screen)
+						const float Right = -Dx * sy + Dy * cy; // right   -> RIGHT (+X on screen)
+						return FVector2(PlayerScreen.X + Right * PxPerMeter, PlayerScreen.Y - Fwd * PxPerMeter);
+					};
+
+					// Analytic line-segment clip against circle (MapCenter, ClipR)
+					auto ClipToCircle = [&](FVector2& A, FVector2& B) -> bool
+					{
+						const float Ax = A.X - MapCenter.X, Ay = A.Y - MapCenter.Y;
+						const float Dx = B.X - A.X, Dy = B.Y - A.Y;
+						const float a = Dx * Dx + Dy * Dy;
+						if (a < 1e-5f) return (Ax * Ax + Ay * Ay <= ClipR * ClipR);
+						const float b = 2.0f * (Ax * Dx + Ay * Dy);
+						const float c = Ax * Ax + Ay * Ay - ClipR * ClipR;
+						const float Disc = b * b - 4.0f * a * c;
+						if (Disc < 0.0f) return false;
+						const float Sq = std::sqrt(Disc);
+						float t0 = (-b - Sq) / (2.0f * a);
+						float t1 = (-b + Sq) / (2.0f * a);
+						if (t1 < 0.0f || t0 > 1.0f) return false;
+						t0 = std::max(0.0f, t0);
+						t1 = std::min(1.0f, t1);
+						const FVector2 NA(A.X + Dx * t0, A.Y + Dy * t0);
+						const FVector2 NB(A.X + Dx * t1, A.Y + Dy * t1);
+						A = NA; B = NB;
+						return true;
+					};
+
+					// Draw ONLY the nearby Akina/Irohazaka road segments in clean Forza grey!
+					const std::vector<PxVec2>& Wps = GetAkinaTougeWaypoints();
+					const int32 TotalWps = static_cast<int32>(Wps.size());
+					const float CasingW = 13.5f * S;
+					const float RoadW = 9.5f * S;
+					const FLinearColor CasingCol(0.16f, 0.18f, 0.22f, 0.80f * Opacity);
+					const FLinearColor RoadCol(0.68f, 0.71f, 0.75f, 0.88f * Opacity);
+
+					// Two passes (dark casing then light grey road) so joints stay seamless
+					for (int32 Pass = 0; Pass < 2; ++Pass)
+					{
+						const float W = (Pass == 0) ? CasingW : RoadW;
+						const FLinearColor Col = (Pass == 0) ? CasingCol : RoadCol;
+						for (int32 i = 0; i + 1 < TotalWps; i += 2)
+						{
+							const int32 Next = std::min(TotalWps - 1, i + 2);
+							// Fast world-space AABB reject (~175m)
+							if (std::abs(Wps[i].x - T.PlayerPosX) > 175.0f || std::abs(Wps[i].y - T.PlayerPosY) > 175.0f)
+								continue;
+							FVector2 A = WorldToRadar(Wps[i].x, Wps[i].y);
+							FVector2 B = WorldToRadar(Wps[Next].x, Wps[Next].y);
+							if (ClipToCircle(A, B))
+								DrawList.AddLine(A, B, W, Col);
+						}
+					}
+
+					// Crisp Forza-style thin white-silver circular radar rim
+					DrawList.AddArc(MapCenter, MapR, 0.0f, TwoPi, 2.2f * S, FLinearColor(0.86f, 0.89f, 0.94f, 0.78f * Opacity), 48);
+
+					// Rival crimson marker dot (clamped cleanly to radar rim when far away)
+					if (T.bHasRivalPos)
+					{
+						FVector2 RPt = WorldToRadar(T.RivalPosX, T.RivalPosY);
+						const float Rx = RPt.X - MapCenter.X, Ry = RPt.Y - MapCenter.Y;
+						const float Dist = std::sqrt(Rx * Rx + Ry * Ry);
+						const float MaxR = MapR - 6.0f * S;
+						if (Dist > MaxR && Dist > 1e-4f)
+						{
+							RPt.X = MapCenter.X + (Rx / Dist) * MaxR;
+							RPt.Y = MapCenter.Y + (Ry / Dist) * MaxR;
+						}
+						DrawList.AddCircleFilled(RPt, 8.5f * S, FLinearColor(1.0f, 0.18f, 0.30f, 0.38f * Opacity), 18);
+						DrawList.AddCircleFilled(RPt, 5.2f * S, FLinearColor(1.0f, 0.24f, 0.36f, 1.0f * Opacity), 18);
+						DrawList.AddArc(RPt, 5.2f * S, 0.0f, TwoPi, 1.4f * S, FLinearColor(1.0f, 0.94f, 0.96f, 0.95f * Opacity), 18);
+					}
+
+					// Player white chevron arrow (fixed at PlayerScreen, always pointing UP!)
+					const float L = 9.5f * S;
+					const float W = 6.8f * S;
+					const FVector2 Nose(PlayerScreen.X, PlayerScreen.Y - L);
+					const FVector2 Left(PlayerScreen.X - W, PlayerScreen.Y + L * 0.68f);
+					const FVector2 Right(PlayerScreen.X + W, PlayerScreen.Y + L * 0.68f);
+					const FVector2 Notch(PlayerScreen.X, PlayerScreen.Y + L * 0.26f);
+					// Dark shadow outline + crisp white Forza arrow
+					DrawList.AddTriangle(
+						FVector2(Nose.X, Nose.Y - 1.6f * S),
+						FVector2(Left.X - 1.6f * S, Left.Y + 1.4f * S),
+						FVector2(Right.X + 1.6f * S, Right.Y + 1.4f * S),
+						FLinearColor(0.05f, 0.07f, 0.11f, 0.92f * Opacity));
+					DrawList.AddTriangle(Nose, Left, Notch, FLinearColor(1.0f, 1.0f, 1.0f, 1.0f * Opacity));
+					DrawList.AddTriangle(Nose, Notch, Right, FLinearColor(0.88f, 0.93f, 1.0f, 1.0f * Opacity));
+				}
+			};
+
+			Hud->SetRootWidget(Root);
+			Hud->AddToViewport(10);
+			Hud->OnDestroyed = [RawState]()
+			{
+				if (RawState) RawState->HudWidget = nullptr;
+			};
+			State->HudWidget = Hud;
+		}
+
 		VehiclePhysics = std::move(State);
 		SetupVehicleLightsAndTrails();
 	}
@@ -815,7 +1139,9 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	const bool bForward = IsDown(EKeyCode::W) || IsDown(EKeyCode::Up) || (bBoost && !bReverse);
 	const bool bHandbrake = IsDown(EKeyCode::Space);
 	const bool bBrake = bForward && bReverse;
-	const bool bWantsDrive = (bForward != bReverse) && !bHandbrake;
+	// Allow power-slide drifting when holding W + Space (only cut drive if handbraking without W)
+	const bool bPowerDrift = !bRacingOpponent && bForward && bHandbrake && !bReverse;
+	const bool bWantsDrive = (bForward != bReverse) && (!bHandbrake || bPowerDrift);
 
 	constexpr float ShiftSpeedLimit = 0.25f; // m/s
 	const float ForwardSpeed = State.Drive->computeForwardSpeed();
@@ -1022,22 +1348,22 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	{
 		const float Steer = static_cast<float>(bSteerRight) - static_cast<float>(bSteerLeft);
 		const bool bCornering = Steer != 0.0f && !bHandbrake && State.LastGroundedWheels >= 3;
-		const float CornerWeight = bCornering ? PxClamp((ForwardSpeed - 12.0f) / 12.0f, 0.0f, 1.0f) : 0.0f;
-		// 코너에서만 가속을 줄이고, 진입 속도가 높으면 남은 입력을 제동에 쓴다.
-		const float SpeedCorrection = CornerWeight * PxClamp((ForwardSpeed - 25.0f) * 0.06f, 0.0f, 0.70f);
-		const float Pedal = (bAccelerate ? 1.0f - 0.70f * CornerWeight : 0.0f) - SpeedCorrection;
+		const float CornerWeight = bCornering ? PxClamp((ForwardSpeed - 15.0f) / 14.0f, 0.0f, 1.0f) : 0.0f;
+		const float SpeedCorrection = CornerWeight * PxClamp((ForwardSpeed - 28.0f) * 0.04f, 0.0f, 0.45f);
+		const float Pedal = (bAccelerate ? 1.0f - 0.35f * CornerWeight : 0.0f) - SpeedCorrection;
 		Input.setAnalogAccel(PxMax(Pedal, 0.0f));
 		Input.setAnalogBrake(bServiceBrake ? 1.0f : PxMax(-Pedal, 0.0f));
-		Input.setAnalogHandbrake(bHandbrake ? 1.0f : 0.0f);
+		// During W+Space power-slide, release full rear brake lock so the car accelerates forward through the drift!
+		Input.setAnalogHandbrake(bHandbrake ? (bPowerDrift ? 0.12f : 1.0f) : 0.0f);
 		Input.setAnalogSteer(Steer);
 
 		static const PxVehiclePadSmoothingData Smoothing{
-			{6.0f, 8.0f, 6.0f, 4.0f, 4.0f},
-			{10.0f, 12.0f, 10.0f, 6.0f, 6.0f}
+			{7.0f, 10.0f, 8.0f, 7.5f, 7.5f},
+			{10.0f, 14.0f, 12.0f, 11.0f, 11.0f}
 		};
 		static const PxReal SteerPairs[] = {
-			0.0f, 1.00f, 6.0f, 0.76f, 12.0f, 0.44f, 18.0f, 0.22f,
-			24.0f, 0.14f, 32.0f, 0.10f, 42.0f, 0.07f
+			0.0f, 1.00f, 8.0f, 0.85f, 14.0f, 0.62f, 20.0f, 0.44f,
+			28.0f, 0.28f, 36.0f, 0.20f, 46.0f, 0.14f
 		};
 		static const PxFixedSizeLookupTable<8> SteerBySpeed(SteerPairs, 7);
 		PxVehicleDrive4WSmoothAnalogRawInputsAndSetAnalogInputs(
@@ -1047,15 +1373,15 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	{
 		Input.setDigitalAccel(bAccelerate);
 		Input.setDigitalBrake(bServiceBrake);
-		Input.setDigitalHandbrake(bHandbrake);
+		Input.setDigitalHandbrake(bHandbrake && !bPowerDrift);
 		Input.setDigitalSteerLeft(bSteerLeft);
 		Input.setDigitalSteerRight(bSteerRight);
 		static const PxVehicleKeySmoothingData Smoothing{
-			{6.0f, 6.0f, 6.0f, 2.5f, 2.5f},
-			{10.0f, 10.0f, 10.0f, 5.0f, 5.0f}
+			{7.5f, 10.0f, 9.0f, 7.5f, 7.5f},
+			{12.0f, 14.0f, 12.0f, 11.0f, 11.0f}
 		};
 		static const PxReal SteerPairs[] = {
-			0.0f, 1.00f, 3.0f, 0.92f, 6.0f, 0.62f, 10.0f, 0.34f, 18.0f, 0.11f, 28.0f, 0.07f
+			0.0f, 1.00f, 8.0f, 0.85f, 14.0f, 0.62f, 20.0f, 0.44f, 28.0f, 0.28f, 40.0f, 0.18f
 		};
 		static const PxFixedSizeLookupTable<8> SteerBySpeed(SteerPairs, 6);
 		PxVehicleDrive4WSmoothDigitalRawInputsAndSetAnalogInputs(
@@ -1076,8 +1402,57 @@ void AVehiclePawn::TickVehiclePhysics(float StepDelta)
 	}
 	if (GroundedWheels >= 3)
 	{
-		if ((State.bAvanteN || bRacingOpponent) && !bHandbrake && !RivalInput.bDrifting)
+		const float PlayerSteerDir = static_cast<float>(bSteerRight) - static_cast<float>(bSteerLeft);
+		const bool bPlayerDriftAssist = !bRacingOpponent && State.RacePhase == FVehiclePhysics::ERacePhase::Racing &&
+			bHandbrake && ForwardSpeed > 5.5f;
+
+		if (bPlayerDriftAssist)
+		{
+			// Initial D Power-Slide Drift Assist: redirects momentum along the car's nose + stylish ~22 deg drift angle
+			// so the car rockets forward around hairpins instead of spinning in place!
+			const PxVec3 Up = GroundNormal.getNormalized();
+			const PxVec3 Fwd = State.ChassisBody->getGlobalPose().q.getBasisVector0();
+			const PxVec3 AlongRoad = (Fwd - Up * Fwd.dot(Up)).getNormalized();
+			const PxVec3 Right = Up.cross(AlongRoad).getNormalized();
+			const PxVec3 Vel = State.ChassisBody->getLinearVelocity();
+			const float VertSpeed = Vel.dot(Up);
+			const PxVec3 HorizVel = Vel - Up * VertSpeed;
+			const float HorizSpeed = HorizVel.magnitude();
+			const float ActualYawRate = State.ChassisBody->getAngularVelocity().dot(Up);
+
+			// 1) Controlled, responsive drift yaw rate (stops rotating immediately when A/D is released!)
+			const float SpeedFactor = PxClamp((HorizSpeed - 4.0f) / 10.0f, 0.35f, 1.0f);
+			const float TargetYawRate = PlayerSteerDir * 1.42f * SpeedFactor;
+			const float YawTorque = PxClamp(8.0f * (TargetYawRate - ActualYawRate), -9.0f, 9.0f);
+			State.ChassisBody->addTorque(Up * YawTorque, PxForceMode::eACCELERATION);
+
+			// 2) Redirect horizontal velocity toward the new nose direction with a ~22 deg drift slip angle!
+			if (bPowerDrift && HorizSpeed > 4.0f)
+			{
+				constexpr float DriftSlipRad = 22.0f * (PxPi / 180.0f);
+				const float SlipSign = (PlayerSteerDir != 0.0f) ? -PlayerSteerDir : 0.0f;
+				const PxVec3 TargetDir = (AlongRoad * std::cos(DriftSlipRad) + Right * (SlipSign * std::sin(DriftSlipRad))).getNormalized();
+				// Keep strong forward momentum & accelerate cleanly through the hairpin exit
+				const float TargetSpeed = PxClamp(HorizSpeed + 6.5f * StepDelta, 8.0f, 25.0f);
+				const PxVec3 DesiredHorizVel = TargetDir * TargetSpeed;
+				const float Blend = 1.0f - std::exp(-4.8f * StepDelta);
+				const PxVec3 NewHorizVel = HorizVel + (DesiredHorizVel - HorizVel) * Blend;
+				State.ChassisBody->setLinearVelocity(NewHorizVel + Up * VertSpeed);
+			}
+		}
+		else if ((State.bAvanteN || State.bToyotaAE86 || bRacingOpponent) && !bHandbrake && !RivalInput.bDrifting)
+		{
 			State.ApplyCorneringAssist(ForwardSpeed, GroundNormal);
+		}
+
+		// Crisp downhill service braking boost when player presses S while moving forward!
+		if (!bRacingOpponent && bServiceBrake && ForwardSpeed > 2.0f && !bHandbrake)
+		{
+			const PxVec3 Up = GroundNormal.getNormalized();
+			const PxVec3 Fwd = State.ChassisBody->getGlobalPose().q.getBasisVector0();
+			const PxVec3 AlongRoad = (Fwd - Up * Fwd.dot(Up)).getNormalized();
+			State.ChassisBody->addForce(AlongRoad * -7.5f, PxForceMode::eACCELERATION);
+		}
 		if (RivalDriver)
 			State.ChassisBody->addForce(U2PVector(RivalInput.AssistAccel), PxForceMode::eACCELERATION);
 		if (RivalInput.bDrifting)
@@ -1352,6 +1727,10 @@ void AVehiclePawn::Tick(float DeltaTime)
 	{
 		State.GoBannerTimer = std::max(0.0f, State.GoBannerTimer - DeltaTime);
 	}
+	if (State.RacePhase == FVehiclePhysics::ERacePhase::Racing)
+	{
+		State.RaceElapsedSec += DeltaTime;
+	}
 
 	// Leg 4 Rockfall Trigger: release hillside boulders right as player enters the 4th road segment!
 	if (!bRacingOpponent && !State.bLeg4RockfallTriggered && State.RacePhase == FVehiclePhysics::ERacePhase::Racing)
@@ -1395,7 +1774,9 @@ void AVehiclePawn::Tick(float DeltaTime)
 		FRotator& ControlRot = PC->ControlRotation;
 		if (!State.bHasLastControlRotation)
 		{
-			State.DefaultControlPitch = ControlRot.Pitch;
+			// Slightly elevated downward-looking chase pitch (+14 deg) for clear downhill corner visibility
+			State.DefaultControlPitch = 14.0f;
+			ControlRot.Pitch = State.DefaultControlPitch;
 			State.bHasLastControlRotation = true;
 		}
 		else
@@ -1623,6 +2004,179 @@ void AVehiclePawn::Tick(float DeltaTime)
 		State.SmoothedTelemetry.CountdownStage = -1;
 		State.SmoothedTelemetry.CountdownAlpha = 0.0f;
 		State.SmoothedTelemetry.CountdownScale = 1.0f;
+	}
+
+	// Update Bottom-Left Touge Minimap telemetry (Player + Rival positions & gap)
+	if (!bRacingOpponent)
+	{
+		const FVector PLoc = GetActorLocation();
+		const bool bOnAkinaTouge =
+			PLoc.X >= 40.0f && PLoc.X <= 740.0f && PLoc.Y >= 40.0f && PLoc.Y <= 740.0f;
+		State.SmoothedTelemetry.bHasMinimap = bOnAkinaTouge;
+		State.SmoothedTelemetry.PlayerPosX = PLoc.X;
+		State.SmoothedTelemetry.PlayerPosY = PLoc.Y;
+		State.SmoothedTelemetry.PlayerYawRad = GetActorRotation().Yaw * (PxPi / 180.0f);
+		State.SmoothedTelemetry.RaceElapsedSec = State.RaceElapsedSec;
+		State.SmoothedTelemetry.bHasRivalPos = false;
+
+		if (bOnAkinaTouge)
+		{
+			const std::vector<PxVec2>& Wps = GetAkinaTougeWaypoints();
+			const int32 TotalWps = static_cast<int32>(Wps.size());
+			auto NearestWp = [&](float X, float Y, int32 HintIdx) -> int32
+			{
+				const PxVec2 P(X, Y);
+				int32 Best = std::clamp(HintIdx, 0, TotalWps - 1);
+				float BestD2 = (Wps[Best] - P).magnitudeSquared();
+				const int32 Lo = std::max(0, Best - 25);
+				const int32 Hi = std::min(TotalWps - 1, Best + 45);
+				for (int32 i = Lo; i <= Hi; ++i)
+				{
+					const float D2 = (Wps[i] - P).magnitudeSquared();
+					if (D2 < BestD2) { BestD2 = D2; Best = i; }
+				}
+				if (BestD2 > 45.0f * 45.0f)
+				{
+					for (int32 i = 0; i < TotalWps; i += 4)
+					{
+						const float D2 = (Wps[i] - P).magnitudeSquared();
+						if (D2 < BestD2) { BestD2 = D2; Best = i; }
+					}
+				}
+				return Best;
+			};
+
+			State.TougeWaypointIdx = NearestWp(PLoc.X, PLoc.Y, State.TougeWaypointIdx);
+
+			if (const UWorld* World = GetWorld())
+			{
+				for (ULevel* Level : World->GetLevels())
+				{
+					if (!Level) continue;
+					for (AActor* Actor : Level->GetActors())
+					{
+						const AVehiclePawn* Other = Cast<AVehiclePawn>(Actor);
+						if (!Other || Other == this || !Other->bRacingOpponent) continue;
+						const FVector RLoc = Other->GetActorLocation();
+						State.SmoothedTelemetry.bHasRivalPos = true;
+						State.SmoothedTelemetry.RivalPosX = RLoc.X;
+						State.SmoothedTelemetry.RivalPosY = RLoc.Y;
+						const int32 RivalIdx = Other->VehiclePhysics
+							? Other->VehiclePhysics->TougeWaypointIdx
+							: NearestWp(RLoc.X, RLoc.Y, State.TougeWaypointIdx);
+						const float GapM = static_cast<float>(State.TougeWaypointIdx - RivalIdx) * 2.5f;
+						State.SmoothedTelemetry.bPlayerLeading = (GapM >= 0.0f);
+						State.SmoothedTelemetry.RivalGapMeters = std::abs(GapM);
+						break;
+					}
+					if (State.SmoothedTelemetry.bHasRivalPos) break;
+				}
+			}
+		}
+
+		// Sync Native UUserWidget HUD elements every frame
+		if (State.HudWidget)
+		{
+			const FVehicleHudTelemetry& T = State.SmoothedTelemetry;
+			State.HudWidget->Visibility = static_cast<int32>(
+				T.bIntroPlaying ? EUIVisibility::Hidden : EUIVisibility::HitTestInvisible);
+
+			if (!T.bIntroPlaying)
+			{
+				// Speed, Gear, RPM Bar, BST/ABS badges, Hints
+				if (State.HudSpeedText)
+				{
+					char Buf[16];
+					std::snprintf(Buf, sizeof(Buf), "%d", static_cast<int32>(std::round(std::max(0.0f, T.SpeedKmh))));
+					State.HudSpeedText->SetText(Buf);
+				}
+				if (State.HudGearText)
+				{
+					char GearBuf[4];
+					if (T.Gear < 0) std::snprintf(GearBuf, sizeof(GearBuf), "R");
+					else if (T.Gear == 0) std::snprintf(GearBuf, sizeof(GearBuf), "N");
+					else std::snprintf(GearBuf, sizeof(GearBuf), "%d", T.Gear);
+					State.HudGearText->SetText(GearBuf);
+					const bool bRedline = T.RpmRatio >= (7.0f / 8.0f);
+					State.HudGearText->ColorAndOpacity = bRedline
+						? FLinearColor(1.0f, 0.34f, 0.56f, 1.0f)
+						: FLinearColor(0.98f, 0.99f, 1.0f, 1.0f);
+				}
+				if (State.HudHintText)
+				{
+					static constexpr const char* CamLabels[4] = { "CHASE", "FAR", "HOOD", "WHEEL" };
+					char HintBuf[64];
+					std::snprintf(HintBuf, sizeof(HintBuf), "[C] %s  [L] %s  [R] RESET",
+						CamLabels[std::clamp(T.CameraMode, 0, 3)], T.bLightsOn ? "LIGHT ON" : "LIGHT OFF");
+					State.HudHintText->SetText(HintBuf);
+				}
+
+				// Countdown 3-2-1-GO!
+				if (State.HudCountdownBox)
+				{
+					const bool bShowCd = (T.CountdownStage >= 0 && T.CountdownAlpha > 0.01f);
+					State.HudCountdownBox->Visibility = static_cast<int32>(
+						bShowCd ? EUIVisibility::HitTestInvisible : EUIVisibility::Hidden);
+					if (bShowCd)
+					{
+						const float A = std::clamp(T.CountdownAlpha, 0.0f, 1.0f);
+						const bool bGo = (T.CountdownStage == 0);
+						State.HudCountdownBox->RenderOpacity = A;
+						if (State.HudCountdownMain)
+						{
+							State.HudCountdownMain->SetText(bGo ? "GO!" : (T.CountdownStage == 3 ? "3" : (T.CountdownStage == 2 ? "2" : "1")));
+							State.HudCountdownMain->FontSize = (bGo ? 104.0f : 122.0f) * std::clamp(T.CountdownScale, 0.85f, 1.65f);
+							State.HudCountdownMain->ColorAndOpacity = bGo
+								? FLinearColor(1.0f, 0.34f, 0.50f, 1.0f)
+								: FLinearColor(1.0f, 0.88f, 0.42f, 1.0f);
+						}
+						if (State.HudCountdownSub)
+						{
+							State.HudCountdownSub->SetText(bGo ? "DOWNHILL BATTLE START" : "GET READY");
+							State.HudCountdownSub->ColorAndOpacity = bGo
+								? FLinearColor(1.0f, 0.56f, 0.66f, 1.0f)
+								: FLinearColor(0.92f, 0.94f, 0.98f, 0.95f);
+						}
+					}
+				}
+
+				// Bottom-Left Circular Radar Minimap Header
+				if (State.HudMinimapHeader)
+				{
+					State.HudMinimapHeader->Visibility = static_cast<int32>(
+						T.bHasMinimap ? EUIVisibility::HitTestInvisible : EUIVisibility::Hidden);
+					if (T.bHasMinimap)
+					{
+						if (State.HudRankText && State.HudGapText)
+						{
+							if (T.bHasRivalPos)
+							{
+								State.HudRankText->SetText(T.bPlayerLeading ? "1ST" : "2ND");
+								State.HudRankText->ColorAndOpacity = T.bPlayerLeading
+									? FLinearColor(1.0f, 0.84f, 0.33f, 1.0f)
+									: FLinearColor(1.0f, 0.34f, 0.44f, 1.0f);
+								char GapBuf[24];
+								std::snprintf(GapBuf, sizeof(GapBuf), "%s%.0fm", T.bPlayerLeading ? "+" : "-", T.RivalGapMeters);
+								State.HudGapText->SetText(GapBuf);
+							}
+							else
+							{
+								State.HudRankText->SetText("AKINA");
+								State.HudGapText->SetText("");
+							}
+						}
+						if (State.HudTimerText)
+						{
+							const int32 TotalTenths = static_cast<int32>(std::max(0.0f, T.RaceElapsedSec) * 10.0f);
+							char TimeBuf[20];
+							std::snprintf(TimeBuf, sizeof(TimeBuf), "%02d:%02d.%d",
+								TotalTenths / 600, (TotalTenths / 10) % 60, TotalTenths % 10);
+							State.HudTimerText->SetText(TimeBuf);
+						}
+					}
+				}
+			}
+		}
 	}
 
 	// #8 Dynamic FOV + Camera Shake & #9 Drift Look-Ahead Swing!
@@ -1860,6 +2414,13 @@ void AVehiclePawn::EndPlay()
 		CleanupAudio(VehiclePhysics->SkidAudio);
 		CleanupAudio(VehiclePhysics->BackfireAudio);
 		CleanupAudio(VehiclePhysics->ImpactAudio);
+		if (VehiclePhysics->HudWidget)
+		{
+			UUserWidget* HudToDestroy = VehiclePhysics->HudWidget;
+			VehiclePhysics->HudWidget = nullptr;
+			HudToDestroy->OnDestroyed = nullptr;
+			HudToDestroy->Destroy();
+		}
 		FPhysicsScene& Scene = *VehiclePhysics->Scene;
 		Scene.OnPreStep.Remove(VehiclePhysics->PreStepHandle);
 		Scene.OnPostStep.Remove(VehiclePhysics->PostStepHandle);
