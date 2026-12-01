@@ -31,6 +31,7 @@ public:
     TArray<int32> GetGraphPath() const;
     bool NavigateToGraph(int32 GraphId);
     bool OpenNodeGraph(int32 NodeId);
+    void ActivateGraphNode(int32 NodeId);
     bool RenameNode(int32 NodeId, const FString& Name);
     void SelectLink(int32 LinkId);
 
@@ -98,6 +99,7 @@ private:
 
     
     bool ApplyPreview();
+    void UpdateSequencePreview();
     bool SetPreviewError(int32 NodeId, const FString& Message);
 
     // 루트 모션 미리보기 (Unreal 미리보기 Process Root Motion = Loop)
@@ -119,6 +121,9 @@ private:
     TArray<FAnimBlueprintVariable> AppliedVariables;
     FString VariableMessage;
     FString PreviewMessage;
+    FString SelectedSequencePath;
+    int32 SequencePreviewNodeId = INDEX_NONE;
+    bool bSequencePreviewActive = false;
     bool bApplyPreviewRequested = false;
     bool bSaveRequested = false;
     bool bDocumentLoaded = false;
