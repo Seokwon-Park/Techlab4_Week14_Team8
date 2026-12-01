@@ -39,11 +39,10 @@ void FBlendSpace2DDetailsPanel::DrawContent()
 		DrawAxis(0);
 		DrawAxis(1);
 	}
-	if (ImGui::CollapsingHeader("Samples", ImGuiTreeNodeFlags_DefaultOpen))
-	{
+	if (ImGui::CollapsingHeader("Blend Samples", ImGuiTreeNodeFlags_DefaultOpen))
 		DrawSamples();
-		DrawAddSample();
-	}
+	if (!SampleMessage.empty())
+		ImGui::TextWrapped("%s", SampleMessage.c_str());
 	if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen))
 		DrawPreview();
 }
@@ -87,7 +86,7 @@ void FBlendSpace2DDetailsPanel::DrawSamples()
 	if (ImGui::BeginTable("##Samples", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp))
 	{
 		ImGui::TableSetupColumn("Animation", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-		ImGui::TableSetupColumn("X, Y", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+		ImGui::TableSetupColumn("X, Y", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("-000.0, -000.0").x);
 		ImGui::TableSetupColumn("##Remove", ImGuiTableColumnFlags_WidthFixed, 22.0f);
 		ImGui::TableHeadersRow();
 		for (int32 Index = 0; Index < Samples.Num(); ++Index)
@@ -153,63 +152,6 @@ void FBlendSpace2DDetailsPanel::DrawSamples()
 		Editor.SetPreviewInput(FVector2(Samples[Selected].SampleValue.X, Samples[Selected].SampleValue.Y));
 }
 
-void FBlendSpace2DDetailsPanel::DrawAddSample()
-{
-	UBlendSpace2D* BlendSpace = Editor.GetBlendSpace();
-	ImGui::SeparatorText("Add Sample");
-	const TArray<FString>& Paths = Editor.GetAnimationPaths();
-	if (AddAnimation >= Paths.Num())
-		AddAnimation = -1;
-	if (ImGui::BeginCombo("New Animation", AddAnimation >= 0 ? FileName(Paths[AddAnimation]).c_str() : "Select animation"))
-	{
-		for (int32 Index = 0; Index < Paths.Num(); ++Index)
-			if (ImGui::Selectable(FileName(Paths[Index]).c_str(), AddAnimation == Index))
-				AddAnimation = Index;
-		ImGui::EndCombo();
-	}
-	ImGui::SameLine();
-	if (ImGui::SmallButton("Refresh"))
-		Editor.RefreshAnimationPaths();
-	if (Paths.IsEmpty())
-		ImGui::TextDisabled("No .anim.bin files in this BlendSpace folder.");
-
-	ImGui::DragFloat2("At (X, Y)", AddValue, 0.5f);
-	ImGui::SameLine();
-	if (ImGui::SmallButton("Use Preview"))
-	{
-		AddValue[0] = Editor.GetPreviewInput().X;
-		AddValue[1] = Editor.GetPreviewInput().Y;
-	}
-	ImGui::BeginDisabled(AddAnimation < 0);
-	if (ImGui::Button("Add Sample"))
-	{
-		SampleMessage.clear();
-		FString Error;
-		if (UAnimSequence* Sequence = Editor.LoadCompatibleAnimation(Paths[AddAnimation], Error))
-		{
-			const int32 Added = BlendSpace->AddSample(Sequence, BlendSpace->SnapValue(FVector2(AddValue[0], AddValue[1])));
-			if (Added >= 0)
-			{
-				Editor.SelectSample(Added);
-				Editor.NotifyBlendSpaceChanged();
-				SampleMessage = "Sample added. Press Save to keep changes.";
-			}
-			else
-			{
-				SampleMessage = "A sample already exists at this position.";
-			}
-		}
-		else
-		{
-			SampleMessage = Error;
-		}
-	}
-	ImGui::EndDisabled();
-	ImGui::TextDisabled("Tip: right-click the grid to add a sample at that spot");
-	if (!SampleMessage.empty())
-		ImGui::TextWrapped("%s", SampleMessage.c_str());
-}
-
 void FBlendSpace2DDetailsPanel::DrawPreview()
 {
 	UBlendSpace2D* BlendSpace = Editor.GetBlendSpace();
@@ -259,7 +201,4 @@ void FBlendSpace2DDetailsPanel::DrawPreview()
 	}
 	ImGui::Text("%.3f / %.3f s (blended length)", Instance->GetCurrentTime(), Length);
 
-	float CameraSpeed = Editor.GetCameraSpeed();
-	if (ImGui::DragFloat("Camera Speed", &CameraSpeed, 0.5f, 1.0f, 150.0f, "%.1f"))
-		Editor.SetCameraSpeed(CameraSpeed);
 }
