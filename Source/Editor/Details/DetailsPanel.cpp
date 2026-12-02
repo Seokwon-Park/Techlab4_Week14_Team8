@@ -2303,6 +2303,12 @@ namespace FPropertyEditor
 		}
 		GetFilePickers()[Property] = { std::move(Extensions), FPaths::ProjectContentPath(SubFolder), EngineSubFolder, bPreview };
 	}
+
+	bool DrawFilePathCombo(const char* Label, const std::vector<std::string>& Extensions, const std::string& SubFolder, bool bPreview, std::string& InOutPath)
+	{
+		const FFilePickerInfo Info{ Extensions, FPaths::ProjectContentPath(SubFolder), {}, bPreview };
+		return DrawFilePickerCombo(Label, Info, InOutPath);
+	}
 }
 
 bool FDetailsPanel::Init()

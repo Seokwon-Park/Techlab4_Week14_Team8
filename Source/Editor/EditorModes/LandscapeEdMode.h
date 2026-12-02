@@ -11,7 +11,9 @@
 //   6) Paint 탭이면 높이 대신 SplatMap 가중치(RGBA = 레이어 4개)를 칠한다. CPU 사본을 고치고 칠한 픽셀 범위만 GPU 텍스처에 올린다.
 //      레벨을 저장할 때 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다
 //   7) Sculpt Noise·Erosion(열 침식)·Hydro(물 침식)도 같은 획 규칙을 쓴다. Mirror는 브러시가 아니라 패널의 Apply 버튼 한 번이다
-// 아직 없는 것: Erase(편집 레이어), Ramp, Visibility, Copy, Region Select, Alpha/Pattern 브러시
+//   8) Ramp: 뷰포트에서 두 점을 찍고 패널의 Add Ramp로 두 점 사이를 곧은 비탈로 만든다 (폭·옆 감쇠)
+//   9) 브러시 모양: Circle, Alpha(텍스처 도장, 획 방향으로 돈다), Pattern(월드에 깔린 텍스처). 텍스처 밝기를 세기에 곱한다
+// 아직 없는 것: Erase(편집 레이어), Visibility, Copy, Region Select, Component 브러시
 #pragma once
 
 #include "Containers/Array.h"
@@ -67,7 +69,23 @@ public:
 	// 레벨 지형의 가운데 (월드 cm). 지형이 없으면 false (Mirror > Recenter)
 	static bool GetLandscapeCenterCm(UWorld* World, float& OutXCm, float& OutYCm);
 
+	// Sculpt > Ramp. 뷰포트에서 찍은 점 수 (0~2). 세 번째로 찍으면 처음부터 다시
+	int32 GetRampPointCount() const { return RampPointCount; }
+	void ResetRamp() { RampPointCount = 0; }
+	// 두 점 사이를 곧은 비탈로 (폭 WidthCm, 양옆 SideFalloff 비율만큼 감쇠). 실행 취소 한 단계
+	bool ApplyRamp(UWorld* World, float WidthCm, float SideFalloff, FString& OutMessage);
+
 private:
+	void DrawRamp(UWorld* World, const FLandscapeModePanel& Panel) const;
+
+	// Alpha·Pattern 브러시 텍스처 (패널에서 고른 경로가 바뀌면 다시 읽는다). 쓸 수 있으면 true
+	bool UpdateBrushAlpha(const FLandscapeModePanel& Panel);
+	float SampleBrushAlpha(float U, float V, bool bWrap) const;
+	// 브러시 중심에서 (DX, DY) 떨어진 점의 세기 (0~1). 모양(Circle·Alpha·Pattern)과 감쇠를 함께 본다. World는 그 점의 월드 XY
+	float BrushWeightAt(float DX, float DY, float WorldX, float WorldY, float Radius, const FLandscapeModePanel& Panel) const;
+	// 브러시가 덮는 반지름 배수 (Alpha는 돌아간 정사각형이라 √2)
+	float BrushExtent(const FLandscapeModePanel& Panel) const;
+
 	// Erosion·Hydro: 브러시 사각형 [MinX..MaxX]×[MinY..MaxY]를 작은 사본에서 시뮬레이션하고, 결과를 브러시 세기로 섞어 WorkHeights에 쓴다
 	void ApplyErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
 		float Blend, const FLandscapeModePanel& Panel);
@@ -83,7 +101,8 @@ private:
 	// 월드 XY의 지형 높이 (그리드 사이는 쌍선형). 지형 밖이면 false
 	static bool SampleHeight(const ALandscape& Terrain, float X, float Y, float& OutZ);
 
-	void DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius) const;
+	// bSquare면 Angle(라디안)만큼 돌린 정사각형 (Alpha 브러시)
+	void DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius, bool bSquare, float Angle) const;
 	// 획 시작. Paint 탭인데 SplatMap을 칠할 수 없으면 false
 	bool BeginStroke(ALandscape& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel);
 	void ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
@@ -118,4 +137,19 @@ private:
 	static inline FVector NavDirtyMin = FVector::ZeroVector;   // 아직 다시 만들지 않은 범위 (월드 XY, 요청을 합친 것)
 	static inline FVector NavDirtyMax = FVector::ZeroVector;
 	FEditorUndoHistory* UndoHistory = nullptr;
+
+	bool bWasLeftDown = false;
+	FVector RampPoints[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	int32 RampPointCount = 0;
+
+	struct FBrushAlpha
+	{
+		FString Path;
+		int32 Channel = -1;
+		int32 Width = 0, Height = 0;
+		TArray<float> Values;   // 0~1, 위 행부터
+	};
+	FBrushAlpha BrushAlpha;
+	float StrokeAngle = 0.0f;   // Alpha Auto-Rotate: 마지막으로 끈 방향 (라디안)
+	FVector RotateAnchor = FVector::ZeroVector;   // 방향을 잰 마지막 자리
 };
