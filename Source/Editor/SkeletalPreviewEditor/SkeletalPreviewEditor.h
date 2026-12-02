@@ -36,10 +36,34 @@ struct FViewportPointerInput
 	bool bShiftDown = false;
 };
 
+// UE5 페르소나 툴바 오른쪽 끝의 에디터 전환 버튼 (같은 메시를 쓰는 에디터들 사이를 오간다)
+enum class ESkeletalEditorMode : uint8
+{
+	Skeleton,
+	Mesh,
+	Animation,
+	Blueprint,
+	Physics,
+	Count
+};
+
 class FSkeletalPreviewEditor : public FAssetEditor
 {
 public:
 	using FAssetEditor::FAssetEditor;
+
+	// 툴바 줄의 남은 자리 오른쪽 끝에 Skeleton / Mesh / Animation / Blueprint / Physics 버튼을 그린다.
+	// ActiveMode가 이 에디터, bActiveDirty면 그 버튼에 저장 안 됨 표시(*)를 붙인다.
+	void DrawEditorModeBar(ESkeletalEditorMode ActiveMode, bool bActiveDirty = false);
+	static float CalcEditorModeBarWidth();
+	// 같은 메시의 다른 에디터를 연다. 이미 열려 있으면 그 탭으로 옮긴다
+	void OpenEditorMode(ESkeletalEditorMode Mode);
+	bool CanOpenEditorMode(ESkeletalEditorMode Mode) const;
+
+	// 에디터 전환에 쓰는 프리뷰 메시 애셋 경로
+	virtual FString GetPreviewMeshAssetPath() const { return FString(); }
+	// Animation 버튼이 먼저 열 애니메이션. 비우면 메시 폴더의 첫 애니메이션을 연다
+	virtual FString GetPreferredAnimationPath() const { return FString(); }
 
 	void Tick(float DeltaTime) final;        // 순서 고정: 카메라, TickBeforeWorld, 월드 틱, TickAfterWorld, 입력 비우기
 	void OnRenderPreview() override;

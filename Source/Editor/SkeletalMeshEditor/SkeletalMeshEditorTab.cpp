@@ -219,23 +219,8 @@ void FSkeletalMeshEditorTab::DrawToolbar()
 	}
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open the Physics Asset editor for this mesh");
 
-	// 오른쪽 끝: 에디터 모드 전환 (UE5의 Skeleton / Mesh / Animation / Physics)
-	const float ModeWidth = EditorIcons::CalcButtonWidth(true, nullptr, false) * 2.0f
-		+ ImGui::GetStyle().ItemSpacing.x + EditorStyle::Scale(8.0f);
-	const float RightX = ImGui::GetWindowContentRegionMax().x - ModeWidth;
-	ImGui::SameLine();
-	if (ImGui::GetCursorPosX() < RightX)
-	{
-		ImGui::SetCursorPosX(RightX);
-	}
-	EditorIcons::Button("SKMModeMesh", EEditorIcon::SkeletalMesh, IconColor, nullptr, false, true);
-	if (ImGui::IsItemHovered()) ImGui::SetTooltip("Skeletal Mesh Editor");
-	ImGui::SameLine();
-	if (EditorIcons::Button("SKMModePhysics", EEditorIcon::ClassPawn, IconColor))
-	{
-		MeshEditor.OpenPhysicsAssetEditor();
-	}
-	if (ImGui::IsItemHovered()) ImGui::SetTooltip("Physics Asset Editor");
+	// 오른쪽 끝: 에디터 모드 전환 (UE5의 Skeleton / Mesh / Animation / Blueprint / Physics)
+	MeshEditor.DrawEditorModeBar(ESkeletalEditorMode::Mesh, MeshEditor.IsDirty());
 
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + EditorStyle::Scale(2.0f));
 	ImGui::Separator();

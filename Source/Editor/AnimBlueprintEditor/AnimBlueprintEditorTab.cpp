@@ -323,6 +323,9 @@ void FAnimBlueprintEditorTab::DrawToolbar()
             Editor.IsShowingClassDefaults(), ButtonHeight))
             Editor.ShowClassDefaults();
         ImGui::SetItemTooltip("Edit the default values of this animation blueprint");
+
+        // 오른쪽 끝: 같은 메시의 Skeleton / Mesh / Animation / Blueprint / Physics 에디터로 옮겨 간다
+        Editor.DrawEditorModeBar(ESkeletalEditorMode::Blueprint, Editor.HasUnsavedChanges());
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);

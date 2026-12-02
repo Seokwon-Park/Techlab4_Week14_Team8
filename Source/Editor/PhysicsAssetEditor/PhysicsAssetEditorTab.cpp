@@ -112,33 +112,10 @@ void FPhysicsAssetEditorTab::DrawToolbar()
 	ImGui::EndDisabled();
 	ItemTooltip("Disable collision between the selected body and all other bodies");
 
-	ToolbarSeparator();
+	// 바디 전체 다시 만들기는 UE5처럼 Tools 패널 아래 Generate All Bodies 버튼에 있다
 
-	ImGui::BeginDisabled(bSimulating);
-	if (EditorIcons::Button("PARegenerateAll", EEditorIcon::Reset, IconColor, "Regenerate All Bodies"))
-	{
-		PhysicsEditor.RegenerateAllBodies();
-	}
-	ImGui::EndDisabled();
-	ItemTooltip("Delete all bodies and constraints and generate them again with the Tools settings");
-
-	// 오른쪽 끝: 에디터 모드 전환 (UE5의 Skeleton / Mesh / Animation / Physics)
-	const float ModeWidth = EditorIcons::CalcButtonWidth(true, nullptr, false) * 2.0f
-		+ ImGui::GetStyle().ItemSpacing.x + EditorStyle::Scale(8.0f);
-	const float RightX = ImGui::GetWindowContentRegionMax().x - ModeWidth;
-	ImGui::SameLine();
-	if (ImGui::GetCursorPosX() < RightX)
-	{
-		ImGui::SetCursorPosX(RightX);
-	}
-	if (EditorIcons::Button("PAModeMesh", EEditorIcon::SkeletalMesh, IconColor))
-	{
-		PhysicsEditor.OpenMeshEditor();
-	}
-	ItemTooltip("Skeletal Mesh Editor");
-	ImGui::SameLine();
-	EditorIcons::Button("PAModePhysics", EEditorIcon::ClassPawn, IconColor, nullptr, false, true);
-	ItemTooltip("Physics Asset Editor");
+	// 오른쪽 끝: 에디터 모드 전환 (UE5의 Skeleton / Mesh / Animation / Blueprint / Physics)
+	PhysicsEditor.DrawEditorModeBar(ESkeletalEditorMode::Physics, PhysicsEditor.IsDirty());
 
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + EditorStyle::Scale(2.0f));
 	ImGui::Separator();

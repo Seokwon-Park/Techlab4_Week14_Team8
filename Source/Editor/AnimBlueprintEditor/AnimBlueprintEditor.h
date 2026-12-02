@@ -23,6 +23,10 @@ public:
 
     const char* GetEditorTypeName() const override { return "AnimBlueprint"; }
 
+    FString GetPreviewMeshAssetPath() const override { return BlueprintData.PreviewMeshPath; }
+    // 고른 Sequence Player의 애니메이션, 없으면 그래프에서 처음 쓰는 애니메이션
+    FString GetPreferredAnimationPath() const override;
+
     FAnimBlueprintGraph* GetCurrentGraph();
     FAnimBlueprintNode* GetSelectedNode();
     FAnimBlueprintGraph* FindGraph(int32 GraphId);
