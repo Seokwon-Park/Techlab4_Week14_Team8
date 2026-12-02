@@ -38,19 +38,33 @@ void FAnimBlueprintDetailsPanel::DrawContent()
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 4.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 7.0f));
 
-    if ((Editor.GetSelectedNode() || Editor.GetSelectedTransition()) &&
-        ImGui::CollapsingHeader("Selection", ImGuiTreeNodeFlags_DefaultOpen))
+    // UE5처럼 Details는 지금 고른 것 하나만 보인다: 그래프 노드/트랜지션 > My Blueprint 변수 > Class Defaults
+    FAnimBlueprintVariable* SelectedVariable = nullptr;
+    for (FAnimBlueprintVariable& Variable : Editor.GetVariables())
     {
-        DrawSelection();
-        ImGui::Spacing();
+        if (Variable.Name == Editor.GetSelectedVariable())
+        {
+            SelectedVariable = &Variable;
+            break;
+        }
     }
 
-    DrawClassDefaults();
-    ImGui::Spacing();
-    DrawVariables();
-    ImGui::Spacing();
-    if (ImGui::CollapsingHeader("Preview Values", ImGuiTreeNodeFlags_DefaultOpen))
-        DrawPreviewVariables();
+    if (Editor.GetSelectedNode() || Editor.GetSelectedTransition())
+    {
+        if (ImGui::CollapsingHeader("Selection", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            DrawSelection();
+        }
+    }
+    else if (SelectedVariable)
+    {
+        DrawVariableDetails(*SelectedVariable);
+    }
+    else
+    {
+        DrawClassDefaults();
+    }
+
     ImGui::PopStyleVar(2);
 }
 
@@ -301,12 +315,11 @@ void FAnimBlueprintDetailsPanel::DrawFloatInput(const char* Label, FAnimBlueprin
 void FAnimBlueprintDetailsPanel::DrawClassDefaults()
 {
     // Unreal: AnimBP 에디터 툴바 Class Defaults > Details > Root Motion > Root Motion Mode
-    if (!ImGui::CollapsingHeader("Class Defaults", ImGuiTreeNodeFlags_DefaultOpen))
+    if (!ImGui::CollapsingHeader("Root Motion", ImGuiTreeNodeFlags_DefaultOpen))
     {
         return;
     }
 
-    ImGui::SeparatorText("Root Motion");
     static const char* const ModeNames[] = { "No Root Motion Extraction", "Ignore Root Motion", "Root Motion From Everything" };
     int Mode = static_cast<int>(Editor.GetRootMotionMode());
     DrawFieldLabel("Root Motion Mode");
@@ -317,147 +330,123 @@ void FAnimBlueprintDetailsPanel::DrawClassDefaults()
     }
 }
 
-void FAnimBlueprintDetailsPanel::DrawVariables()
+void FAnimBlueprintDetailsPanel::DrawVariableDetails(FAnimBlueprintVariable& Variable)
 {
-    if (!ImGui::CollapsingHeader("Variable Defaults", ImGuiTreeNodeFlags_DefaultOpen))
+    ImGui::PushID("VariableDetails");
+
+    if (ImGui::CollapsingHeader("Variable", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        return;
-    }
-
-    DrawFieldLabel("Name");
-    ImGui::InputText("##Name", NewVariableName, sizeof(NewVariableName));
-    DrawFieldLabel("Type");
-    ImGui::Combo("##Type", &NewVariableType, "Float\0Bool\0");
-
-    if (ImGui::Button("Add Variable"))
-    {
-        const EAnimBlueprintVariableType Type = NewVariableType == 0 ? EAnimBlueprintVariableType::Float : EAnimBlueprintVariableType::Bool;
-
-        if (Editor.AddVariable(NewVariableName, Type))
+        if (RenamingVariable != Variable.Name)
         {
-            NewVariableName[0] = '\0';
-        }
-    }
-
-    FString RemoveName;
-    bool bOpenRename = false;
-
-    for (FAnimBlueprintVariable& Variable : Editor.GetVariables())
-    {
-        ImGui::PushID(Variable.Name.c_str());
-
-        if (ImGui::TreeNode("Variable", "%s (%s)", Variable.Name.c_str(), Variable.Type == EAnimBlueprintVariableType::Float ? "Float" : "Bool"))
-        {
-            if (Variable.Type == EAnimBlueprintVariableType::Float)
-            {
-                DrawFieldLabel("Default");
-                ImGui::DragFloat("##Default", &Variable.DefaultFloat, 0.1f);
-            }
-            else
-            {
-                ImGui::Checkbox("Default", &Variable.bDefaultBool);
-            }
-
-            if (ImGui::SmallButton("Rename"))
-            {
-                RenamingVariable = Variable.Name;
-                std::snprintf(RenameBuffer, sizeof(RenameBuffer), "%s", Variable.Name.c_str());
-                bOpenRename = true;
-            }
-
-            ImGui::SameLine();
-
-            if (ImGui::SmallButton("Remove"))
-            {
-                RemoveName = Variable.Name;
-            }
-
-            ImGui::TreePop();
+            RenamingVariable = Variable.Name;
+            std::snprintf(RenameBuffer, sizeof(RenameBuffer), "%s", Variable.Name.c_str());
         }
 
-        ImGui::PopID();
-    }
-
-    if (!RemoveName.empty())
-    {
-        Editor.RemoveVariable(RemoveName);
-    }
-
-    if (bOpenRename)
-    {
-        ImGui::OpenPopup("Rename Variable");
-    }
-
-    if (ImGui::BeginPopup("Rename Variable"))
-    {
-        ImGui::InputText("New Name", RenameBuffer, sizeof(RenameBuffer));
-
-        if (ImGui::Button("Rename"))
+        DrawFieldLabel("Variable Name");
+        if (ImGui::InputText("##Variable Name", RenameBuffer, sizeof(RenameBuffer), ImGuiInputTextFlags_EnterReturnsTrue))
         {
-            if (Editor.RenameVariable(RenamingVariable, RenameBuffer))
+            // 이름을 바꾸면 Variable 참조가 가리키던 원소가 그대로이므로 RenamingVariable만 맞춘다
+            const FString PreviousName = Variable.Name;
+            if (Editor.RenameVariable(PreviousName, RenameBuffer))
             {
-                ImGui::CloseCurrentPopup();
+                RenamingVariable = RenameBuffer;
             }
         }
+        ImGui::SetItemTooltip("Press Enter to rename");
+
+        DrawFieldLabel("Variable Type");
+        ImGui::BeginDisabled();
+        int Type = Variable.Type == EAnimBlueprintVariableType::Float ? 0 : 1;
+        ImGui::Combo("##Variable Type", &Type, "Float\0Boolean\0");
+        ImGui::EndDisabled();
 
         const FString& Message = Editor.GetVariableMessage();
-
         if (!Message.empty())
         {
             ImGui::TextWrapped("%s", Message.c_str());
         }
-
-        ImGui::EndPopup();
     }
 
-    const FString& Message = Editor.GetVariableMessage();
-
-    if (!Message.empty())
+    if (ImGui::CollapsingHeader("Default Value", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        ImGui::TextWrapped("%s", Message.c_str());
-    }
-
-    ImGui::TextWrapped("Defaults and bindings take effect when Apply Preview is pressed.");
-}
-
-void FAnimBlueprintDetailsPanel::DrawPreviewVariables()
-{
-    const TArray<FAnimBlueprintVariable>& Variables = Editor.GetAppliedVariables();
-
-    if (Variables.IsEmpty())
-    {
-        ImGui::TextUnformatted("Apply Preview to edit runtime values.");
-        return;
-    }
-
-    ImGui::TextWrapped("These values update playback immediately and do not change defaults.");
-
-    for (const FAnimBlueprintVariable& Variable : Variables)
-    {
-        ImGui::PushID(Variable.Name.c_str());
-
+        DrawFieldLabel(Variable.Name.c_str());
         if (Variable.Type == EAnimBlueprintVariableType::Float)
         {
-            float Value = Editor.GetPreviewFloat(Variable.Name);
-
-            DrawFieldLabel(Variable.Name.c_str());
-            if (ImGui::DragFloat("##PreviewValue", &Value, 0.1f))
-            {
-                Editor.SetPreviewFloat(Variable.Name, Value);
-            }
+            ImGui::DragFloat("##Default", &Variable.DefaultFloat, 0.1f);
         }
         else
         {
-            bool bValue = Editor.GetPreviewBool(Variable.Name);
-
-            if (ImGui::Checkbox(Variable.Name.c_str(), &bValue))
-            {
-                Editor.SetPreviewBool(Variable.Name, bValue);
-            }
+            ImGui::Checkbox("##Default", &Variable.bDefaultBool);
         }
-
-        ImGui::PopID();
+        ImGui::TextDisabled("Takes effect on Compile.");
     }
+
+    ImGui::PopID();
+}
+
+FAnimBlueprintPreviewEditorPanel::FAnimBlueprintPreviewEditorPanel(FAnimBlueprintEditor& InEditor)
+    : TAssetEditorPanel<FAnimBlueprintEditor>(InEditor, "Anim Preview Editor", "AnimBlueprintPanel")
+{
+}
+
+void FAnimBlueprintPreviewEditorPanel::DrawContent()
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7.0f, 4.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 7.0f));
+
+    // Root Motion은 미리보기에도 그대로 반영되므로 Class Defaults와 같은 값을 여기서도 보인다 (UE5 Anim Preview Editor)
+    if (ImGui::CollapsingHeader("Root Motion", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        static const char* const ModeNames[] = { "No Root Motion Extraction", "Ignore Root Motion", "Root Motion From Everything" };
+        int Mode = static_cast<int>(Editor.GetRootMotionMode());
+        DrawFieldLabel("Root Motion Mode");
+        if (ImGui::Combo("##Root Motion Mode", &Mode, ModeNames, IM_ARRAYSIZE(ModeNames)))
+        {
+            Editor.SetRootMotionMode(static_cast<ERootMotionMode>(Mode));
+            Editor.RequestApplyPreview();
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Variables", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        const TArray<FAnimBlueprintVariable>& Variables = Editor.GetAppliedVariables();
+
+        if (Variables.IsEmpty())
+        {
+            ImGui::TextDisabled("Compile to edit preview values.");
+        }
+        else
+        {
+            for (const FAnimBlueprintVariable& Variable : Variables)
+            {
+                ImGui::PushID(Variable.Name.c_str());
+                DrawFieldLabel(Variable.Name.c_str());
+
+                if (Variable.Type == EAnimBlueprintVariableType::Float)
+                {
+                    float Value = Editor.GetPreviewFloat(Variable.Name);
+                    if (ImGui::DragFloat("##PreviewValue", &Value, 0.1f))
+                    {
+                        Editor.SetPreviewFloat(Variable.Name, Value);
+                    }
+                }
+                else
+                {
+                    bool bValue = Editor.GetPreviewBool(Variable.Name);
+                    if (ImGui::Checkbox("##PreviewValue", &bValue))
+                    {
+                        Editor.SetPreviewBool(Variable.Name, bValue);
+                    }
+                }
+
+                ImGui::PopID();
+            }
+
+            ImGui::TextDisabled("Changes here affect the preview only, not the defaults.");
+        }
+    }
+
+    ImGui::PopStyleVar(2);
 }
 
 void FAnimBlueprintDetailsPanel::DrawVariableSelector(const char* Label, FString& Name, EAnimBlueprintVariableType Type)
