@@ -67,6 +67,7 @@ public:
 	bool IsGizmoDragging() const override { return BoneGizmo.IsUsing(); }
 
 	void OpenPhysicsAssetEditor();
+	void OpenAnimationAsset(const FString& InAssetPath);
 
 protected:
 	// 이 에디터에 연결된 탭을 생성합니다.
