@@ -52,7 +52,7 @@
 #include "Engine/Blueprint.h"
 #include "Editor/Details/PropertyEditor.h"
 #include "GameFramework/GameModeBase.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/Landscape.h"
 #include "GameFramework/GameplayInfoActors.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/UObjectHash.h"
@@ -298,13 +298,13 @@ void UEditorEngine::InitPanels()
 	}
 
 	// 지형 하이트맵 경로는 Content 아래 16bit 하이트맵 파일 중에서 고른다
-	FPropertyEditor::RegisterFilePicker(ATerrain::StaticClass(), "HeightmapPath", { ".r16", ".raw", ".png" }, "Terrain");
+	FPropertyEditor::RegisterFilePicker(ALandscape::StaticClass(), "HeightmapPath", { ".r16", ".raw", ".png" }, "Terrain");
 
 	// [B] 지형 머티리얼(SplatMap, 레이어 Albedo·Normal)은 Content/Terrain 아래 이미지를 썸네일로 보고 고른다
 	{
 		const std::vector<std::string> TerrainImageExtensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".dds" };
 		for (const char* Member : { "SplatMap", "Albedo0", "Albedo1", "Albedo2", "Albedo3", "Normal0", "Normal1", "Normal2", "Normal3" })
-			FPropertyEditor::RegisterFilePicker(FTerrainMaterialDesc::StaticStruct(), Member, TerrainImageExtensions, "Terrain", {}, true);
+			FPropertyEditor::RegisterFilePicker(FLandscapeMaterialDesc::StaticStruct(), Member, TerrainImageExtensions, "Terrain", {}, true);
 	}
 
 	// UI 위젯의 텍스처·폰트·위젯 에셋 경로는 파일 콤보로 고른다 (UI 에디터 Details)

@@ -3,14 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainComponent.h"
-#include "Terrain/HeightmapImporter.h"
-#include "Terrain/HeightmapExporter.h"
-#include "Components/TerrainCollisionComponent.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeComponent.h"
+#include "Landscape/HeightmapImporter.h"
+#include "Landscape/HeightmapExporter.h"
+#include "Components/LandscapeCollisionComponent.h"
 #include "Render/RenderDevice.h"
 #include "Render/RenderPacket.h"
-#include "Terrain/TerrainSubsystem.h"
+#include "Landscape/LandscapeSubsystem.h"
 #include "AI/Navigation/NavigationSubsystem.h"
 #include "Engine/World.h"
 #include "Collision/Ray.h"
@@ -20,29 +20,29 @@
 #include <filesystem>
 #include <format>
 
-ATerrain::ATerrain()
+ALandscape::ALandscape()
 {
-	CollisionComponent = CreateDefaultSubobject<UTerrainCollisionComponent>("CollisionComponent");
+	CollisionComponent = CreateDefaultSubobject<ULandscapeCollisionComponent>("CollisionComponent");
 	CollisionComponent->SetupAttachment(GetRootComponent());
 }
 
-ATerrain::~ATerrain()
+ALandscape::~ALandscape()
 {
 	if (UWorld* World = GetWorld())
 	{
-		if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
+		if (FLandscapeSubsystem* Subsystem = World->GetSubsystem<FLandscapeSubsystem>())
 			Subsystem->OnTerrainDestroyed(this);
 	}
 }
 
-void ATerrain::CreateChunkComponents()
+void ALandscape::CreateChunkComponents()
 {
 	ChunkComponents.Reserve(Chunks.Num());
 	for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
-		const FTerrainChunk& Chunk = Chunks[ChunkIndex];
+		const FLandscapeChunk& Chunk = Chunks[ChunkIndex];
 		const FString Name = std::format("TerrainChunk_{}_{}", Chunk.ChunkX, Chunk.ChunkY);
-		UTerrainComponent* Component = Cast<UTerrainComponent>(AddComponent(UTerrainComponent::StaticClass(), FName(Name)));
+		ULandscapeComponent* Component = Cast<ULandscapeComponent>(AddComponent(ULandscapeComponent::StaticClass(), FName(Name)));
 		ChunkComponents.Add(Component);   // 실패해도 번호가 밀리지 않게 null도 넣는다
 		if (!Component)
 			continue;
@@ -52,31 +52,43 @@ void ATerrain::CreateChunkComponents()
 		Component->SetChunkIndex(ChunkIndex);
 		Component->OnTransformDirty();                  // 등록할 땐 번호가 없어 바운드가 비어 있었다 → 청크 AABB로 다시
 	}
+	UpdateChunkSharedProperties();
 }
 
-void ATerrain::DestroyChunkComponents()
+void ALandscape::UpdateChunkSharedProperties()
+{
+	for (ULandscapeComponent* Component : ChunkComponents)
+	{
+		if (!Component || Component->bCastShadow == bCastShadow)
+			continue;
+		Component->SetCastShadow(bCastShadow);
+		Component->MarkRenderStateDirty();
+	}
+}
+
+void ALandscape::DestroyChunkComponents()
 {
 	// ChunkComponents만 보지 않고 소유 컴포넌트를 전부 훑는다.
-	// PIE 복제본과 예전 .scene에 저장된 "TerrainComponent"도 UTerrainComponent라 같이 지워진다
-	TArray<UTerrainComponent*> ToDestroy;
+	// PIE 복제본과 예전 .scene에 저장된 "TerrainComponent"도 ULandscapeComponent라 같이 지워진다
+	TArray<ULandscapeComponent*> ToDestroy;
 	for (UActorComponent* Component : GetComponents())
 	{
-		if (UTerrainComponent* ChunkComponent = Cast<UTerrainComponent>(Component))
+		if (ULandscapeComponent* ChunkComponent = Cast<ULandscapeComponent>(Component))
 			ToDestroy.Add(ChunkComponent);
 	}
-	for (UTerrainComponent* ChunkComponent : ToDestroy)
+	for (ULandscapeComponent* ChunkComponent : ToDestroy)
 		DestroyComponent(ChunkComponent);   // Components 배열을 바꾸므로 복사본으로 돈다
 
 	ChunkComponents.Empty();
 }
 
-void ATerrain::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
+void ALandscape::GetLOD0Geometry(TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
 {
-	const FTerrainCoordinates Coords = GetCoordinates();
+	const FLandscapeCoordinates Coords = GetCoordinates();
 	GetLOD0GeometryInRegion(0, 0, Coords.SizeX - 1, Coords.SizeY - 1, OutVertices, OutIndices);
 }
 
-void ATerrain::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+void ALandscape::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
 	TArray<FVector>& OutVertices, TArray<uint32>& OutIndices) const
 {
 	OutVertices.Empty();
@@ -85,7 +97,7 @@ void ATerrain::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32
 		return;
 
 	// 멤버 Coordinates가 아니라 GetCoordinates()를 쓴다. Origin이 현재 액터 위치로 채워진 사본이다.
-	const FTerrainCoordinates Coords = GetCoordinates();
+	const FLandscapeCoordinates Coords = GetCoordinates();
 	MinX = std::max(MinX, 0);
 	MinY = std::max(MinY, 0);
 	MaxX = std::min(MaxX, Coords.SizeX - 1);
@@ -120,7 +132,7 @@ void ATerrain::GetLOD0GeometryInRegion(int32 MinX, int32 MinY, int32 MaxX, int32
 	}
 }
 
-void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+void ALandscape::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
 	if (!HasHeightData() || Chunks.IsEmpty() || !FRenderDevice::Get())
 		return;
@@ -158,7 +170,7 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	const float PrevMaxZ = LocalBounds.Max.Z;
 	float MinZ = FLT_MAX;
 	float MaxZ = -FLT_MAX;
-	for (const FTerrainChunk& Chunk : Chunks)
+	for (const FLandscapeChunk& Chunk : Chunks)
 	{
 		MinZ = std::min(MinZ, Chunk.Bounds.Min.Z);
 		MaxZ = std::max(MaxZ, Chunk.Bounds.Max.Z);
@@ -179,13 +191,13 @@ void ATerrain::RebuildChunksInRegion(int32 MinX, int32 MinY, int32 MaxX, int32 M
 	}
 }
 
-void ATerrain::OnHeightEditFinished()
+void ALandscape::OnHeightEditFinished()
 {
 	if (CollisionComponent)
 		CollisionComponent->RecreatePhysicsState();
 }
 
-bool ATerrain::SaveHeightmapIfModified(FString& OutError)
+bool ALandscape::SaveHeightmapIfModified(FString& OutError)
 {
 	if (!bHeightsModified || !HasHeightData())
 		return true;
@@ -196,7 +208,7 @@ bool ATerrain::SaveHeightmapIfModified(FString& OutError)
 	return true;
 }
 
-bool ATerrain::InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap)
+bool ALandscape::InitializeLandscape(const FString& InHeightmapPath, const FLandscapeCoordinates& InCoordinates, const FString& InSplatMap)
 {
 	HeightmapPath = InHeightmapPath;
 	Coordinates = InCoordinates;
@@ -207,12 +219,12 @@ bool ATerrain::InitializeLandscape(const FString& InHeightmapPath, const FTerrai
 	if (CollisionComponent)
 		CollisionComponent->RecreatePhysicsState();
 	if (UWorld* World = GetWorld())
-		if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
+		if (FLandscapeSubsystem* Subsystem = World->GetSubsystem<FLandscapeSubsystem>())
 			Subsystem->RegisterTerrain(this);
 	return true;
 }
 
-bool ATerrain::BeginSplatEdit(FString& OutError)
+bool ALandscape::BeginSplatEdit(FString& OutError)
 {
 	if (!HasHeightData() || !TerrainMaterial.IsLoaded())
 	{
@@ -260,7 +272,7 @@ bool ATerrain::BeginSplatEdit(FString& OutError)
 	return TerrainMaterial.BeginSplatEdit(Material.SplatMap, OutError);
 }
 
-TArray<uint8>* ATerrain::GetSplatPixels(int32& OutWidth, int32& OutHeight)
+TArray<uint8>* ALandscape::GetSplatPixels(int32& OutWidth, int32& OutHeight)
 {
 	if (!TerrainMaterial.IsSplatEditable())
 		return nullptr;
@@ -269,7 +281,7 @@ TArray<uint8>* ATerrain::GetSplatPixels(int32& OutWidth, int32& OutHeight)
 	return &TerrainMaterial.GetSplatPixels();
 }
 
-float ATerrain::GetSplatTravelCost(int32 Layer) const
+float ALandscape::GetSplatTravelCost(int32 Layer) const
 {
 	if (Layer < 0 || Layer >= TerrainShaderSlot::LayerCount)
 	{
@@ -281,7 +293,7 @@ float ATerrain::GetSplatTravelCost(int32 Layer) const
 	return std::isfinite(Cost) && Cost >= 1.0f ? Cost : 1.0f;
 }
 
-bool ATerrain::SaveSplatMapIfModified(FString& OutError)
+bool ALandscape::SaveSplatMapIfModified(FString& OutError)
 {
 	if (!bSplatModified)
 		return true;
@@ -299,15 +311,15 @@ bool ATerrain::SaveSplatMapIfModified(FString& OutError)
 	return true;
 }
 
-bool ATerrain::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float& InOutNearestT) const
+bool ALandscape::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float& InOutNearestT) const
 {
 	if (!HasHeightData() || ChunkIndex < 0 || ChunkIndex >= Chunks.Num())
 		return false;
 
 	// 정점 위치는 BuildChunk와 똑같이 멤버 Coordinates(Origin 0)로 만든다 = 액터 로컬
-	const FTerrainCoordinates& Coords = Coordinates;
+	const FLandscapeCoordinates& Coords = Coordinates;
 	const int32 Quads = Coords.ChunkQuads;
-	const FTerrainChunk& Chunk = Chunks[ChunkIndex];
+	const FLandscapeChunk& Chunk = Chunks[ChunkIndex];
 
 	// 평평한 청크는 Z 두께가 0이라 살짝 늘려서 박스 판정이 빠지지 않게 한다
 	FVector BoxMin = Chunk.Bounds.Min;
@@ -390,7 +402,7 @@ bool ATerrain::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float
 	return bHit;
 }
 
-bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
+bool ALandscape::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
 {
 	// B의 브러시처럼 지형 전체를 대상으로 할 때. 렌더 피킹은 BVH가 맞은 청크 컴포넌트만 LineTraceChunkLocal을 부른다
 	bool bHit = false;
@@ -399,7 +411,7 @@ bool ATerrain::LineTraceLocal(const FRay& LocalRay, float& InOutNearestT) const
 	return bHit;
 }
 
-void ATerrain::Release()
+void ALandscape::Release()
 {
 	DestroyChunkComponents();
 	Chunks.Empty();
@@ -413,13 +425,13 @@ void ATerrain::Release()
 	TerrainMaterial.Release();
 }
 
-FBox ATerrain::GetWorldBounds() const
+FBox ALandscape::GetWorldBounds() const
 {
 	const FVector Location = GetActorLocation();
 	return FBox{ LocalBounds.Min + Location, LocalBounds.Max + Location };
 }
 
-FBox ATerrain::GetChunkWorldBounds(int32 ChunkIndex) const
+FBox ALandscape::GetChunkWorldBounds(int32 ChunkIndex) const
 {
 	if (ChunkIndex < 0 || ChunkIndex >= Chunks.Num())
 	{
@@ -432,7 +444,7 @@ FBox ATerrain::GetChunkWorldBounds(int32 ChunkIndex) const
 
 }
 
-bool ATerrain::BuildRenderResources()
+bool ALandscape::BuildRenderResources()
 {
 	Release();
 	if (!HasHeightData())
@@ -480,7 +492,7 @@ bool ATerrain::BuildRenderResources()
 				return static_cast<uint32>(Coordinates.ChunkVertexIndex(X, Y));
 			};
 
-			FTerrainIndexRange& Range = IndexRanges[LOD * static_cast<int32>(TerrainEdgeMaskCount) + static_cast<int32>(Mask)];
+			FLandscapeIndexRange& Range = IndexRanges[LOD * static_cast<int32>(TerrainEdgeMaskCount) + static_cast<int32>(Mask)];
 			Range.Start = static_cast<uint32>(Indices.Num());
 			for (int32 Y = 0; Y < Quads; Y += Step)
 			{
@@ -520,9 +532,9 @@ bool ATerrain::BuildRenderResources()
 	return true;
 }
 
-void ATerrain::BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk)
+void ALandscape::BuildChunk(int32 ChunkX, int32 ChunkY, FLandscapeChunk& OutChunk)
 {
-	const FTerrainCoordinates& Coords = Coordinates;
+	const FLandscapeCoordinates& Coords = Coordinates;
 	const int32 Quads = Coords.ChunkQuads;
 	const int32 VertsPerSide = Coords.GetChunkVertsPerSide();
 	const float InverseU = 1.0f / static_cast<float>(Coords.SizeX - 1);
@@ -562,13 +574,13 @@ void ATerrain::BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk)
 	OutChunk.Bounds.Max = FVector((ChunkX + 1) * Quads * Cell, (ChunkY + 1) * Quads * Cell, MaxZ);
 }
 
-int32 ATerrain::GetChunkLOD(int32 ChunkIndex) const
+int32 ALandscape::GetChunkLOD(int32 ChunkIndex) const
 {
 	// 마지막으로 그린 뷰에서 고른 LOD (B의 LOD 컬러, 그림자 패스)
 	return (ChunkIndex >= 0 && ChunkIndex < ChunkLODs.Num()) ? ChunkLODs[ChunkIndex] : 0;
 }
 
-void ATerrain::PrepareViewLODs(const FViewContext& View)
+void ALandscape::PrepareViewLODs(const FViewContext& View)
 {
 	// 청크 컴포넌트들이 같은 뷰에서 차례로 부른다. 처음 하나만 계산하고 나머지는 표를 읽는다
 	const bool bSameView = bViewLODsValid
@@ -589,10 +601,10 @@ void ATerrain::PrepareViewLODs(const FViewContext& View)
 	ResetChunkVisibility();
 }
 
-void ATerrain::UpdateChunkLODs(const FVector& CameraPosition)
+void ALandscape::UpdateChunkLODs(const FVector& CameraPosition)
 {
 	const int32 ChunkCount = Chunks.Num();
-	const FTerrainCoordinates Coords = GetCoordinates();
+	const FLandscapeCoordinates Coords = GetCoordinates();
 	const int32 CountX = Coords.GetChunkCountX();
 	const int32 CountY = Coords.GetChunkCountY();
 	const int32 MaxLOD = std::max(LODCount - 1, 0);
@@ -655,7 +667,7 @@ void ATerrain::UpdateChunkLODs(const FVector& CameraPosition)
 	}
 }
 
-uint32 ATerrain::ComputeEdgeMask(int32 ChunkIndex) const
+uint32 ALandscape::ComputeEdgeMask(int32 ChunkIndex) const
 {
 	const int32 CountX = Coordinates.GetChunkCountX();
 	const int32 CountY = Coordinates.GetChunkCountY();
@@ -683,7 +695,7 @@ uint32 ATerrain::ComputeEdgeMask(int32 ChunkIndex) const
 	return Mask;
 }
 
-void ATerrain::MarkChunkVisible(int32 ChunkIndex)
+void ALandscape::MarkChunkVisible(int32 ChunkIndex)
 {
 	// 같은 뷰에서 두 번 불려도 한 번만 센다
 	if (ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && !ChunkVisible[ChunkIndex])
@@ -693,24 +705,24 @@ void ATerrain::MarkChunkVisible(int32 ChunkIndex)
 	}
 }
 
-bool ATerrain::IsChunkVisible(int32 ChunkIndex) const
+bool ALandscape::IsChunkVisible(int32 ChunkIndex) const
 {
 	return ChunkIndex >= 0 && ChunkIndex < ChunkVisible.Num() && ChunkVisible[ChunkIndex] != 0;
 }
 
-void ATerrain::ResetChunkVisibility()
+void ALandscape::ResetChunkVisibility()
 {
 	VisibleChunkCount = 0;
 	for (int32 ChunkIndex = 0; ChunkIndex < ChunkVisible.Num(); ++ChunkIndex)
 		ChunkVisible[ChunkIndex] = 0;
 }
 
-bool ATerrain::HasHeightData() const
+bool ALandscape::HasHeightData() const
 {
 	return Heights.Num() > 0 && Heights.Num() == Coordinates.SizeX * Coordinates.SizeY;
 }
 
-bool ATerrain::LoadHeightmap()
+bool ALandscape::LoadHeightmap()
 {
 	Heights.Empty();
 	bHeightsModified = false;   // 파일에서 다시 읽으면 저장 안 된 편집은 버려진다
@@ -743,7 +755,7 @@ bool ATerrain::LoadHeightmap()
 	return true;
 }
 
-bool ATerrain::CopyHeightmapForPlay(const ATerrain& Source)
+bool ALandscape::CopyHeightmapForPlay(const ALandscape& Source)
 {
 	if (!Source.HasHeightData() || HeightmapPath != Source.HeightmapPath ||
 		Coordinates.SizeX != Source.Coordinates.SizeX || Coordinates.SizeY != Source.Coordinates.SizeY)
@@ -756,12 +768,12 @@ bool ATerrain::CopyHeightmapForPlay(const ATerrain& Source)
 	return true;
 }
 
-bool ATerrain::CopySplatForPlay(const ATerrain& Source)
+bool ALandscape::CopySplatForPlay(const ALandscape& Source)
 {
 	return Material.SplatMap == Source.Material.SplatMap && TerrainMaterial.CopySplatForPlay(Source.TerrainMaterial, Material.SplatMap);
 }
 
-void ATerrain::UpdateLocalBoundsFromHeights()
+void ALandscape::UpdateLocalBoundsFromHeights()
 {
 	uint16 MinRaw = UINT16_MAX;
 	uint16 MaxRaw = 0;
@@ -777,12 +789,15 @@ void ATerrain::UpdateLocalBoundsFromHeights()
 	LocalBounds.Max = FVector((Coordinates.SizeX - 1) * Cell, (Coordinates.SizeY - 1) * Cell, Coordinates.DecodeHeight(MaxRaw));
 }
 
-void ATerrain::PostEditChangeProperty(const FProperty& Property)
+void ALandscape::PostEditChangeProperty(const FProperty& Property)
 {
 	Super::PostEditChangeProperty(Property);
 	// LODDistanceScale·Coordinates 등 무엇이 바뀌든 LOD 표는 다음 Submit에서 다시 계산한다
 	// (카메라가 그대로면 PrepareViewLODs의 캐시 키가 같아 계산을 건너뛰기 때문)
 	bViewLODsValid = false;
+
+	if (Property.Name == "bCastShadow")
+		UpdateChunkSharedProperties();
 
 	if (Property.Name == "HeightmapPath" || Property.Name == "Coordinates")
 	{
@@ -811,22 +826,22 @@ void ATerrain::PostEditChangeProperty(const FProperty& Property)
 	}
 }
 
-FTerrainIndexRange ATerrain::GetIndexRange(int32 LOD, uint32 EdgeMask) const
+FLandscapeIndexRange ALandscape::GetIndexRange(int32 LOD, uint32 EdgeMask) const
 {
 	const int32 Index = LOD * static_cast<int32>(TerrainEdgeMaskCount) + static_cast<int32>(EdgeMask);
 
 	if (LOD < 0 || LOD >= LODCount || EdgeMask >= TerrainEdgeMaskCount)
 	{
-		return IndexRanges.Num() > 0 ? IndexRanges[0] : FTerrainIndexRange{};
+		return IndexRanges.Num() > 0 ? IndexRanges[0] : FLandscapeIndexRange{};
 	}
 
 	return IndexRanges[Index];
 }
 
-uint64 ATerrain::GetGPUBytes() const
+uint64 ALandscape::GetGPUBytes() const
 {
 	uint64 Bytes = 0;
-	for (const FTerrainChunk& Chunk : Chunks)
+	for (const FLandscapeChunk& Chunk : Chunks)
 	{
 		if (Chunk.VertexBuffer)
 			Bytes += Chunk.VertexBuffer->GetBufferSize();

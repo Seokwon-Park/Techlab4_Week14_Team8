@@ -2,7 +2,7 @@
 // Landscape 모드의 실제 동작 (UE FEdModeLandscape 자리). 패널(FLandscapeModePanel)은 값만 들고, 여기서 지형을 고친다.
 //
 // 흐름 (매 프레임, 레벨 뷰포트 위에서 Landscape 모드일 때 UEditorEngine::UpdateGizmoAndPicking이 부른다)
-//   1) 마우스 레이로 지형을 찾는다 (A의 ATerrain::LineTraceLocal)
+//   1) 마우스 레이로 지형을 찾는다 (A의 ALandscape::LineTraceLocal)
 //   2) 그 자리에 브러시 원을 그린다 (바깥 원 = 브러시 크기, 안쪽 원 = 감쇠 시작)
 //   3) 왼쪽 버튼을 누르고 있으면 도구를 적용한다: Sculpt(Shift = 내리기) / Smooth / Flatten
 //      높이는 획 동안 float 사본에 쌓고 uint16으로 되돌려 쓴다 (프레임당 변화가 1단위보다 작아도 사라지지 않게)
@@ -18,12 +18,12 @@
 #include "Core/EngineString.h"
 #include "Math/Vector.h"
 
-class ATerrain;
+class ALandscape;
 class UWorld;
 class FEditorUndoHistory;
 class FLandscapeModePanel;
 struct FRay;
-struct FTerrainCoordinates;
+struct FLandscapeCoordinates;
 
 class FLandscapeEdMode
 {
@@ -39,7 +39,7 @@ public:
 
 	// 지형 샘플 사각형 [MinX..MaxX] x [MinY..MaxY]의 높이가 바뀌었으니 그 범위의 NavMesh 타일을 다시 만들어 달라
 	// (획 끝, 실행 취소/다시 실행). 요청이 여러 번 오면 범위를 합친다.
-	static void RequestNavigationRebuild(const ATerrain& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
+	static void RequestNavigationRebuild(const ALandscape& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 	// 매 프레임. 요청이 있고 획이 없는 채로 잠깐 지나면 합친 범위에 걸친 타일만 다시 만든다
 	// (UE의 Update Navigation Automatically + dirty area. 전체를 다시 만들지 않아서 획마다 멈추지 않는다)
 	void TickNavigationRebuild(UWorld* World, float DeltaTime);
@@ -59,7 +59,7 @@ public:
 	};
 	// 지형 액터를 놓고 바로 그릴 수 있게 만든다. 새로 만들면 Content/Terrain/Landscape[_N]/Height.png를 쓴다.
 	// 레벨에 이미 지형이 있으면 만들지 않는다 (공유 계약: 레벨당 지형 하나). 실패하면 nullptr과 OutError
-	static ATerrain* CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError);
+	static ALandscape* CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError);
 
 	// Sculpt > Mirror의 Apply. 기준선(월드 cm) 한쪽 높이를 반대쪽에 거울처럼 복사한다 (UE Mirror Tool).
 	// Op: 0 -X to +X, 1 +X to -X, 2 -Y to +Y, 3 +Y to -Y. 실행 취소 한 단계로 남긴다. 결과 한 줄을 OutMessage에
@@ -69,29 +69,29 @@ public:
 
 private:
 	// Erosion·Hydro: 브러시 사각형 [MinX..MaxX]×[MinY..MaxY]를 작은 사본에서 시뮬레이션하고, 결과를 브러시 세기로 섞어 WorkHeights에 쓴다
-	void ApplyErosion(const FTerrainCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
+	void ApplyErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
 		float Blend, const FLandscapeModePanel& Panel);
-	void ApplyHydroErosion(const FTerrainCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
+	void ApplyHydroErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
 		float Blend, const FLandscapeModePanel& Panel);
 
-	static ATerrain* FindTerrain(UWorld* World);
-	static bool TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FVector& OutHit);
+	static ALandscape* FindTerrain(UWorld* World);
+	static bool TraceTerrain(const ALandscape& Terrain, const FRay& Ray, FVector& OutHit);
 	// 조각 획 동안 쓰는 트레이스: 지금 높이가 아니라 획을 시작할 때의 높이(StartHeights)에 레이를 쏜다.
 	// 지금 높이에 쏘면 솟은 지형에 레이가 먼저 닿아 브러시가 카메라 쪽으로 끌려온다 (UE는 처음 자리에서 계속 위로 솟는다)
-	bool TraceStrokeStart(const FTerrainCoordinates& Coords, const FRay& Ray, FVector& OutHit) const;
-	float StartHeightAt(const FTerrainCoordinates& Coords, float GridX, float GridY) const;
+	bool TraceStrokeStart(const FLandscapeCoordinates& Coords, const FRay& Ray, FVector& OutHit) const;
+	float StartHeightAt(const FLandscapeCoordinates& Coords, float GridX, float GridY) const;
 	// 월드 XY의 지형 높이 (그리드 사이는 쌍선형). 지형 밖이면 false
-	static bool SampleHeight(const ATerrain& Terrain, float X, float Y, float& OutZ);
+	static bool SampleHeight(const ALandscape& Terrain, float X, float Y, float& OutZ);
 
-	void DrawBrush(UWorld* World, const ATerrain& Terrain, const FVector& Center, float Radius, float FalloffRadius) const;
+	void DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius) const;
 	// 획 시작. Paint 탭인데 SplatMap을 칠할 수 없으면 false
-	bool BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel);
-	void ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
+	bool BeginStroke(ALandscape& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel);
+	void ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
 	// Paint 탭: SplatMap 가중치를 칠한다 (Paint = 고른 레이어 올리기 / Shift 내리기, Smooth, Flatten)
-	void ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
+	void ApplyPaintStroke(ALandscape& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel);
 	void EndPaintStroke();
 
-	ATerrain* StrokeTerrain = nullptr;
+	ALandscape* StrokeTerrain = nullptr;
 	bool bStroking = false;
 	TArray<float> WorkHeights;     // 획 동안의 높이 (원본 uint16 단위, 소수 포함)
 	float FlattenTargetRaw = 0.0f; // Flatten 목표 높이 (원본 단위)

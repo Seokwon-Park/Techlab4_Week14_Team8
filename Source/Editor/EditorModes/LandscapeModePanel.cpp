@@ -5,7 +5,7 @@
 #include "Editor/HitoriEd/Editor.h"
 #include "Editor/HitoriEd/EditorEngine.h"
 #include "Editor/HitoriEd/LevelUndoHistory.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/Landscape.h"
 
 #include <format>
 
@@ -145,7 +145,7 @@ void FLandscapeModePanel::DrawManageTab()
 			}
 			RowLabel("Location");
 			ImGui::DragFloat3("##Location", NewLocation, 10.0f, 0.0f, 0.0f, "%.1f");
-			RowLabel("Scale", "X = cell size (cm, Y uses the same), Z = height scale. Same as ATerrain Coordinates");
+			RowLabel("Scale", "X = cell size (cm, Y uses the same), Z = height scale. Same as ALandscape Coordinates");
 			ImGui::DragFloat3("##Scale", NewScale, 1.0f, 1.0f, 10000.0f, "%.1f");
 
 			constexpr const char* SectionSizes[] = { "16x16 Quads", "32x32 Quads", "64x64 Quads", "128x128 Quads" };
@@ -204,7 +204,7 @@ void FLandscapeModePanel::CreateLandscape()
 	Desc.ChunksY = NewComponentCount[1];
 
 	FString Error;
-	ATerrain* Terrain = FLandscapeEdMode::CreateLandscape(GEditor->GetEditorWorld(), Desc, Error);
+	ALandscape* Terrain = FLandscapeEdMode::CreateLandscape(GEditor->GetEditorWorld(), Desc, Error);
 	if (Terrain)
 	{
 		GEditor->SelectNone(false);

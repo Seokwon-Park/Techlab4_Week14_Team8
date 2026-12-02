@@ -13,8 +13,8 @@
 #include <cstring>
 #include <utility>
 
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainSubsystem.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeSubsystem.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Components/PathFollowingComponent.h"
@@ -449,7 +449,7 @@ namespace
 		}
 	}
 
-	unsigned char SampleSplatArea(const FVector2& Grid, const FTerrainCoordinates& Coords, const uint8* Pixels, int32 Width, int32 Height)
+	unsigned char SampleSplatArea(const FVector2& Grid, const FLandscapeCoordinates& Coords, const uint8* Pixels, int32 Width, int32 Height)
 	{
 		const int32 X = std::clamp(static_cast<int32>(Grid.X * Width / (Coords.SizeX - 1)), 0, Width - 1);
 		const int32 Y = std::clamp(static_cast<int32>(Grid.Y * Height / (Coords.SizeY - 1)), 0, Height - 1);
@@ -466,14 +466,14 @@ namespace
 	}
 
 	// Filter가 있으면 그 월드 XY 범위에 걸친 샘플만 넣는다 (부분 재빌드)
-	void AppendTerrainGeometry(ATerrain& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices,
+	void AppendTerrainGeometry(ALandscape& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices,
 		std::vector<unsigned char>& OutAreas, const FBox* Filter = nullptr)
 	{
 		TArray<FVector> TerrainVertices;
 		TArray<uint32> TerrainIndices;
 		if (Filter)
 		{
-			const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+			const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 			const FVector2 GridMin = Coords.WorldToGrid(Filter->Min);
 			const FVector2 GridMax = Coords.WorldToGrid(Filter->Max);
 			const int32 MinX = static_cast<int32>(std::floor(FMath::Min(GridMin.X, GridMax.X))) - 1;
@@ -519,7 +519,7 @@ namespace
 			OutVertices.Add(Position.Z);
 		}
 
-		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 		int32 SplatWidth = 0;
 		int32 SplatHeight = 0;
 		const TArray<uint8>* SplatPixels = Terrain.GetSplatPixels(SplatWidth, SplatHeight);
@@ -624,8 +624,8 @@ void FNavigationSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 	if (Context.PIESourceWorld)
 	{
 		const auto* SourceNavigation = Context.PIESourceWorld->GetSubsystem<FNavigationSubsystem>();
-		const auto* SourceTerrainSubsystem = Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>();
-		const ATerrain* SourceTerrain = SourceTerrainSubsystem ? SourceTerrainSubsystem->GetTerrain() : nullptr;
+		const auto* SourceTerrainSubsystem = Context.PIESourceWorld->GetSubsystem<FLandscapeSubsystem>();
+		const ALandscape* SourceTerrain = SourceTerrainSubsystem ? SourceTerrainSubsystem->GetTerrain() : nullptr;
 
 		// 에디터의 타일 갱신이 대기 중일 수 있으므로 미저장 편집은 PIE 데이터로 다시 빌드한다.
 		const bool bUnsavedTerrain = SourceTerrain && (SourceTerrain->AreHeightsModified() || SourceTerrain->IsSplatModified());
@@ -741,9 +741,9 @@ void FNavigationSubsystem::BuildNavigation()
 	CollectStaticMeshGeometry(*World, Vertices, Indices);
 	std::vector<unsigned char> Areas(Indices.Num() / 3, RC_WALKABLE_AREA);
 
-	if (const FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>())
+	if (const FLandscapeSubsystem* TerrainSubsystem = World->GetSubsystem<FLandscapeSubsystem>())
 	{
-		if (ATerrain* Terrain = TerrainSubsystem->GetTerrain())
+		if (ALandscape* Terrain = TerrainSubsystem->GetTerrain())
 		{
 			AppendTerrainGeometry(*Terrain, Vertices, Indices, Areas);
 		}
@@ -906,9 +906,9 @@ bool FNavigationSubsystem::RebuildTilesInBounds(const FBox& WorldBounds)
 	TArray<int> Indices;
 	CollectStaticMeshGeometry(*World, Vertices, Indices, &Filter);
 	std::vector<unsigned char> Areas(Indices.Num() / 3, RC_WALKABLE_AREA);
-	if (const FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>())
+	if (const FLandscapeSubsystem* TerrainSubsystem = World->GetSubsystem<FLandscapeSubsystem>())
 	{
-		if (ATerrain* Terrain = TerrainSubsystem->GetTerrain())
+		if (ALandscape* Terrain = TerrainSubsystem->GetTerrain())
 		{
 			AppendTerrainGeometry(*Terrain, Vertices, Indices, Areas, &Filter);
 		}
@@ -1059,8 +1059,8 @@ FNavPathResult FNavigationSubsystem::FindPath(const FVector& Start, const FVecto
 	Filter.setIncludeFlags(1);
 
 	const UWorld* World = GetWorld();
-	const auto* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
-	const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
+	const auto* TerrainSubsystem = World ? World->GetSubsystem<FLandscapeSubsystem>() : nullptr;
+	const ALandscape* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
 	if (Terrain)
 	{
 		for (int Layer = 0; Layer < TerrainShaderSlot::LayerCount; ++Layer)
