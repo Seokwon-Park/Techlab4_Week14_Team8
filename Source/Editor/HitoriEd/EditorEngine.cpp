@@ -1785,6 +1785,7 @@ void UEditorEngine::TickLevelUndo()
 					GizmoDragActorName = FName(Owner->GetName());
 					GizmoDragComponentName = FName(Target->GetName());
 					GizmoDragStartTransform = Target->GetTransform();
+					GizmoDragStartNavigationBounds = EditorUndoUtils::GetNavigationBounds(*Target);
 				}
 			}
 		}
@@ -1808,6 +1809,7 @@ void UEditorEngine::TickLevelUndo()
 			{
 				UndoHistory.Push(EditorUndoUtils::MakeTransformCommand(
 					GizmoDragActorName, GizmoDragComponentName, GizmoDragStartTransform, EndTransform, "Transform"));
+				EditorUndoUtils::RebuildNavigationAfterTransform(*EditorWorld, GizmoDragStartNavigationBounds, *Target);
 				LevelUndo.Reset(EditorWorld);
 			}
 		}
