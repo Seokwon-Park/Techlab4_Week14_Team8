@@ -1,34 +1,34 @@
 #include "EnginePCH.h"
-#include "TerrainCollisionComponent.h"
-#include "Terrain/Terrain.h"
+#include "LandscapeCollisionComponent.h"
+#include "Landscape/Landscape.h"
 #include "Physics/PhysXSDK.h"
 #include "Physics/PhysXConversion.h"
 #include "Engine/World.h"
 
-UTerrainCollisionComponent::UTerrainCollisionComponent()
+ULandscapeCollisionComponent::ULandscapeCollisionComponent()
 {
 	BodyInstance.SetCollisionProfile(ECollisionPreset::BlockAll);
 	bGenerateOverlapEvents = false;
 }
 
-bool UTerrainCollisionComponent::ShouldCreatePhysicsState() const
+bool ULandscapeCollisionComponent::ShouldCreatePhysicsState() const
 {
-	const ATerrain* Terrain = Cast<ATerrain>(GetOwner());
+	const ALandscape* Terrain = Cast<ALandscape>(GetOwner());
 	return Super::ShouldCreatePhysicsState() && Terrain && Terrain->HasHeightData();
 }
 
-void UTerrainCollisionComponent::OnCreatePhysicsState()
+void ULandscapeCollisionComponent::OnCreatePhysicsState()
 {
 	Super::OnCreatePhysicsState();
 
 	using namespace physx;
-	ATerrain* Terrain = Cast<ATerrain>(GetOwner());
+	ALandscape* Terrain = Cast<ALandscape>(GetOwner());
 	FPhysicsScene* Scene = GetWorld()->GetPhysicsScene();
 	PxPhysics* Physics = PhysXSDK::GetPhysics();
 	if (!Terrain || !Scene || !Physics)
 		return;
 
-	const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
 	const TArray<uint16>& Heights = Terrain->GetHeights();
 
 	TArray<PxHeightFieldSample> Samples;

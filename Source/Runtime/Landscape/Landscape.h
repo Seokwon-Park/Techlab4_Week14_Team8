@@ -1,24 +1,24 @@
-// Source/Runtime/Terrain/Terrain.h   (담당: A, C·D는 읽기만)
-// 공유 계약 1의 ATerrain. 문서: Docs/Week14/SharedContract.md
-// UE ALandscape 자리. 회전·스케일은 쓰지 않고 위치만 Origin으로 쓴다 (계약 1 규칙 2).
+// Source/Runtime/Landscape/Landscape.h   (담당: A, C·D는 읽기만)
+// 공유 계약 1의 ALandscape. 문서: Docs/Week14/SharedContract.md
+// 언리얼 ALandscape와 같은 이름·역할. 회전·스케일은 쓰지 않고 위치만 Origin으로 쓴다 (계약 1 규칙 2).
 #pragma once
 
 #include "GameFramework/Actor.h"
-#include "Terrain/TerrainTypes.h"
+#include "Landscape/LandscapeTypes.h"
 #include "Render/Buffer.h"
 #include "Render/Vertex.h"
 #include "Render/VertexFactory.h"
-#include "Terrain/TerrainMaterial.h"
-#include "Terrain.generated.h"
+#include "Landscape/LandscapeMaterial.h"
+#include "Landscape.generated.h"
 
-class UTerrainCollisionComponent;
+class ULandscapeCollisionComponent;
 struct FRay;
 struct FViewContext;
-class UTerrainComponent;
+class ULandscapeComponent;
 
 
 // 청크 하나의 GPU 자원. UObject가 아니고 저장하지 않는다 (로드할 때 하이트맵에서 다시 만든다)
-struct FTerrainChunk
+struct FLandscapeChunk
 {
 	int32 ChunkX = 0;
 	int32 ChunkY = 0;
@@ -28,18 +28,18 @@ struct FTerrainChunk
 };
 
 UCLASS()
-class ATerrain : public AActor
+class ALandscape : public AActor
 {
 	GENERATED_BODY()
 public:
-	ATerrain();
-	~ATerrain() override;
-	UTerrainCollisionComponent* GetCollisionComponent() const { return CollisionComponent; }
+	ALandscape();
+	~ALandscape() override;
+	ULandscapeCollisionComponent* GetCollisionComponent() const { return CollisionComponent; }
 
 	// 월드 ↔ 그리드 변환. C·D는 이 값만 쓰고 따로 계산하지 않는다.
-	FTerrainCoordinates GetCoordinates() const 
+	FLandscapeCoordinates GetCoordinates() const 
 	{
-		FTerrainCoordinates C = Coordinates;
+		FLandscapeCoordinates C = Coordinates;
 		C.Origin = GetActorLocation();
 		return C;
 	}
@@ -71,7 +71,7 @@ public:
 	// 뷰에서 처음 불린 청크가 부른다. 같은 뷰·같은 카메라면 다시 계산하지 않는다
 	void PrepareViewLODs(const FViewContext& View);
 	bool HasViewLODs() const { return ChunkLODs.Num() == Chunks.Num() && !Chunks.IsEmpty(); }
-	// 이웃이 나보다 거친 방향의 비트(ETerrainEdge)를 켠 4비트 마스크
+	// 이웃이 나보다 거친 방향의 비트(ELandscapeEdge)를 켠 4비트 마스크
 	uint32 ComputeEdgeMask(int32 ChunkIndex) const;
 
 	// ---- 이번 프레임에 그린 청크 (stat, TerrainBounds 디버그 박스) ----
@@ -112,34 +112,34 @@ public:
 	float GetSplatTravelCost(int32 Layer) const;
 
 	// [B] Landscape 모드 Manage > New. 방금 놓은 지형에 하이트맵 경로·좌표·SplatMap을 정하고,
-	// 레벨 로드(FTerrainSubsystem::OnLevelLoad)가 하던 일(읽기 → 청크 → 충돌)을 바로 한다. 레벨에 지형이 없었으면 서브시스템에 등록한다.
-	bool InitializeLandscape(const FString& InHeightmapPath, const FTerrainCoordinates& InCoordinates, const FString& InSplatMap);
+	// 레벨 로드(FLandscapeSubsystem::OnLevelLoad)가 하던 일(읽기 → 청크 → 충돌)을 바로 한다. 레벨에 지형이 없었으면 서브시스템에 등록한다.
+	bool InitializeLandscape(const FString& InHeightmapPath, const FLandscapeCoordinates& InCoordinates, const FString& InSplatMap);
 
-	// FTerrainSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
+	// FLandscapeSubsystem::OnLevelUnload에서 부른다. 청크 VB/IB/SRV 해제.
 	// TODO(A): 구현 필요
 	void Release();
 
 	bool LoadHeightmap();
-	bool CopyHeightmapForPlay(const ATerrain& Source);
-	bool CopySplatForPlay(const ATerrain& Source);
+	bool CopyHeightmapForPlay(const ALandscape& Source);
+	bool CopySplatForPlay(const ALandscape& Source);
 	bool HasHeightData() const;
 	void PostEditChangeProperty(const FProperty& Property) override;
 
 	bool BuildRenderResources();
-	const TArray<FTerrainChunk>& GetChunks() const { return Chunks; }
+	const TArray<FLandscapeChunk>& GetChunks() const { return Chunks; }
 	int32 GetChunkLOD(int32 ChunkIndex) const;
 	int32 GetLODCount() const { return LODCount; }	// LOD 수 = min(log2(ChunkQuads) + 1, TerrainMaxLODCount) (64쿼드면 64→8, LOD 0~3)
-	FTerrainIndexRange GetIndexRange(int32 LOD, uint32 EdgeMask) const;
+	FLandscapeIndexRange GetIndexRange(int32 LOD, uint32 EdgeMask) const;
 	// 이 지형이 가진 GPU 버퍼 크기 합 (청크 VB들 + 공유 IB). Release 후 0이어야 한다
 	uint64 GetGPUBytes() const;
 
 	// [B] Splat 머티리얼. BuildRenderResources가 읽고 Release가 놓는다. 읽기 전이면 IsLoaded() == false
-	const FTerrainMaterial& GetTerrainMaterial() const { return TerrainMaterial; }
+	const FLandscapeMaterial& GetTerrainMaterial() const { return TerrainMaterial; }
 
 protected:
 	UPROPERTY(EditAnywhere) FString HeightmapPath;            // 역직렬화는 경로와 Coordinates만 읽는다 (GPU 자원 생성 금지)
-	UPROPERTY(EditAnywhere) FTerrainCoordinates Coordinates;
-	UPROPERTY(EditAnywhere) FTerrainMaterialDesc Material;   // [B] 텍스처 경로 묶음. .scene에 저장된다
+	UPROPERTY(EditAnywhere) FLandscapeCoordinates Coordinates;
+	UPROPERTY(EditAnywhere) FLandscapeMaterialDesc Material;   // [B] 텍스처 경로 묶음. .scene에 저장된다
 
 	// Material의 Albedo0~3과 같은 RGBA 레이어 순서
 	UPROPERTY(EditAnywhere, meta=(ClampMin=1, Delta=0.05))
@@ -153,9 +153,11 @@ protected:
 
 	// LOD0 거리 = 청크 한 변 길이 x LODDistanceScale
 	UPROPERTY(EditAnywhere) float LODDistanceScale = 1.0f;
+	// 청크가 그림자를 드리우는지. 청크 컴포넌트는 디테일에 숨겨져 있어서 액터에서 고치고 청크마다 복사한다
+	UPROPERTY(EditAnywhere) bool bCastShadow = true;
 
 	// 청크마다 하나. 저장 안 함(RF_Transient), 디테일 트리에 숨김. [ChunkY * CountX + ChunkX]
-	TArray<UTerrainComponent*> ChunkComponents;
+	TArray<ULandscapeComponent*> ChunkComponents;
 
 	TArray<uint8> ChunkLODs;
 	bool bViewLODsValid = false;
@@ -166,22 +168,23 @@ protected:
 	TArray<uint8> ChunkVisible;      // 0 = 이번 프레임에 안 그림, 1 = 그림
 	int32 VisibleChunkCount = 0;
 
-	FTerrainMaterial TerrainMaterial;                          // [B] GPU 쪽 (저장하지 않는다)
+	FLandscapeMaterial TerrainMaterial;                          // [B] GPU 쪽 (저장하지 않는다)
 	TArray<uint16> Heights;
-	UTerrainCollisionComponent* CollisionComponent = nullptr;
+	ULandscapeCollisionComponent* CollisionComponent = nullptr;
 	FBox LocalBounds{};
 
 	bool bHeightsModified = false;   // [B] 저장 안 된 Landscape 편집이 있다
 	bool bSplatModified = false;     // [B] 저장 안 된 Landscape Paint가 있다
 
 	TUniquePtr<FIndexBuffer> SharedIndexBuffer;
-	TArray<FTerrainIndexRange> IndexRanges;
+	TArray<FLandscapeIndexRange> IndexRanges;
 	int32 LODCount = 0;
-	TArray<FTerrainChunk> Chunks;
+	TArray<FLandscapeChunk> Chunks;
 
 	void CreateChunkComponents();
 	void UpdateLocalBoundsFromHeights();
 	void DestroyChunkComponents();
+	void UpdateChunkSharedProperties();
 	void UpdateChunkLODs(const FVector& CameraPosition);
-	void BuildChunk(int32 ChunkX, int32 ChunkY, FTerrainChunk& OutChunk);
+	void BuildChunk(int32 ChunkX, int32 ChunkY, FLandscapeChunk& OutChunk);
 };

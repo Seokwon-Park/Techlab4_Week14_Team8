@@ -1,5 +1,5 @@
 #include "EnginePCH.h"
-#include "Terrain/TerrainMaterial.h"
+#include "Landscape/LandscapeMaterial.h"
 
 #include "Asset/AssetManager.h"
 #include "Core/Misc/Paths.h"
@@ -29,7 +29,7 @@ namespace
 
 	// GetChunkDrawKey가 돌려주는 정적 표. [LOD][LOD 컬러][와이어프레임]
 	constexpr int32 MaxKeyLOD = 8;
-	FTerrainChunkDrawKey GChunkDrawKeys[MaxKeyLOD][2][2];
+	FLandscapeChunkDrawKey GChunkDrawKeys[MaxKeyLOD][2][2];
 	const bool GChunkDrawKeysReady = []
 	{
 		for (int32 LOD = 0; LOD < MaxKeyLOD; ++LOD)
@@ -46,26 +46,26 @@ namespace
 	}
 }
 
-const FString& FTerrainMaterialDesc::GetAlbedo(int32 Layer) const
+const FString& FLandscapeMaterialDesc::GetAlbedo(int32 Layer) const
 {
 	const FString* Paths[] = { &Albedo0, &Albedo1, &Albedo2, &Albedo3 };
 	return *Paths[std::clamp(Layer, 0, TerrainShaderSlot::LayerCount - 1)];
 }
 
-const FString& FTerrainMaterialDesc::GetNormal(int32 Layer) const
+const FString& FLandscapeMaterialDesc::GetNormal(int32 Layer) const
 {
 	const FString* Paths[] = { &Normal0, &Normal1, &Normal2, &Normal3 };
 	return *Paths[std::clamp(Layer, 0, TerrainShaderSlot::LayerCount - 1)];
 }
 
-FTerrainMaterial::FTerrainMaterial() = default;
+FLandscapeMaterial::FLandscapeMaterial() = default;
 
-FTerrainMaterial::~FTerrainMaterial()
+FLandscapeMaterial::~FLandscapeMaterial()
 {
 	Release();
 }
 
-bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
+bool FLandscapeMaterial::Load(const FLandscapeMaterialDesc& Desc)
 {
 	// Details에서 TileScale 등을 바꿔 다시 읽어도, SplatMap 경로가 같으면 저장 안 한 칠하기(CPU 사본)를 버리지 않는다
 	const bool bKeepSplatEdit = bSplatEditable && Desc.SplatMap == SplatEditPath;
@@ -105,11 +105,11 @@ bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 
 	// 패스별 셰이더. GBuffer는 시작할 때 ScanShaders가 이미 컴파일해 둔 것을 찾고,
 	// Forward는 UberLit처럼 조명 모델마다 매크로를 켜서 처음 한 번 컴파일한다 (.cso 캐시가 있으면 읽기만 한다).
-	GBufferShader = FRenderResourceManager::GetShaderProgramVariant(HITORI_ENGINE_SHADER("TerrainSplatGBuffer.hlsl"), nullptr);
+	GBufferShader = FRenderResourceManager::GetShaderProgramVariant(HITORI_ENGINE_SHADER("LandscapeSplatGBuffer.hlsl"), nullptr);
 	for (int32 i = 0; i < 4; ++i)
-		ForwardShaders[i] = FRenderResourceManager::GetShaderProgramVariant(HITORI_ENGINE_SHADER("TerrainSplat.hlsl"), LightingMacro(i));
+		ForwardShaders[i] = FRenderResourceManager::GetShaderProgramVariant(HITORI_ENGINE_SHADER("LandscapeSplat.hlsl"), LightingMacro(i));
 
-	ConstantBuffer = RenderCommand::CreateConstantBuffer(sizeof(FTerrainMaterialConstants));
+	ConstantBuffer = RenderCommand::CreateConstantBuffer(sizeof(FLandscapeMaterialConstants));
 
 	// 지형 전용 머티리얼. DefaultMaterial의 사본이라 셰이더를 바꾸지 않는 패스(깊이 프리패스, World Normal 뷰 등)는 기본 머티리얼처럼 그린다.
 	RenderMaterial = UMaterial::CreateInstance(UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial"));
@@ -131,7 +131,7 @@ bool FTerrainMaterial::Load(const FTerrainMaterialDesc& Desc)
 	return bLoaded;
 }
 
-bool FTerrainMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
+bool FLandscapeMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
 {
 	if (bSplatEditable && SplatEditPath == Path)
 		return true;
@@ -178,7 +178,7 @@ bool FTerrainMaterial::BeginSplatEdit(const FString& Path, FString& OutError)
 	return true;
 }
 
-bool FTerrainMaterial::CopySplatForPlay(const FTerrainMaterial& Source, const FString& Path)
+bool FLandscapeMaterial::CopySplatForPlay(const FLandscapeMaterial& Source, const FString& Path)
 {
 	FRenderDevice* Device = FRenderDevice::Get();
 	if (!Device || !Source.bSplatEditable || Source.SplatEditPath != Path)
@@ -217,12 +217,12 @@ bool FTerrainMaterial::CopySplatForPlay(const FTerrainMaterial& Source, const FS
 	return true;
 }
 
-FTexture2D* FTerrainMaterial::GetSplatResource() const
+FTexture2D* FLandscapeMaterial::GetSplatResource() const
 {
 	return PlaySplatTexture ? PlaySplatTexture.get() : (SplatMap ? SplatMap->GetResource() : nullptr);
 }
 
-void FTerrainMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+void FLandscapeMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
 	FTexture2D* Resource = GetSplatResource();
 	if (!bSplatEditable || !Resource || !FRenderDevice::Get())
@@ -243,7 +243,7 @@ void FTerrainMaterial::UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int
 		Context->GenerateMips(Resource->GetSRV());
 }
 
-void FTerrainMaterial::Release()
+void FLandscapeMaterial::Release()
 {
 	SplatMap = nullptr;
 	PlaySplatTexture.reset();
@@ -267,12 +267,12 @@ void FTerrainMaterial::Release()
 	bLoaded = false;
 }
 
-const FTerrainChunkDrawKey* FTerrainMaterial::GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe)
+const FLandscapeChunkDrawKey* FLandscapeMaterial::GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe)
 {
 	return &GChunkDrawKeys[std::clamp(LODLevel, 0, MaxKeyLOD - 1)][bShowLODColor ? 1 : 0][bWireframe ? 1 : 0];
 }
 
-bool FTerrainMaterial::IsTerrainShader(const FShaderProgram* Shader) const
+bool FLandscapeMaterial::IsTerrainShader(const FShaderProgram* Shader) const
 {
 	if (!Shader) return false;
 	if (Shader == GBufferShader) return true;
@@ -281,7 +281,7 @@ bool FTerrainMaterial::IsTerrainShader(const FShaderProgram* Shader) const
 	return false;
 }
 
-void FTerrainMaterial::ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, ELightingModel LightingModel,
+void FLandscapeMaterial::ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, ELightingModel LightingModel,
 	const void* PacketData) const
 {
 	if (!bLoaded) return;
@@ -301,22 +301,22 @@ void FTerrainMaterial::ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, EL
 	Batch.PassOverrideData = PacketData;
 
 	// Terrain Wireframe 디버그 뷰: 이 청크만 와이어프레임으로 그린다
-	if (const FTerrainChunkDrawKey* Key = static_cast<const FTerrainChunkDrawKey*>(PacketData))
+	if (const FLandscapeChunkDrawKey* Key = static_cast<const FLandscapeChunkDrawKey*>(PacketData))
 		Batch.bForceWireframe |= Key->bWireframe;
 }
 
-void FTerrainMaterial::BindForDraw(const FMeshDrawBatch& Batch) const
+void FLandscapeMaterial::BindForDraw(const FMeshDrawBatch& Batch) const
 {
 	// 깊이 프리패스·데칼은 배치를 복사해 셰이더만 바꾼다. 그때는 지형 리소스가 필요 없고, 데칼의 슬롯을 덮으면 안 된다.
 	if (!bLoaded || !IsTerrainShader(Batch.Pipeline.Shader)) return;
 
-	const FTerrainChunkDrawKey* Key = static_cast<const FTerrainChunkDrawKey*>(Batch.PassOverrideData);
+	const FLandscapeChunkDrawKey* Key = static_cast<const FLandscapeChunkDrawKey*>(Batch.PassOverrideData);
 	const int32 LOD = Key ? Key->LODLevel : 0;
 	const bool bShowLOD = Key && Key->bShowLODColor;
 
 	// 1) 상수: 청크마다 LOD 색이 다르므로 배치마다 갱신한다 (32바이트라 비용이 작다).
-	//    타일링 UV를 정점 셰이더에서 계산하므로(TerrainSplat_TiledUV) VS와 PS 모두에 묶는다.
-	FTerrainMaterialConstants Constants;
+	//    타일링 UV를 정점 셰이더에서 계산하므로(LandscapeSplat_TiledUV) VS와 PS 모두에 묶는다.
+	FLandscapeMaterialConstants Constants;
 	Constants.Params0 = FVector4(TileScale, bShowLOD ? 1.0f : 0.0f, bHasNormalMaps ? 1.0f : 0.0f, 0.0f);
 	Constants.LODColor = GetTerrainLODDebugColor(LOD);
 	RenderCommand::UpdateBufferData(ConstantBuffer.get(), &Constants);
@@ -332,14 +332,14 @@ void FTerrainMaterial::BindForDraw(const FMeshDrawBatch& Batch) const
 	}
 }
 
-void FTerrainMaterial::UnbindAfterDraw(const FMeshDrawBatch& Batch) const
+void FLandscapeMaterial::UnbindAfterDraw(const FMeshDrawBatch& Batch) const
 {
 	if (!bLoaded || !IsTerrainShader(Batch.Pipeline.Shader)) return;
 	RenderCommand::UnbindShaderResources(TerrainShaderSlot::SplatMap, 1 + TerrainShaderSlot::LayerCount, EShaderBindFlagBits::Pixel);
 	RenderCommand::UnbindShaderResources(TerrainShaderSlot::NormalFirst, TerrainShaderSlot::LayerCount, EShaderBindFlagBits::Pixel);
 }
 
-unsigned long long FTerrainMaterial::GetGPUBytes() const
+unsigned long long FLandscapeMaterial::GetGPUBytes() const
 {
-	return ConstantBuffer ? sizeof(FTerrainMaterialConstants) : 0;
+	return ConstantBuffer ? sizeof(FLandscapeMaterialConstants) : 0;
 }

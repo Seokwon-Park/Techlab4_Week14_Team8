@@ -6,7 +6,7 @@
 #include "Serialization/JsonArchive.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/Landscape.h"
 #include "Editor/Asset/FbxImporter/FbxImporter.h"
  
 FString FEditorFileUtils::CurrentScenePath = "";
@@ -63,7 +63,7 @@ static void SaveModifiedTerrains(UWorld* World)
 		return;
 	for (AActor* Actor : World->GetPersistentLevel()->GetActors())
 	{
-		ATerrain* Terrain = Cast<ATerrain>(Actor);
+		ALandscape* Terrain = Cast<ALandscape>(Actor);
 		if (!Terrain || (!Terrain->AreHeightsModified() && !Terrain->IsSplatModified()))
 			continue;
 		FString Error;

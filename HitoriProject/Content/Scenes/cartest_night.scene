@@ -4,7 +4,7 @@
         "PersistentLevel": {
             "Actors": [
                 {
-                    "Class": "ATerrain",
+                    "Class": "ALandscape",
                     "Components": [
                         {
                             "Class": "USceneComponent",
@@ -35,7 +35,7 @@
                             }
                         },
                         {
-                            "Class": "UTerrainCollisionComponent",
+                            "Class": "ULandscapeCollisionComponent",
                             "Name": "CollisionComponent",
                             "Parent": "DefaultSceneRoot",
                             "ParentActor": "",

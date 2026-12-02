@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "Foliage/InstancedFoliageActor.h"
 #include "Math/EngineMath.h"
-#include "Terrain/TerrainComponent.h"
+#include "Landscape/LandscapeComponent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +30,7 @@ namespace
 
 	bool IsSurfaceAllowed(const UPrimitiveComponent* Component, const FFoliageModePanel::FBrushOptions& Brush)
 	{
-		if (Cast<UTerrainComponent>(Component))
+		if (Cast<ULandscapeComponent>(Component))
 			return Brush.bFilterLandscape;
 		if (const UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Component))
 			return Brush.bFilterStaticMesh && !Mesh->IsEditorIcon();

@@ -1,5 +1,5 @@
 // UE FLandscapeImportHelper 자리. 16bit 하이트맵 파일(.r16/.raw, 16bit PNG)을 uint16 배열로 읽는다.
-// 파일을 읽어 검증만 한다. ATerrain이나 GPU 자원은 모른다.
+// 파일을 읽어 검증만 한다. ALandscape이나 GPU 자원은 모른다.
 
 #pragma once
 #include "Core/Types.h"

@@ -8,7 +8,7 @@
 #include <memory>
 
 class UWorld;
-class ATerrain;
+class ALandscape;
 class APlayerStart;
 
 // 질문의 LevelData& 자리. LoadWorld가 끝난 뒤 B가 채워 모든 서브시스템에 같은 것을 넘긴다.
@@ -17,7 +17,7 @@ struct FLevelLoadContext
     UWorld*  World   = nullptr;
     const UWorld* PIESourceWorld = nullptr;
     FString  MapPath;
-    ATerrain* Terrain = nullptr;            // nullptr일 수 있다 (던전 레벨)
+    ALandscape* Terrain = nullptr;            // nullptr일 수 있다 (던전 레벨)
     TArray<APlayerStart*> PlayerStarts;     // 비어 있으면 원점에 스폰
     FBox     NavBounds;                     // 지형 AABB ∪ 스태틱 메시 AABB. 비면 내비 빌드 생략
     bool bHasNavBounds = false;
