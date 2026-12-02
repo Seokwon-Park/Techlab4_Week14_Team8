@@ -305,23 +305,59 @@ void FLandscapeMaterial::ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, 
 		Batch.bForceWireframe |= Key->bWireframe;
 }
 
+bool FLandscapeMaterial::IsTerrainVertexShader(const FShaderProgram* Shader) const
+{
+	if (!Shader || !Shader->VertexShader) return false;
+	if (GBufferShader && Shader->VertexShader == GBufferShader->VertexShader) return true;
+	for (const FShaderProgram* Forward : ForwardShaders)
+		if (Forward && Shader->VertexShader == Forward->VertexShader) return true;
+	return false;
+}
+
+void FLandscapeMaterial::UpdateConstants(int32 LOD, bool bShowLOD) const
+{
+	// 청크마다 LOD 색과 모핑 LOD가 다르므로 배치마다 갱신한다 (80바이트라 비용이 작다).
+	// 타일링 UV와 LOD 모핑을 정점 셰이더에서 계산하므로 VS와 PS 모두에 묶는다.
+	FLandscapeMaterialConstants Constants;
+	Constants.Params0 = FVector4(TileScale, bShowLOD ? 1.0f : 0.0f, bHasNormalMaps ? 1.0f : 0.0f, 0.0f);
+	Constants.LODColor = GetTerrainLODDebugColor(LOD);
+	const FVector& Camera = MorphView.CameraPosition;
+	Constants.MorphCamera = FVector4(Camera.X, Camera.Y, Camera.Z, MorphView.bEnabled ? 1.0f : 0.0f);
+	Constants.MorphParams = FVector4(MorphView.LOD0Distance, MorphView.Range,
+		static_cast<float>(LOD), static_cast<float>(MorphView.MaxLOD));
+	Constants.MorphGrid = FVector4(static_cast<float>(MorphView.GridSizeX), static_cast<float>(MorphView.GridSizeY), 0.0f, 0.0f);
+	RenderCommand::UpdateBufferData(ConstantBuffer.get(), &Constants);
+	RenderCommand::BindConstantBuffer(TerrainShaderSlot::ConstantBuffer, ConstantBuffer.get(),
+		EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel);
+}
+
+bool FLandscapeMaterial::BindMorphConstants(int32 LOD) const
+{
+	if (!bLoaded || !ConstantBuffer)
+		return false;
+	UpdateConstants(LOD, false);
+	return true;
+}
+
 void FLandscapeMaterial::BindForDraw(const FMeshDrawBatch& Batch) const
 {
-	// 깊이 프리패스·데칼은 배치를 복사해 셰이더만 바꾼다. 그때는 지형 리소스가 필요 없고, 데칼의 슬롯을 덮으면 안 된다.
-	if (!bLoaded || !IsTerrainShader(Batch.Pipeline.Shader)) return;
+	if (!bLoaded) return;
 
 	const FLandscapeChunkDrawKey* Key = static_cast<const FLandscapeChunkDrawKey*>(Batch.PassOverrideData);
 	const int32 LOD = Key ? Key->LODLevel : 0;
 	const bool bShowLOD = Key && Key->bShowLODColor;
 
-	// 1) 상수: 청크마다 LOD 색이 다르므로 배치마다 갱신한다 (32바이트라 비용이 작다).
-	//    타일링 UV를 정점 셰이더에서 계산하므로(LandscapeSplat_TiledUV) VS와 PS 모두에 묶는다.
-	FLandscapeMaterialConstants Constants;
-	Constants.Params0 = FVector4(TileScale, bShowLOD ? 1.0f : 0.0f, bHasNormalMaps ? 1.0f : 0.0f, 0.0f);
-	Constants.LODColor = GetTerrainLODDebugColor(LOD);
-	RenderCommand::UpdateBufferData(ConstantBuffer.get(), &Constants);
-	RenderCommand::BindConstantBuffer(TerrainShaderSlot::ConstantBuffer, ConstantBuffer.get(),
-		EShaderBindFlagBits::Vertex | EShaderBindFlagBits::Pixel);
+	// 깊이 프리패스·데칼은 배치를 복사해 셰이더만 바꾼다. 데칼의 슬롯을 덮으면 안 되므로 텍스처는 묶지 않는다.
+	// 다만 깊이 프리패스는 지형 VS를 그대로 쓰므로, 모핑 상수를 같이 넣어야 메인 패스와 깊이가 같다.
+	if (!IsTerrainShader(Batch.Pipeline.Shader))
+	{
+		if (IsTerrainVertexShader(Batch.Pipeline.Shader))
+			UpdateConstants(LOD, bShowLOD);
+		return;
+	}
+
+	// 1) 상수
+	UpdateConstants(LOD, bShowLOD);
 
 	// 2) 텍스처: SplatMap 1장 + albedo 4장 + normal 4장
 	RenderCommand::BindShaderResource(TerrainShaderSlot::SplatMap, GetSplatResource(), EShaderBindFlagBits::Pixel);
