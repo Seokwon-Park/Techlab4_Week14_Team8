@@ -7,8 +7,11 @@ cbuffer constants : register(b0)
     matrix World;
     matrix NormalMatrix;
     matrix ViewProjection;
-    float4 ViewportAndThickness;
+    float4 ViewportAndThickness;   // xy: 렌더 타깃 크기, z: 확장 픽셀, w: 1이면 지형 (LOD 모핑 적용)
 };
+
+// [A] 지형 윤곽선이 화면 지형과 같은 모양이 되도록 LOD 모핑을 같이 적용한다 (b4는 지형일 때만 묶인다)
+#include "LandscapeParams.hlsli"
 
 // 정점 입력은 VertexFactory.hlsli의 FVertexFactoryInput (정점 타입별 변형)
 
@@ -24,7 +27,9 @@ struct PS_INPUT
 PS_INPUT mainVS(FVertexFactoryInput input)
 {
     PS_INPUT output;
-    const FVFIntermediates VF = VF_GetIntermediates(input, World, NormalMatrix);
+    FVFIntermediates VF = VF_GetIntermediates(input, World, NormalMatrix);
+    if (ViewportAndThickness.w > 0.5f)
+        LandscapeMorph_Apply(VF.UV, VF.Color, VF.WorldPosition, VF.WorldNormal);
 
     float4 clipPosition = mul(float4(VF.WorldPosition, 1.0f), ViewProjection);
     float4 worldNormal = float4(VF.WorldNormal, 0.0f);

@@ -48,7 +48,7 @@ void ALandscape::CreateChunkComponents()
 			continue;
 
 		Component->SetFlags(EObjectFlags::RF_Transient);// .scene에 저장하지 않는다 (로드할 때 하이트맵에서 다시 만든다)
-		Component->SetHiddenInDetails(true);            // 디테일 트리에 64개가 늘어서지 않게
+		Component->SetHiddenInDetails(true);            // 디테일 트리에 청크 수만큼 늘어서지 않게
 		Component->SetChunkIndex(ChunkIndex);
 		Component->OnTransformDirty();                  // 등록할 땐 번호가 없어 바운드가 비어 있었다 → 청크 AABB로 다시
 	}
@@ -215,12 +215,9 @@ bool ALandscape::InitializeLandscape(const FString& InHeightmapPath, const FLand
 	Material.SplatMap = InSplatMap;
 	if (!LoadHeightmap())
 		return false;
-	BuildRenderResources();
+	BuildRenderResources();   // 서브시스템 등록도 여기서 한다
 	if (CollisionComponent)
 		CollisionComponent->RecreatePhysicsState();
-	if (UWorld* World = GetWorld())
-		if (FLandscapeSubsystem* Subsystem = World->GetSubsystem<FLandscapeSubsystem>())
-			Subsystem->RegisterTerrain(this);
 	return true;
 }
 
@@ -528,8 +525,37 @@ bool ALandscape::BuildRenderResources()
 	// [B] 청크와 같은 수명으로 Splat 머티리얼을 읽는다. 실패해도 지형은 DefaultMaterial로 그려진다
 	TerrainMaterial.Load(Material);
 
+	// 서브시스템에 등록한다. 레벨 로드, Landscape 모드 New, 디테일 창에서 하이트맵 지정이 모두 여기를 지난다.
+	// 등록이 없으면 Chunk Bounds·Stat·NavMesh·충돌이 이 지형을 찾지 못한다. 이미 다른 지형이 있으면 바꾸지 않는다
+	if (UWorld* World = GetWorld())
+		if (FLandscapeSubsystem* Subsystem = World->GetSubsystem<FLandscapeSubsystem>())
+			Subsystem->RegisterTerrain(this);
+
 	HTR_LOG(Info, "[Terrain] {}: built {} chunk(s), {} indices", GetName(), Chunks.Num(), Indices.Num());
 	return true;
+}
+
+static FVector4 ComputeMorphTarget(const FLandscapeCoordinates& Coords, const TArray<uint16>& Heights,
+	int32 X, int32 Y, float PositionZ)
+{
+	const uint32 Bits = static_cast<uint32>(X | Y);
+	if (Bits == 0)
+		return FVector4(0.0f, 0.0f, 0.0f, 0.0f);   // 원점 모서리는 어느 LOD에서도 남는다
+	int32 Step = 1;
+	while ((Bits & static_cast<uint32>(Step)) == 0)
+		Step <<= 1;                                  // Step = 2^L
+
+	const int32 DX = ((X / Step) & 1) ? Step : 0;   // 둘 다 홀수면 대각선 (-s,-s) ~ (+s,+s)
+	const int32 DY = ((Y / Step) & 1) ? Step : 0;
+	const int32 AX = X - DX, AY = Y - DY, BX = X + DX, BY = Y + DY;
+	if (AX < 0 || AY < 0 || BX >= Coords.SizeX || BY >= Coords.SizeY)
+		return FVector4(0.0f, 0.0f, 0.0f, 0.0f);
+
+	const float ZA = Coords.GridToWorld(AX, AY, Heights[Coords.SampleIndex(AX, AY)]).Z;
+	const float ZB = Coords.GridToWorld(BX, BY, Heights[Coords.SampleIndex(BX, BY)]).Z;
+	const FVector N = (Coords.ComputeNormal(Heights, AX, AY) + Coords.ComputeNormal(Heights, BX, BY))
+		.GetSafeNormal(SMALL_NUMBER, FVector(0.0f, 0.0f, 1.0f));
+	return FVector4((ZA + ZB) * 0.5f - PositionZ, N.X, N.Y, N.Z);
 }
 
 void ALandscape::BuildChunk(int32 ChunkX, int32 ChunkY, FLandscapeChunk& OutChunk)
@@ -556,7 +582,12 @@ void ALandscape::BuildChunk(int32 ChunkX, int32 ChunkY, FLandscapeChunk& OutChun
 			Vertex.Position = Coords.GridToWorld(GridX, GridY, Heights[Coords.SampleIndex(GridX, GridY)]);
 			Vertex.Normal = Coords.ComputeNormal(Heights, GridX, GridY);
 			Vertex.UV = FVector2(GridX * InverseU, GridY * InverseV);
-			// Tangent(+X), Color는 FVertex 기본값
+			// Tangent(+X)는 FVertex 기본값. Color는 지형이 색으로 쓰지 않아 LOD 모핑 목표를 싣는다.
+			// 청크 테두리 정점은 모핑하지 않는다. 이웃 청크(다른 LOD일 수 있다)도 같은 정점을 그리는데,
+			// 한쪽만 옮기면 경계가 어긋나 틈이 생긴다. Stitching은 거친 쪽 경계가 원래 위치라는 전제다.
+			const bool bBorder = LocalX == 0 || LocalY == 0 || LocalX == Quads || LocalY == Quads;
+			Vertex.Color = bBorder ? FVector4(0.0f, 0.0f, 0.0f, 0.0f)
+				: ComputeMorphTarget(Coords, Heights, GridX, GridY, Vertex.Position.Z);
 
 			MinZ = std::min(MinZ, Vertex.Position.Z);
 			MaxZ = std::max(MaxZ, Vertex.Position.Z);
@@ -599,6 +630,19 @@ void ALandscape::PrepareViewLODs(const FViewContext& View)
 	UpdateChunkLODs(View.CameraPosition);
 	// 뷰가 바뀌면 그린 청크도 새로 센다 (뷰포트가 여럿이면 마지막 뷰 기준)
 	ResetChunkVisibility();
+
+	// LOD 모핑 기준: 청크 LOD를 고른 것과 같은 카메라·거리 규칙 (LOD0Distance × 2^LOD).
+	// 뷰마다 수집 직후 그 뷰를 그리므로, 여기서 넣은 카메라가 이번 뷰의 그리기에 쓰인다
+	const FLandscapeCoordinates Coords = GetCoordinates();
+	FLandscapeMorphView Morph;
+	Morph.bEnabled = bEnableMorphing && LODCount > 1;
+	Morph.CameraPosition = View.CameraPosition;
+	Morph.LOD0Distance = static_cast<float>(Coords.ChunkQuads) * Coords.GetWorldCellSize() * LODDistanceScale;
+	Morph.Range = LODMorphRange;
+	Morph.MaxLOD = std::max(LODCount - 1, 0);
+	Morph.GridSizeX = Coords.SizeX - 1;
+	Morph.GridSizeY = Coords.SizeY - 1;
+	TerrainMaterial.SetMorphView(Morph);
 }
 
 void ALandscape::UpdateChunkLODs(const FVector& CameraPosition)

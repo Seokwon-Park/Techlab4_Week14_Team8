@@ -409,7 +409,11 @@ FLightResult CalculateTiledLighting(float3 PixelPosition, float3 P, float ViewDe
 VS_OUT Uber_VS(FVertexFactoryInput Input)
 {
     VS_OUT Output;
-    const FVFIntermediates VF = VF_GetIntermediates(Input, World, NormalMatrix);
+    FVFIntermediates VF = VF_GetIntermediates(Input, World, NormalMatrix);
+#if TERRAIN_SPLAT
+    // [A] LOD 모핑: 다음 LOD에서 사라질 정점을 전환 거리 직전에 미리 목표 높이로 옮긴다
+    LandscapeMorph_Apply(VF.UV, VF.Color, VF.WorldPosition, VF.WorldNormal);
+#endif
     float4 WorldPosition = float4(VF.WorldPosition, 1.0f);
     float4 ViewPosition = mul(WorldPosition, View);
     Output.Position = mul(ViewPosition, Projection);

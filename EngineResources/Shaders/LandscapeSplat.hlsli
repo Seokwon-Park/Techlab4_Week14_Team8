@@ -23,15 +23,8 @@
 #ifndef TERRAIN_SPLAT_HLSLI
 #define TERRAIN_SPLAT_HLSLI
 
-cbuffer TerrainParams : register(b4)
-{
-    // x: TileScale (월드 1유닛당 반복 횟수. 0.25면 4m마다 한 번)
-    // y: LOD 컬러 디버그 뷰 (1이면 albedo에 TerrainLODColor를 곱한다)
-    // z: 레이어 노멀맵 사용 (1이면 t16~t19를 섞어 쓴다)
-    // w: 사용 안 함 (16바이트 정렬)
-    float4 TerrainParams0;
-    float4 TerrainLODColor;   // rgb: 이 청크 LOD의 색 (GetTerrainLODDebugColor)
-};
+// cbuffer TerrainParams(b4)와 LOD 모핑 함수. 선택 윤곽선 셰이더도 같이 쓰므로 한 파일에 둔다
+#include "LandscapeParams.hlsli"
 
 Texture2D LandscapeSplatMap : register(t2);
 Texture2D TerrainAlbedo0  : register(t3);   // R = 풀

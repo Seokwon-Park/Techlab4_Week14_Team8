@@ -33,13 +33,28 @@ namespace TerrainShaderSlot
 	constexpr int LayerCount = 4;            // RGBA 한 장 = 4레이어
 }
 
-// HLSL cbuffer TerrainParams와 같은 배치 (float4 두 개 = 32바이트, 16바이트 정렬)
+// HLSL cbuffer TerrainParams와 같은 배치 (float4 다섯 개 = 80바이트, 16바이트 정렬)
 struct FLandscapeMaterialConstants
 {
-	FVector4 Params0;    // x: TileScale, y: LOD 컬러 켜짐(0/1), z: 레이어 노멀맵 사용(0/1), w: 사용 안 함
-	FVector4 LODColor;   // rgb: 이 청크 LOD의 색
+	FVector4 Params0;      // x: TileScale, y: LOD 컬러 켜짐(0/1), z: 레이어 노멀맵 사용(0/1), w: 사용 안 함
+	FVector4 LODColor;     // rgb: 이 청크 LOD의 색
+	FVector4 MorphCamera;  // [A] xyz: 카메라 월드 위치, w: LOD 모핑 켜짐(0/1)
+	FVector4 MorphParams;  // [A] x: LOD0Distance, y: 모핑 구간 비율, z: 이 청크 LOD, w: 가장 거친 LOD
+	FVector4 MorphGrid;    // [A] xy: SizeX-1, SizeY-1 (Splat UV → 격자 좌표)
 };
-static_assert(sizeof(FLandscapeMaterialConstants) == 32, "FLandscapeMaterialConstants must match HLSL cbuffer TerrainParams");
+static_assert(sizeof(FLandscapeMaterialConstants) == 80, "FLandscapeMaterialConstants must match HLSL cbuffer TerrainParams");
+
+// [A] LOD 모핑에 쓰는 뷰 값. ALandscape::PrepareViewLODs가 청크 LOD를 고른 직후 넣는다
+struct FLandscapeMorphView
+{
+	bool bEnabled = false;
+	FVector CameraPosition = FVector::ZeroVector;
+	float LOD0Distance = 0.0f;
+	float Range = 0.3f;
+	int32 MaxLOD = 0;
+	int32 GridSizeX = 0;
+	int32 GridSizeY = 0;
+};
 
 // 지형 머티리얼을 정하는 경로들. ALandscape(A)이 UPROPERTY로 들고 .scene에 저장하므로 레벨마다 다른 텍스처를 쓸 수 있다.
 // 경로는 HeightmapPath와 같은 규칙 (예: "Content/Terrain/Layers/Grass_Albedo.png").
@@ -117,6 +132,11 @@ public:
 	// 픽셀 사각형 [MinX..MaxX] x [MinY..MaxY]를 GPU 텍스처에 올리고 mip을 다시 만든다
 	void UploadSplatRegion(int32 MinX, int32 MinY, int32 MaxX, int32 MaxY);
 
+	// [A] LOD 모핑 기준(카메라, LOD 거리). 다음 그리기부터 BindForDraw가 상수 버퍼에 싣는다
+	void SetMorphView(const FLandscapeMorphView& InView) { MorphView = InView; }
+	// [A] 청크 하나를 지형 VS가 아닌 셰이더(선택 윤곽선)로 그릴 때 b4에 모핑 상수만 묶는다. 안 읽혔으면 false
+	bool BindMorphConstants(int32 LOD) const;
+
 	// IMaterialPassOverride
 	void ModifyBatch(FMeshDrawBatch& Batch, EMeshPassType Pass, ELightingModel LightingModel,
 		const void* PacketData) const override;
@@ -125,7 +145,12 @@ public:
 
 private:
 	bool IsTerrainShader(const FShaderProgram* Shader) const;
+	// 깊이 프리패스는 지형 VS에 깊이 PS를 붙인 프로그램을 따로 만든다. VS가 같으면 모핑 상수도 같아야 깊이가 맞는다
+	bool IsTerrainVertexShader(const FShaderProgram* Shader) const;
+	void UpdateConstants(int32 LOD, bool bShowLOD) const;
 	FTexture2D* GetSplatResource() const;
+
+	FLandscapeMorphView MorphView;
 
 	UTexture2D* SplatMap = nullptr;
 	TUniquePtr<FTexture2D> PlaySplatTexture;
