@@ -153,6 +153,10 @@ protected:
 
 	// LOD0 거리 = 청크 한 변 길이 x LODDistanceScale
 	UPROPERTY(EditAnywhere) float LODDistanceScale = 1.0f;
+	// LOD 모핑: 전환 거리 직전 구간에서 사라질 정점을 다음 LOD 모양으로 미리 옮겨 팝핑을 없앤다 (UE Landscape 방식)
+	UPROPERTY(EditAnywhere) bool bEnableMorphing = true;
+	// 전환 거리의 마지막 몇 %에서 모핑할지. 0.3이면 기준 거리의 70%~100% 구간
+	UPROPERTY(EditAnywhere, meta=(ClampMin=0.05, ClampMax=1, Delta=0.05)) float LODMorphRange = 0.3f;
 	// 청크가 그림자를 드리우는지. 청크 컴포넌트는 디테일에 숨겨져 있어서 액터에서 고치고 청크마다 복사한다
 	UPROPERTY(EditAnywhere) bool bCastShadow = true;
 
