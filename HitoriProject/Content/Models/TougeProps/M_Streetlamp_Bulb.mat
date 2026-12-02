@@ -1,0 +1,25 @@
+{
+    "Properties": {
+        "bRenderBeforeDOF": false,
+        "bTwoSided": true,
+        "Metallic": 0.0,
+        "Roughness": 0.25,
+        "EmissiveIntensity": 4.8
+    },
+    "MaterialDomain": "Surface",
+    "BlendMode": "Opaque",
+    "ShadingModel": "DefaultLit",
+    "OpacityMaskClipValue": 0.333,
+    "BaseColor": { "X": 1.0, "Y": 0.66, "Z": 0.28, "W": 1.0 },
+    "SpecularColor": { "X": 1.0, "Y": 1.0, "Z": 1.0 },
+    "Shininess": 32.0,
+    "UVScrollSpeed": [ 0.0, 0.0 ],
+    "FlipNormalY": false,
+    "Metallic": 0.0,
+    "Roughness": 0.25,
+    "EmissiveIntensity": 4.8,
+    "SamplerState": "LinearWrap",
+    "BlendState": "Opaque",
+    "PSOType": 0,
+    "Textures": []
+}

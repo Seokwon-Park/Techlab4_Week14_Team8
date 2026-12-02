@@ -40,6 +40,11 @@ public:
 	void Reset();
 
 	void AddRect(const FUIRect& Rect, const FLinearColor& Color);
+	void AddTriangle(const FVector2& P0, const FVector2& P1, const FVector2& P2, const FLinearColor& Color);
+	void AddLine(const FVector2& A, const FVector2& B, float Thickness, const FLinearColor& Color);
+	void AddCircleFilled(const FVector2& Center, float Radius, const FLinearColor& Color, int32 Segments = 40);
+	void AddArc(const FVector2& Center, float Radius, float StartRad, float EndRad, float Thickness, const FLinearColor& Color, int32 Segments = 32);
+	void AddArcBand(const FVector2& Center, float InnerR, float OuterR, float StartRad, float EndRad, const FLinearColor& Color, int32 Segments = 16);
 	void AddImage(const FUIRect& Rect, UTexture2D* Texture, const FLinearColor& Tint);
 	// Justify: 0 왼쪽, 1 가운데, 2 오른쪽. 세로는 항상 가운데.
 	void AddText(const FUIRect& Rect, const FString& Text, const UFont& Font, float FontSize,
