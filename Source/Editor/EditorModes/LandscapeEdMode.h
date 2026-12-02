@@ -22,6 +22,7 @@ class UWorld;
 class FEditorUndoHistory;
 class FLandscapeModePanel;
 struct FRay;
+struct FTerrainCoordinates;
 
 class FLandscapeEdMode
 {
@@ -62,6 +63,10 @@ public:
 private:
 	static ATerrain* FindTerrain(UWorld* World);
 	static bool TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FVector& OutHit);
+	// 조각 획 동안 쓰는 트레이스: 지금 높이가 아니라 획을 시작할 때의 높이(StartHeights)에 레이를 쏜다.
+	// 지금 높이에 쏘면 솟은 지형에 레이가 먼저 닿아 브러시가 카메라 쪽으로 끌려온다 (UE는 처음 자리에서 계속 위로 솟는다)
+	bool TraceStrokeStart(const FTerrainCoordinates& Coords, const FRay& Ray, FVector& OutHit) const;
+	float StartHeightAt(const FTerrainCoordinates& Coords, float GridX, float GridY) const;
 	// 월드 XY의 지형 높이 (그리드 사이는 쌍선형). 지형 밖이면 false
 	static bool SampleHeight(const ATerrain& Terrain, float X, float Y, float& OutZ);
 
@@ -81,6 +86,7 @@ private:
 
 	// 실행 취소용: 획 시작 때의 높이와, 획 동안 바뀐 그리드 범위
 	TArray<uint16> StartHeights;
+	float StartMinZ = 0.0f, StartMaxZ = 0.0f;   // StartHeights의 월드 높이 범위 (TraceStrokeStart가 레이를 자르는 데 쓴다)
 	bool bTouched = false;
 	int32 TouchedMinX = 0, TouchedMinY = 0, TouchedMaxX = 0, TouchedMaxY = 0;
 	int32 StrokeTool = 0;

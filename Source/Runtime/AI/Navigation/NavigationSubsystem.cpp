@@ -18,13 +18,24 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Components/PathFollowingComponent.h"
+#include "Core/Misc/Paths.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "Render/ImageLoader.h"
 #include "Render/Mesh.h"
 
 namespace
 {
+	constexpr unsigned char FirstSplatArea = 1;
+	constexpr unsigned char DefaultDetourArea = 0;
+
+	struct FTileTriangles
+	{
+		std::vector<int> Indices;
+		std::vector<unsigned char> Areas;
+	};
+
 	// 에이전트·해상도에서 나오는 값만 채운 설정 (범위와 격자 크기는 비어 있다)
 	rcConfig MakeBaseRecastConfig()
 	{
@@ -86,9 +97,29 @@ namespace
 		return Config;
 	}
 
-	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const std::vector<int>& Indices,
-		int TileX, int TileY, dtNavMesh& Mesh, FNavMeshDebugGeometry& DebugGeometry, uint64& TotalBytes, int& TotalPolygons)
+	struct FBuiltNavigationTile
 	{
+		std::unique_ptr<unsigned char, decltype(&dtFree)> Data{ nullptr, dtFree };
+		int DataSize = 0;
+		int PolygonCount = 0;
+		FNavMeshDebugGeometry DebugGeometry;
+	};
+
+	bool RegisterNavigationTile(dtNavMesh& Mesh, FBuiltNavigationTile& Tile)
+	{
+		if (dtStatusFailed(Mesh.addTile(Tile.Data.get(), Tile.DataSize, DT_TILE_FREE_DATA, 0, nullptr)))
+		{
+			return false;
+		}
+		Tile.Data.release();
+		return true;
+	}
+
+	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const FTileTriangles& Triangles,
+		int TileX, int TileY, FBuiltNavigationTile& Tile)
+	{
+		const std::vector<int>& Indices = Triangles.Indices;
+		FNavMeshDebugGeometry& DebugGeometry = Tile.DebugGeometry;
 		const FNavAgentProperties& Agent = GetDefaultNavAgent();
 		const int VertexCount = static_cast<int>(Vertices.Num() / 3);
 		const int TriangleCount = static_cast<int>(Indices.size() / 3);
@@ -110,6 +141,14 @@ namespace
 		}
 
 		rcMarkWalkableTriangles(&Context, Config.walkableSlopeAngle, Vertices.GetData(), VertexCount, Indices.data(), TriangleCount, TriangleAreas.data());
+		for (int Index = 0; Index < TriangleCount; ++Index)
+		{
+			if (TriangleAreas[Index] == RC_WALKABLE_AREA)
+			{
+				TriangleAreas[Index] = Triangles.Areas[Index];
+			}
+		}
+
 		if (!rcRasterizeTriangles(&Context, Vertices.GetData(), VertexCount, Indices.data(), TriangleAreas.data(),
 			TriangleCount, *Heightfield, Config.walkableClimb))
 		{
@@ -169,12 +208,14 @@ namespace
 			return Fail("DetailMesh");
 		}
 
-		constexpr unsigned char GroundArea = 0;
 		constexpr unsigned short WalkFlag = 1;
 
 		for (int Index = 0; Index < Polygons->npolys; ++Index)
 		{
-			Polygons->areas[Index] = GroundArea;
+			if (Polygons->areas[Index] == RC_WALKABLE_AREA)
+			{
+				Polygons->areas[Index] = DefaultDetourArea;
+			}
 			Polygons->flags[Index] = WalkFlag;
 		}
 
@@ -209,11 +250,9 @@ namespace
 			return Fail("Detour mesh data");
 		}
 
-		if (dtStatusFailed(Mesh.addTile(Data, DataSize, DT_TILE_FREE_DATA, 0, nullptr)))
-		{
-			dtFree(Data);
-			return Fail("Detour tile registration");
-		}
+		Tile.Data.reset(Data);
+		Tile.DataSize = DataSize;
+		Tile.PolygonCount = Polygons->npolys;
 
 		// 오버레이는 DetailMesh로 만든다 (UE FRecastDebugGeometry와 같다).
 		// PolyMesh 폴리곤은 한 변이 maxEdgeLen(12m)까지 평평하게 이어져서, 언덕 위에서는 지형 속에 묻힌다.
@@ -314,8 +353,6 @@ namespace
 			}
 		}
 
-		TotalBytes += static_cast<uint64>(DataSize);
-		TotalPolygons += Polygons->npolys;
 		return true;
 	}
 
@@ -412,8 +449,25 @@ namespace
 		}
 	}
 
+	unsigned char SampleSplatArea(const FVector2& Grid, const FTerrainCoordinates& Coords, const uint8* Pixels, int32 Width, int32 Height)
+	{
+		const int32 X = std::clamp(static_cast<int32>(Grid.X * Width / (Coords.SizeX - 1)), 0, Width - 1);
+		const int32 Y = std::clamp(static_cast<int32>(Grid.Y * Height / (Coords.SizeY - 1)), 0, Height - 1);
+		const uint8* Weights = Pixels + (static_cast<size_t>(Y) * Width + X) * 4;
+
+		const uint8* ChannelEnd = Weights + TerrainShaderSlot::LayerCount;
+		const uint8* Strongest = std::max_element(Weights, ChannelEnd);
+		if (std::count(Weights, ChannelEnd, *Strongest) > 1)
+		{
+			return RC_WALKABLE_AREA;
+		}
+
+		return static_cast<unsigned char>(FirstSplatArea + (Strongest - Weights));
+	}
+
 	// Filter가 있으면 그 월드 XY 범위에 걸친 샘플만 넣는다 (부분 재빌드)
-	void AppendTerrainGeometry(const ATerrain& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices, const FBox* Filter = nullptr)
+	void AppendTerrainGeometry(ATerrain& Terrain, TArray<float>& OutVertices, TArray<int>& OutIndices,
+		std::vector<unsigned char>& OutAreas, const FBox* Filter = nullptr)
 	{
 		TArray<FVector> TerrainVertices;
 		TArray<uint32> TerrainIndices;
@@ -465,11 +519,44 @@ namespace
 			OutVertices.Add(Position.Z);
 		}
 
+		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		int32 SplatWidth = 0;
+		int32 SplatHeight = 0;
+		const TArray<uint8>* SplatPixels = Terrain.GetSplatPixels(SplatWidth, SplatHeight);
+
+		FImageData SavedSplat;
+		if (!SplatPixels && !Terrain.GetSplatMapPath().empty())
+		{
+			SavedSplat = ImageLoader::Load(FPaths::ResolveEngineResourcePath(Terrain.GetSplatMapPath()));
+			if (SavedSplat.IsValid())
+			{
+				SplatPixels = &SavedSplat.Pixels;
+				SplatWidth = static_cast<int32>(SavedSplat.Width);
+				SplatHeight = static_cast<int32>(SavedSplat.Height);
+			}
+			else
+			{
+				HTR_LOG(Warning, "NavMesh could not read splat map '{}'; using the default area", Terrain.GetSplatMapPath());
+			}
+		}
+
+		const bool bHasSplat = SplatPixels && SplatWidth > 0 && SplatHeight > 0;
 		for (int Index = 0; Index < TerrainIndices.Num(); Index += 3)
 		{
-			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index]));
-			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index + 2]));
-			OutIndices.Add(VertexBase + static_cast<int>(TerrainIndices[Index + 1]));
+			const uint32 A = TerrainIndices[Index];
+			const uint32 B = TerrainIndices[Index + 1];
+			const uint32 C = TerrainIndices[Index + 2];
+			OutIndices.Add(VertexBase + static_cast<int>(A));
+			OutIndices.Add(VertexBase + static_cast<int>(C));
+			OutIndices.Add(VertexBase + static_cast<int>(B));
+
+			unsigned char Area = RC_WALKABLE_AREA;
+			if (bHasSplat)
+			{
+				const FVector Center = (TerrainVertices[A] + TerrainVertices[B] + TerrainVertices[C]) / 3.0f;
+				Area = SampleSplatArea(Coords.WorldToGrid(Center), Coords, SplatPixels->GetData(), SplatWidth, SplatHeight);
+			}
+			OutAreas.push_back(Area);
 		}
 	}
 
@@ -493,8 +580,9 @@ namespace
 	}
 
 	// 삼각형마다 그것이 걸치는 타일(Border 포함)에 넣는다. [FirstTileX..LastTileX] x [FirstTileY..LastTileY] 밖의 타일은 건너뛴다.
-	void BucketTriangles(const TArray<float>& Vertices, const TArray<int>& Indices, const FTileLayout& Layout,
-		int FirstTileX, int FirstTileY, int LastTileX, int LastTileY, std::vector<std::vector<int>>& OutTileTriangles)
+	void BucketTriangles(const TArray<float>& Vertices, const TArray<int>& Indices, const std::vector<unsigned char>& Areas,
+		const FTileLayout& Layout, int FirstTileX, int FirstTileY, int LastTileX, int LastTileY,
+		std::vector<FTileTriangles>& OutTileTriangles)
 	{
 		OutTileTriangles.assign(static_cast<size_t>(Layout.TilesX) * Layout.TilesY, {});
 		for (int Index = 0; Index < Indices.Num(); Index += 3)
@@ -515,10 +603,11 @@ namespace
 			{
 				for (int X = FirstX; X <= LastX; ++X)
 				{
-					std::vector<int>& Bucket = OutTileTriangles[static_cast<size_t>(Y) * Layout.TilesX + X];
-					Bucket.push_back(Indices[Index]);
-					Bucket.push_back(Indices[Index + 1]);
-					Bucket.push_back(Indices[Index + 2]);
+					FTileTriangles& Bucket = OutTileTriangles[static_cast<size_t>(Y) * Layout.TilesX + X];
+					Bucket.Indices.push_back(Indices[Index]);
+					Bucket.Indices.push_back(Indices[Index + 1]);
+					Bucket.Indices.push_back(Indices[Index + 2]);
+					Bucket.Areas.push_back(Areas[Index / 3]);
 				}
 			}
 		}
@@ -538,9 +627,9 @@ void FNavigationSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 		const auto* SourceTerrainSubsystem = Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>();
 		const ATerrain* SourceTerrain = SourceTerrainSubsystem ? SourceTerrainSubsystem->GetTerrain() : nullptr;
 
-		// PIE는 하이트맵을 디스크에서 읽으므로, 저장 전 지형을 기준으로 한 타일은 복제하지 않음
-		if (SourceNavigation && (!SourceTerrain || !SourceTerrain->AreHeightsModified()) &&
-			CopyBuiltNavigationFrom(*SourceNavigation))
+		// 에디터의 타일 갱신이 대기 중일 수 있으므로 미저장 편집은 PIE 데이터로 다시 빌드한다.
+		const bool bUnsavedTerrain = SourceTerrain && (SourceTerrain->AreHeightsModified() || SourceTerrain->IsSplatModified());
+		if (SourceNavigation && !bUnsavedTerrain && CopyBuiltNavigationFrom(*SourceNavigation))
 		{
 			return;
 		}
@@ -641,8 +730,6 @@ void FNavigationSubsystem::GetStats(FWorldSubsystemStats& Out) const
 
 void FNavigationSubsystem::BuildNavigation()
 {
-	ClearNavigation();
-
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -652,17 +739,19 @@ void FNavigationSubsystem::BuildNavigation()
 	TArray<float> Vertices;
 	TArray<int> Indices;
 	CollectStaticMeshGeometry(*World, Vertices, Indices);
+	std::vector<unsigned char> Areas(Indices.Num() / 3, RC_WALKABLE_AREA);
 
 	if (const FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>())
 	{
-		if (const ATerrain* Terrain = TerrainSubsystem->GetTerrain())
+		if (ATerrain* Terrain = TerrainSubsystem->GetTerrain())
 		{
-			AppendTerrainGeometry(*Terrain, Vertices, Indices);
+			AppendTerrainGeometry(*Terrain, Vertices, Indices, Areas);
 		}
 	}
 
 	if (Indices.Num() == 0)
 	{
+		ClearNavigation();
 		HTR_LOG(Info, "Navigation build skipped. No input triangles.");
 		return;
 	}
@@ -712,8 +801,8 @@ void FNavigationSubsystem::BuildNavigation()
 		return;
 	}
 
-	std::vector<std::vector<int>> TileTriangles;
-	BucketTriangles(Vertices, Indices, NewLayout, 0, 0, TilesX - 1, TilesY - 1, TileTriangles);
+	std::vector<FTileTriangles> TileTriangles;
+	BucketTriangles(Vertices, Indices, Areas, NewLayout, 0, 0, TilesX - 1, TilesY - 1, TileTriangles);
 
 	// 타일별로 따로 담아 둔다. 나중에 일부 타일만 다시 만들 때 그 타일 몫만 바꿔 끼운다.
 	TArray<FNavMeshDebugGeometry> NewTileDebug;
@@ -727,27 +816,37 @@ void FNavigationSubsystem::BuildNavigation()
 		for (int X = 0; X < TilesX; ++X)
 		{
 			const int TileIndex = Y * TilesX + X;
-			const std::vector<int>& Bucket = TileTriangles[TileIndex];
-			if (Bucket.empty())
+			const FTileTriangles& Bucket = TileTriangles[TileIndex];
+			if (Bucket.Indices.empty())
 			{
 				continue;
 			}
 
-			const int PreviousPolygons = TotalPolygons;
-			if (!BuildNavigationTile(MakeTileConfig(Config, NewLayout, X, Y), Vertices, Bucket, X, Y, *Mesh,
-				NewTileDebug[TileIndex], NewTileBytes[TileIndex], TotalPolygons))
+			FBuiltNavigationTile Tile;
+			if (!BuildNavigationTile(MakeTileConfig(Config, NewLayout, X, Y), Vertices, Bucket, X, Y, Tile))
 			{
 				return;
 			}
-			if (TotalPolygons > PreviousPolygons)
+			if (!Tile.Data)
 			{
-				++BuiltTiles;
+				continue;
 			}
+
+			if (!RegisterNavigationTile(*Mesh, Tile))
+			{
+				HTR_LOG(Warning, "NavMesh tile registration failed at ({}, {})", X, Y);
+				return;
+			}
+			NewTileDebug[TileIndex] = std::move(Tile.DebugGeometry);
+			NewTileBytes[TileIndex] = Tile.DataSize;
+			TotalPolygons += Tile.PolygonCount;
+			++BuiltTiles;
 		}
 	}
 
 	if (BuiltTiles == 0)
 	{
+		ClearNavigation();
 		HTR_LOG(Info, "Navigation build skipped. No walkable polygons.");
 		return;
 	}
@@ -759,8 +858,8 @@ void FNavigationSubsystem::BuildNavigation()
 		return;
 	}
 
-	NavMesh.reset(Mesh.release());
 	NavQuery.reset(Query.release());
+	NavMesh.reset(Mesh.release());
 	Layout = NewLayout;
 	TileDebug = std::move(NewTileDebug);
 	TileBytes = std::move(NewTileBytes);
@@ -806,63 +905,115 @@ bool FNavigationSubsystem::RebuildTilesInBounds(const FBox& WorldBounds)
 	TArray<float> Vertices;
 	TArray<int> Indices;
 	CollectStaticMeshGeometry(*World, Vertices, Indices, &Filter);
+	std::vector<unsigned char> Areas(Indices.Num() / 3, RC_WALKABLE_AREA);
 	if (const FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>())
 	{
-		if (const ATerrain* Terrain = TerrainSubsystem->GetTerrain())
+		if (ATerrain* Terrain = TerrainSubsystem->GetTerrain())
 		{
-			AppendTerrainGeometry(*Terrain, Vertices, Indices, &Filter);
+			AppendTerrainGeometry(*Terrain, Vertices, Indices, Areas, &Filter);
 		}
 	}
 
 	// 지형을 처음 빌드 때보다 높이거나 낮췄으면 높이 범위를 넓힌다 (넘은 부분이 잘리지 않게)
 	const rcConfig Base = MakeBaseRecastConfig();
+	FTileLayout NewLayout = Layout;
 	if (Vertices.Num() >= 3)
 	{
 		float Bmin[3];
 		float Bmax[3];
 		rcCalcBounds(Vertices.GetData(), static_cast<int>(Vertices.Num() / 3), Bmin, Bmax);
-		Layout.MinY = FMath::Min(Layout.MinY, Bmin[1] - Base.ch);
-		Layout.MaxY = FMath::Max(Layout.MaxY, Bmax[1] + (Base.walkableHeight + 1) * Base.ch);
+		NewLayout.MinY = FMath::Min(Layout.MinY, Bmin[1] - Base.ch);
+		NewLayout.MaxY = FMath::Max(Layout.MaxY, Bmax[1] + (Base.walkableHeight + 1) * Base.ch);
 	}
 
-	std::vector<std::vector<int>> TileTriangles;
-	BucketTriangles(Vertices, Indices, Layout, FirstTileX, FirstTileY, LastTileX, LastTileY, TileTriangles);
+	std::vector<FTileTriangles> TileTriangles;
+	BucketTriangles(Vertices, Indices, Areas, Layout, FirstTileX, FirstTileY, LastTileX, LastTileY, TileTriangles);
 
 	int RebuiltTiles = 0;
 	int Polygons = 0;
+	bool bChanged = false;
+	bool bSucceeded = true;
 	for (int Y = FirstTileY; Y <= LastTileY; ++Y)
 	{
 		for (int X = FirstTileX; X <= LastTileX; ++X)
 		{
-			// 옛 타일을 빼고 (데이터는 DT_TILE_FREE_DATA라 Detour가 지운다) 그 자리에 새로 만든다
-			if (const dtTileRef OldTile = NavMesh->getTileRefAt(X, Y, 0))
+			const int TileIndex = Y * Layout.TilesX + X;
+			const FTileTriangles& Bucket = TileTriangles[TileIndex];
+			FBuiltNavigationTile Tile;
+			if (!Bucket.Indices.empty() &&
+				!BuildNavigationTile(MakeTileConfig(Base, NewLayout, X, Y), Vertices, Bucket, X, Y, Tile))
 			{
-				NavMesh->removeTile(OldTile, nullptr, nullptr);
+				bSucceeded = false;
+				continue;
 			}
 
-			const int TileIndex = Y * Layout.TilesX + X;
-			TileDebug[TileIndex] = {};
-			TileBytes[TileIndex] = 0;
-
-			const std::vector<int>& Bucket = TileTriangles[TileIndex];
-			if (Bucket.empty())
+			const dtTileRef OldRef = NavMesh->getTileRefAt(X, Y, 0);
+			if (!OldRef && !Tile.Data)
 			{
 				continue;
 			}
-			if (BuildNavigationTile(MakeTileConfig(Base, Layout, X, Y), Vertices, Bucket, X, Y, *NavMesh,
-				TileDebug[TileIndex], TileBytes[TileIndex], Polygons))
+
+			std::unique_ptr<unsigned char, decltype(&dtFree)> OldData(nullptr, dtFree);
+			int OldSize = 0;
+			if (OldRef)
 			{
-				++RebuiltTiles;
+				if (Tile.Data)
+				{
+					const dtMeshTile* OldTile = NavMesh->getTileByRef(OldRef);
+					OldSize = OldTile->dataSize;
+					OldData.reset(static_cast<unsigned char*>(dtAlloc(OldSize, DT_ALLOC_PERM)));
+					if (!OldData)
+					{
+						HTR_LOG(Warning, "NavMesh could not back up tile ({}, {})", X, Y);
+						bSucceeded = false;
+						continue;
+					}
+					std::memcpy(OldData.get(), OldTile->data, OldSize);
+				}
+				if (dtStatusFailed(NavMesh->removeTile(OldRef, nullptr, nullptr)))
+				{
+					HTR_LOG(Warning, "NavMesh could not remove tile ({}, {})", X, Y);
+					bSucceeded = false;
+					continue;
+				}
 			}
+
+			if (Tile.Data && !RegisterNavigationTile(*NavMesh, Tile))
+			{
+				HTR_LOG(Warning, "NavMesh tile registration failed at ({}, {})", X, Y);
+				bSucceeded = false;
+				if (!OldData)
+				{
+					continue;
+				}
+
+				if (dtStatusSucceed(NavMesh->addTile(OldData.get(), OldSize, DT_TILE_FREE_DATA, OldRef, nullptr)))
+				{
+					OldData.release();
+					continue;
+				}
+				HTR_LOG(Error, "NavMesh could not restore tile ({}, {})", X, Y);
+				Tile = FBuiltNavigationTile{};
+			}
+
+			TileDebug[TileIndex] = std::move(Tile.DebugGeometry);
+			TileBytes[TileIndex] = Tile.DataSize;
+			Polygons += Tile.PolygonCount;
+			RebuiltTiles += Tile.PolygonCount > 0 ? 1 : 0;
+			bChanged = true;
 		}
 	}
 
-	MergeTileDebugGeometry();
+	if (bChanged)
+	{
+		Layout = NewLayout;
+		MergeTileDebugGeometry();
+	}
 
 	const double Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - StartTime).count();
 	HTR_LOG(Info, "Rebuilt NavMesh tiles ({}..{}, {}..{}): {} tiles, {} polygons, {:.1f} ms",
 		FirstTileX, LastTileX, FirstTileY, LastTileY, RebuiltTiles, Polygons, Milliseconds);
-	return true;
+	return bSucceeded;
 }
 
 void FNavigationSubsystem::MergeTileDebugGeometry()
@@ -905,7 +1056,18 @@ FNavPathResult FNavigationSubsystem::FindPath(const FVector& Start, const FVecto
 	const float HalfExtents[] = { 0.50f, 0.30f, 0.50f };
 
 	dtQueryFilter Filter;
-	Filter.setIncludeFlags(1); 
+	Filter.setIncludeFlags(1);
+
+	const UWorld* World = GetWorld();
+	const auto* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
+	const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
+	if (Terrain)
+	{
+		for (int Layer = 0; Layer < TerrainShaderSlot::LayerCount; ++Layer)
+		{
+			Filter.setAreaCost(FirstSplatArea + Layer, Terrain->GetSplatTravelCost(Layer));
+		}
+	}
 
 	dtPolyRef StartRef = 0;
 	dtPolyRef EndRef = 0;
