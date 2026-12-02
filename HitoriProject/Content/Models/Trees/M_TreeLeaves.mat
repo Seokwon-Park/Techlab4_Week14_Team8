@@ -1,0 +1,27 @@
+{
+    "Properties": {
+        "bRenderBeforeDOF": false,
+        "bTwoSided": true,
+        "Metallic": 0.0,
+        "Roughness": 0.8,
+        "EmissiveIntensity": 0.0
+    },
+    "MaterialDomain": "Surface",
+    "BlendMode": "Masked",
+    "ShadingModel": "DefaultLit",
+    "OpacityMaskClipValue": 0.333,
+    "BaseColor": { "X": 1.0, "Y": 1.0, "Z": 1.0, "W": 1.0 },
+    "SpecularColor": { "X": 1.0, "Y": 1.0, "Z": 1.0 },
+    "Shininess": 16.0,
+    "UVScrollSpeed": [ 0.0, 0.0 ],
+    "FlipNormalY": false,
+    "Metallic": 0.0,
+    "Roughness": 0.8,
+    "EmissiveIntensity": 0.0,
+    "SamplerState": "LinearWrap",
+    "BlendState": "Opaque",
+    "PSOType": 0,
+    "Textures": [
+        "Content/Models/Trees/T_TreeLeaves.png"
+    ]
+}

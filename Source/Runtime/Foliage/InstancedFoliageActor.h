@@ -41,6 +41,8 @@ public:
 	void RemoveType(int32 Index);
 
 	const TArray<FFoliageInstance>& GetInstances() const { return Instances; }
+	// Transform을 고칠 때 (Foliage Reapply). 고친 뒤 OnFoliageChanged를 부른다. 개수는 AddInstance·RemoveInstancesIf로만 바꾼다
+	TArray<FFoliageInstance>& GetMutableInstances() { return Instances; }
 	int32 GetInstanceCount(int32 Type) const;
 	void AddInstance(int32 Type, const FTransform& WorldTransform);
 	// Pred(인스턴스)가 true인 인스턴스를 지우고 지운 수를 돌려준다

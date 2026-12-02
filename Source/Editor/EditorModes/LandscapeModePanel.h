@@ -1,6 +1,7 @@
 // Source/Editor/EditorModes/LandscapeModePanel.h
 // UE5 Landscape 모드 툴킷 패널 (Shift+2). 값만 들고, 실제 편집은 FLandscapeEdMode가 한다.
-// 동작하는 것: Manage > New(Create/Import), Sculpt(Sculpt/Smooth/Flatten), Paint(Paint/Smooth/Flatten). 나머지는 UI만.
+// 동작하는 것: Manage > New(Create/Import), Sculpt(Sculpt/Smooth/Flatten/Erosion/Hydro/Noise/Mirror), Paint(Paint/Smooth/Flatten/Noise).
+// 나머지는 UI만.
 // 탭 구성은 UE5와 같다: Manage(새 지형·컴포넌트 관리) / Sculpt(높이 브러시) / Paint(Splat 레이어 칠하기).
 #pragma once
 
@@ -35,6 +36,33 @@ public:
 	int GetFlattenMode() const { return FlattenMode; }                // 0 Both, 1 Raise, 2 Lower
 	bool UsesFlattenTarget() const { return bFlattenTarget; }
 	float GetFlattenTargetHeight() const { return FlattenTargetHeight; } // cm
+	// Noise (Sculpt·Paint 공용). 0 Both, 1 Raise, 2 Lower
+	int GetNoiseMode() const { return NoiseMode; }
+	float GetNoiseScale() const { return NoiseScale; }
+
+	// Erosion (열 침식). 높이 단위는 하이트맵 원본 단위(uint16, UE와 같다)
+	struct FErosionSettings
+	{
+		int Threshold = 64;
+		int SurfaceThickness = 256;
+		int Iterations = 28;
+		int NoiseMode = 0;
+		float NoiseScale = 60.0f;
+	};
+	FErosionSettings GetErosion() const
+	{
+		return { ErosionThreshold, ErosionSurfaceThickness, ErosionIterations, ErosionNoiseMode, ErosionNoiseScale };
+	}
+
+	// Hydro (물 침식)
+	struct FHydroSettings
+	{
+		int RainAmount = 128;
+		float SedimentCapacity = 0.3f;
+		int Iterations = 75;
+		int InitialRain = 0;   // 0 Everywhere(브러시 사각형 전체), 1 Brush(브러시 세기만큼)
+	};
+	FHydroSettings GetHydro() const { return { HydroRainAmount, HydroSedimentCapacity, HydroIterations, HydroInitialRain }; }
 
 protected:
 	void DrawContents() override;
@@ -48,6 +76,9 @@ private:
 	// Manage > New의 Create / Import 버튼
 	void CreateLandscape();
 	void DrawSculptToolSettings();
+	// Mirror > Apply / Recenter
+	void ApplyMirror();
+	void RecenterMirror();
 	void DrawEditLayers();
 	void DrawTargetLayerItem(const char* Id, EEditorIcon Icon, ImU32 Tint, const char* Name, const char* Detail, bool bSelected);
 
@@ -79,8 +110,11 @@ private:
 	int NoiseMode = 0;
 	float NoiseScale = 128.0f;
 	int MirrorOp = 0;            // 0 -X to +X, 1 +X to -X, 2 -Y to +Y, 3 +Y to -Y
-	float MirrorPointX = 0.0f;
+	float MirrorPointX = 0.0f;   // 월드 cm
 	float MirrorPointY = 0.0f;
+	bool bMirrorCentered = false;   // 처음 Mirror 탭을 열 때 지형 가운데로 맞춘다
+	FString SculptStatus;           // Mirror 결과 한 줄
+	bool bSculptStatusError = false;
 	float EraseStrength = 1.0f;
 
 	// Manage > New Landscape (우리 지형 규칙: 청크 = 64쿼드, 해상도 = 청크 수 × 64 + 1)

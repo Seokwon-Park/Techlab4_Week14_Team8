@@ -10,7 +10,8 @@
 //   5) 획 하나 = 실행 취소 한 단계 (바뀐 범위의 전/후 높이). 높이를 고친 지형은 레벨을 저장할 때 하이트맵 파일에 쓴다
 //   6) Paint 탭이면 높이 대신 SplatMap 가중치(RGBA = 레이어 4개)를 칠한다. CPU 사본을 고치고 칠한 픽셀 범위만 GPU 텍스처에 올린다.
 //      레벨을 저장할 때 Material.SplatMap 파일(8bit RGBA PNG)에 쓴다
-// 아직 없는 것: Paint Noise, 나머지 Sculpt 도구, Alpha/Pattern 브러시
+//   7) Sculpt Noise·Erosion(열 침식)·Hydro(물 침식)도 같은 획 규칙을 쓴다. Mirror는 브러시가 아니라 패널의 Apply 버튼 한 번이다
+// 아직 없는 것: Erase(편집 레이어), Ramp, Visibility, Copy, Region Select, Alpha/Pattern 브러시
 #pragma once
 
 #include "Containers/Array.h"
@@ -60,7 +61,19 @@ public:
 	// 레벨에 이미 지형이 있으면 만들지 않는다 (공유 계약: 레벨당 지형 하나). 실패하면 nullptr과 OutError
 	static ALandscape* CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError);
 
+	// Sculpt > Mirror의 Apply. 기준선(월드 cm) 한쪽 높이를 반대쪽에 거울처럼 복사한다 (UE Mirror Tool).
+	// Op: 0 -X to +X, 1 +X to -X, 2 -Y to +Y, 3 +Y to -Y. 실행 취소 한 단계로 남긴다. 결과 한 줄을 OutMessage에
+	static bool ApplyMirror(UWorld* World, float PointXCm, float PointYCm, int32 Op, FEditorUndoHistory* History, FString& OutMessage);
+	// 레벨 지형의 가운데 (월드 cm). 지형이 없으면 false (Mirror > Recenter)
+	static bool GetLandscapeCenterCm(UWorld* World, float& OutXCm, float& OutYCm);
+
 private:
+	// Erosion·Hydro: 브러시 사각형 [MinX..MaxX]×[MinY..MaxY]를 작은 사본에서 시뮬레이션하고, 결과를 브러시 세기로 섞어 WorkHeights에 쓴다
+	void ApplyErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
+		float Blend, const FLandscapeModePanel& Panel);
+	void ApplyHydroErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY, const TArray<float>& BrushWeights,
+		float Blend, const FLandscapeModePanel& Panel);
+
 	static ALandscape* FindTerrain(UWorld* World);
 	static bool TraceTerrain(const ALandscape& Terrain, const FRay& Ray, FVector& OutHit);
 	// 조각 획 동안 쓰는 트레이스: 지금 높이가 아니라 획을 시작할 때의 높이(StartHeights)에 레이를 쏜다.
