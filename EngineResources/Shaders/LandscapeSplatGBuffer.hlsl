@@ -56,7 +56,9 @@ struct GBUFFER_OUTPUT
 PS_INPUT mainVS(FVertexFactoryInput Input)
 {
     PS_INPUT Output;
-    const FVFIntermediates VF = VF_GetIntermediates(Input, World, NormalMatrix);
+    FVFIntermediates VF = VF_GetIntermediates(Input, World, NormalMatrix);
+    // [A] LOD 모핑: 다음 LOD에서 사라질 정점을 전환 거리 직전에 미리 목표 높이로 옮긴다
+    LandscapeMorph_Apply(VF.UV, VF.Color, VF.WorldPosition, VF.WorldNormal);
 
     Output.Position = mul(float4(VF.WorldPosition, 1.0f), VP);
     Output.WorldNormal = VF.WorldNormal;
