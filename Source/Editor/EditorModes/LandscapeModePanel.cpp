@@ -223,8 +223,14 @@ void FLandscapeModePanel::DrawSculptTab()
 
 	// 지금 동작하는 도구와 조작법 (나머지는 다음 단계)
 	ImGui::Indent(8.0f * EditorIcons::GetScale());
-	if (SculptTool == Sculpt || SculptTool == Smooth || SculptTool == Flatten)
-		ImGui::TextDisabled(SculptTool == Sculpt ? "LMB: raise   Shift+LMB: lower   RMB: camera" : "LMB: apply   RMB: camera");
+	if (SculptTool == Sculpt)
+		ImGui::TextDisabled("LMB: raise   Shift+LMB: lower   RMB: camera");
+	else if (SculptTool == Noise)
+		ImGui::TextDisabled("LMB: add noise   Shift+LMB: inverted   RMB: camera");
+	else if (SculptTool == Smooth || SculptTool == Flatten || SculptTool == Erosion || SculptTool == Hydro)
+		ImGui::TextDisabled("LMB: apply   RMB: camera");
+	else if (SculptTool == Mirror)
+		ImGui::TextDisabled("Set the mirror point, then press Apply");
 	else
 		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s is not implemented yet (UI only)", SculptTools[SculptTool].Label);
 	ImGui::Unindent(8.0f * EditorIcons::GetScale());
@@ -255,12 +261,9 @@ void FLandscapeModePanel::DrawPaintTab()
 {
 	ToolPalette("##PaintTools", PaintTools, PaintTool);
 
-	// 지금 동작하는 도구와 조작법 (Noise는 다음 단계)
+	// 조작법
 	ImGui::Indent(8.0f * EditorIcons::GetScale());
-	if (PaintTool <= 2)
-		ImGui::TextDisabled(PaintTool == 0 ? "LMB: paint layer   Shift+LMB: erase   RMB: camera" : "LMB: apply   RMB: camera");
-	else
-		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s is not implemented yet (UI only)", PaintTools[PaintTool].Label);
+	ImGui::TextDisabled(PaintTool == 0 ? "LMB: paint layer   Shift+LMB: erase   RMB: camera" : "LMB: apply   RMB: camera");
 	ImGui::Unindent(8.0f * EditorIcons::GetScale());
 
 	DrawBrushSections(false);
@@ -276,7 +279,7 @@ void FLandscapeModePanel::DrawPaintTab()
 		if (BeginRows("##PaintNoiseRows"))
 		{
 			ComboRow("Noise Mode", NoiseMode, RaiseLowerModes);
-			FloatRow("Noise Scale", NoiseScale, 1.0f, 512.0f);
+			FloatRow("Noise Scale", NoiseScale, 1.0f, 512.0f, "%.1f", "Larger = bigger bumps (about Scale / 4 heightmap samples each)");
 			EndRows();
 		}
 	}
@@ -398,14 +401,19 @@ void FLandscapeModePanel::DrawSculptToolSettings()
 		if (SectionHeader("Tool Settings##Noise") && BeginRows("##NoiseRows"))
 		{
 			ComboRow("Noise Mode", NoiseMode, RaiseLowerModes);
-			FloatRow("Noise Scale", NoiseScale, 1.0f, 512.0f);
+			FloatRow("Noise Scale", NoiseScale, 1.0f, 512.0f, "%.1f", "Larger = bigger bumps (about Scale / 4 heightmap samples each)");
 			EndRows();
 		}
 		break;
 	case Mirror:
+		if (!bMirrorCentered)
+		{
+			RecenterMirror();   // 처음에는 지형 가운데
+			bMirrorCentered = true;
+		}
 		if (SectionHeader("Tool Settings##Mirror") && BeginRows("##MirrorRows"))
 		{
-			RowLabel("Mirror Point");
+			RowLabel("Mirror Point", "World position of the mirror line (cm). X is used for the X operations, Y for the Y operations");
 			float Point[2] = { MirrorPointX, MirrorPointY };
 			if (ImGui::DragFloat2("##MirrorPoint", Point, 10.0f, 0.0f, 0.0f, "%.0f"))
 			{
@@ -415,10 +423,25 @@ void FLandscapeModePanel::DrawSculptToolSettings()
 			constexpr const char* Ops[] = { "-X to +X", "+X to -X", "-Y to +Y", "+Y to -Y" };
 			ComboRow("Operation", MirrorOp, Ops);
 			EndRows();
-			ImGui::Button("Recenter");
+			if (ImGui::Button("Recenter"))
+				RecenterMirror();
+			ImGui::SetItemTooltip("Move the mirror point to the landscape center");
 			ImGui::SameLine();
-			ImGui::Button("Apply");
-			NotImplementedTooltip();
+			const bool bCanEdit = GEditor && GEditor->GetEditorWorld() && !GEditor->IsPlaying();
+			ImGui::BeginDisabled(!bCanEdit);
+			ImGui::PushStyleColor(ImGuiCol_Button, AccentColor());
+			const bool bApply = ImGui::Button("Apply");
+			ImGui::PopStyleColor();
+			ImGui::EndDisabled();
+			ImGui::SetItemTooltip(bCanEdit ? "Copy one side of the mirror line onto the other (Ctrl+Z to undo)" : "Stop Play first");
+			if (bApply)
+				ApplyMirror();
+			if (!SculptStatus.empty())
+			{
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextColored(bSculptStatusError ? ImVec4(0.95f, 0.45f, 0.4f, 1.0f) : ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", SculptStatus.c_str());
+				ImGui::PopTextWrapPos();
+			}
 		}
 		break;
 	case Copy:
@@ -440,6 +463,24 @@ void FLandscapeModePanel::DrawSculptToolSettings()
 		break;
 	default:
 		break;
+	}
+}
+
+void FLandscapeModePanel::ApplyMirror()
+{
+	FString Message;
+	const bool bOk = FLandscapeEdMode::ApplyMirror(GEditor->GetEditorWorld(), MirrorPointX, MirrorPointY, MirrorOp, &GEditor->GetUndoHistory(), Message);
+	SculptStatus = Message;
+	bSculptStatusError = !bOk;
+}
+
+void FLandscapeModePanel::RecenterMirror()
+{
+	float X = 0.0f, Y = 0.0f;
+	if (GEditor && FLandscapeEdMode::GetLandscapeCenterCm(GEditor->GetEditorWorld(), X, Y))
+	{
+		MirrorPointX = X;
+		MirrorPointY = Y;
 	}
 }
 

@@ -417,6 +417,14 @@ void FSkeletalMeshEditor::OpenPhysicsAssetEditor()
 	EditorManager.OpenPhysicsAssetEditor(GetAssetPath(), Mesh);
 }
 
+void FSkeletalMeshEditor::OpenAnimationAsset(const FString& InAssetPath)
+{
+	if (!InAssetPath.empty())
+	{
+		EditorManager.OpenEditor(InAssetPath);
+	}
+}
+
 void FSkeletalMeshEditor::PushPoseUndo()
 {
 	if (!MeshComponent || !Mesh) return;

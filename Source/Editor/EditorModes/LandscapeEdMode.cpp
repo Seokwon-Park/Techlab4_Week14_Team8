@@ -24,7 +24,55 @@
 
 namespace
 {
-	enum ESculptTool : int { Sculpt = 0, Smooth = 2, Flatten = 3 };
+	// LandscapeModePanel의 SculptTools 순서
+	enum ESculptTool : int { Sculpt = 0, Smooth = 2, Flatten = 3, Erosion = 5, Hydro = 6, Noise = 7 };
+
+	// 위치에 따라 정해지는 값 노이즈 (0~1). 같은 자리는 늘 같은 값이라, 누르고 있어도 무늬가 흔들리지 않고 점점 깊어진다 (UE Noise 도구와 같다)
+	float HashCell(int32 X, int32 Y)
+	{
+		uint32 H = static_cast<uint32>(X) * 374761393u + static_cast<uint32>(Y) * 668265263u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		H ^= H >> 16;
+		return static_cast<float>(H & 0xFFFFFFu) / 16777215.0f;
+	}
+
+	float ValueNoise(float X, float Y)
+	{
+		const float FX = std::floor(X), FY = std::floor(Y);
+		const int32 IX = static_cast<int32>(FX), IY = static_cast<int32>(FY);
+		float TX = X - FX, TY = Y - FY;
+		TX = TX * TX * (3.0f - 2.0f * TX);
+		TY = TY * TY * (3.0f - 2.0f * TY);
+		const float A = HashCell(IX, IY), B = HashCell(IX + 1, IY);
+		const float C = HashCell(IX, IY + 1), D = HashCell(IX + 1, IY + 1);
+		const float Bottom = A + (B - A) * TX;
+		const float Top = C + (D - C) * TX;
+		return Bottom + (Top - Bottom) * TY;
+	}
+
+	// 그리드 좌표의 노이즈. Scale이 클수록 혹이 크다 (기본 128 → 혹 하나가 샘플 약 32칸).
+	// 결과: Mode 0 Both = -1~1, 1 Raise = 0~1, 2 Lower = -1~0
+	float TerrainNoise(float GridX, float GridY, float Scale, int32 Mode)
+	{
+		const float Wavelength = std::max(Scale * 0.25f, 1.0f);
+		float X = GridX / Wavelength, Y = GridY / Wavelength;
+		float Sum = 0.0f, Amplitude = 0.5f, Total = 0.0f;
+		for (int32 Octave = 0; Octave < 3; ++Octave)   // 큰 혹 + 잔 혹
+		{
+			Sum += ValueNoise(X + Octave * 17.31f, Y - Octave * 9.73f) * Amplitude;
+			Total += Amplitude;
+			X *= 2.0f;
+			Y *= 2.0f;
+			Amplitude *= 0.5f;
+		}
+		const float Signed = std::clamp((Sum / Total) * 2.0f - 1.0f, -1.0f, 1.0f);
+		switch (Mode)
+		{
+		case 1: return (Signed + 1.0f) * 0.5f;
+		case 2: return (Signed - 1.0f) * 0.5f;
+		default: return Signed;
+		}
+	}
 
 	// 브러시 중심에서의 거리 비율(0 = 중심, 1 = 가장자리)에 대한 세기 (0~1).
 	// FalloffFraction만큼 바깥 띠에서 줄어들고, 그 안쪽은 1이다. UE 브러시 감쇠 모양 4가지.
@@ -95,12 +143,15 @@ namespace
 		{
 		case Smooth: return "Landscape Smooth";
 		case Flatten: return "Landscape Flatten";
+		case Erosion: return "Landscape Erosion";
+		case Hydro: return "Landscape Hydro Erosion";
+		case Noise: return "Landscape Noise";
 		default: return "Landscape Sculpt";
 		}
 	}
 
 	// Paint 탭 도구 (LandscapeModePanel의 PaintTools 순서)
-	enum EPaintTool : int { PaintBrush = 0, PaintSmooth = 1, PaintFlatten = 2 };
+	enum EPaintTool : int { PaintBrush = 0, PaintSmooth = 1, PaintFlatten = 2, PaintNoise = 3 };
 
 	const char* PaintDescription(int32 Tool)
 	{
@@ -108,6 +159,7 @@ namespace
 		{
 		case PaintSmooth: return "Landscape Paint Smooth";
 		case PaintFlatten: return "Landscape Paint Flatten";
+		case PaintNoise: return "Landscape Paint Noise";
 		default: return "Landscape Paint";
 		}
 	}
@@ -668,6 +720,13 @@ void FLandscapeEdMode::ApplyPaintStroke(ALandscape& Terrain, const FVector& Hit,
 				for (int32 C = 0; C < 4; ++C)
 					W[C] += (FlattenWeights[C] - W[C]) * Amount;
 				break;
+			case PaintNoise:
+			{
+				// 고른 레이어를 노이즈 무늬대로 올리고 내린다 (픽셀 가운데의 그리드 좌표로 샘플해 해상도와 상관없이 같은 무늬)
+				const float N = TerrainNoise((X + 0.5f) / PixelsPerCellX, (Y + 0.5f) / PixelsPerCellY, Panel.GetNoiseScale(), Panel.GetNoiseMode());
+				SetLayerWeight(W, PaintLayer, W[PaintLayer] + N * Amount);
+				break;
+			}
 			default:
 				break;
 			}
@@ -720,7 +779,25 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 	const float SculptRaw = Strength * Radius * RawPerMeter * DeltaTime * (bInvert ? -1.0f : 1.0f);
 	const float Blend = std::clamp(Strength * DeltaTime * 8.0f, 0.0f, 1.0f);
 
-	for (int32 Y = MinY; Y <= MaxY; ++Y)
+	if (Tool == Erosion || Tool == Hydro)
+	{
+		// 시뮬레이션은 이웃 칸끼리 주고받아서 칸마다 따로 계산할 수 없다. 브러시 세기만 먼저 구해 넘긴다
+		TArray<float> BrushWeights;
+		BrushWeights.SetNum((MaxX - MinX + 1) * (MaxY - MinY + 1));
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+			for (int32 X = MinX; X <= MaxX; ++X)
+			{
+				const float DX = (X - CenterGrid.X) * Cell;
+				const float DY = (Y - CenterGrid.Y) * Cell;
+				BrushWeights[(Y - MinY) * (MaxX - MinX + 1) + (X - MinX)] =
+					BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+			}
+		if (Tool == Erosion)
+			ApplyErosion(Coords, MinX, MinY, MaxX, MaxY, BrushWeights, Blend, Panel);
+		else
+			ApplyHydroErosion(Coords, MinX, MinY, MaxX, MaxY, BrushWeights, Blend, Panel);
+	}
+	else for (int32 Y = MinY; Y <= MaxY; ++Y)
 	{
 		for (int32 X = MinX; X <= MaxX; ++X)
 		{
@@ -758,6 +835,10 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 				H += Diff * Blend * Weight;
 				break;
 			}
+			case Noise:
+				// Sculpt 속도의 절반 × 노이즈. Shift면 무늬를 뒤집는다
+				H += TerrainNoise(static_cast<float>(X), static_cast<float>(Y), Panel.GetNoiseScale(), Panel.GetNoiseMode()) * SculptRaw * 0.5f * Weight;
+				break;
 			default:
 				break;
 			}
@@ -787,6 +868,268 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 		TouchedMinX = std::min(TouchedMinX, MinX); TouchedMinY = std::min(TouchedMinY, MinY);
 		TouchedMaxX = std::max(TouchedMaxX, MaxX); TouchedMaxY = std::max(TouchedMaxY, MaxY);
 	}
+}
+
+namespace
+{
+	// 8방향 이웃 (대각선은 거리 √2라 기울기를 그만큼 나눠 본다)
+	constexpr int32 NeighborX[8] = { -1, 0, 1, -1, 1, -1, 0, 1 };
+	constexpr int32 NeighborY[8] = { -1, -1, -1, 0, 0, 1, 1, 1 };
+	constexpr float NeighborDistance[8] = { 1.41421356f, 1.0f, 1.41421356f, 1.0f, 1.0f, 1.41421356f, 1.0f, 1.41421356f };
+}
+
+void FLandscapeEdMode::ApplyErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+	const TArray<float>& BrushWeights, float Blend, const FLandscapeModePanel& Panel)
+{
+	// 열 침식 (UE Erosion): 이웃보다 Threshold 넘게 높은 칸은 넘는 만큼의 절반을 가장 낮은 이웃으로 흘려보낸다.
+	// 가파른 비탈이 무너져 Threshold 기울기로 눕는다. 한 번에 옮기는 양은 Surface Thickness로 제한한다.
+	const FLandscapeModePanel::FErosionSettings Settings = Panel.GetErosion();
+	const int32 Width = MaxX - MinX + 1;
+	const int32 Height = MaxY - MinY + 1;
+	if (Width < 2 || Height < 2)
+		return;
+
+	TArray<float> Local;
+	TArray<float> NoiseFactor;   // 칸마다 옮기는 양에 곱한다 (0~1). 침식이 고르지 않고 결이 생긴다
+	Local.SetNum(Width * Height);
+	NoiseFactor.SetNum(Width * Height);
+	for (int32 Y = 0; Y < Height; ++Y)
+		for (int32 X = 0; X < Width; ++X)
+		{
+			Local[Y * Width + X] = WorkHeights[Coords.SampleIndex(MinX + X, MinY + Y)];
+			NoiseFactor[Y * Width + X] = 0.5f + 0.5f * TerrainNoise(static_cast<float>(MinX + X), static_cast<float>(MinY + Y), Settings.NoiseScale, 0);
+		}
+
+	const float Threshold = static_cast<float>(std::max(Settings.Threshold, 0));
+	const float MaxMove = std::max(Settings.SurfaceThickness, 1) / 16.0f;
+	const bool bRemove = Settings.NoiseMode != 1;   // Raise면 쌓기만
+	const bool bDeposit = Settings.NoiseMode != 2;  // Lower면 깎기만
+	for (int32 Iteration = 0; Iteration < std::clamp(Settings.Iterations, 1, 300); ++Iteration)
+	{
+		for (int32 Y = 0; Y < Height; ++Y)
+			for (int32 X = 0; X < Width; ++X)
+			{
+				const int32 Index = Y * Width + X;
+				if (BrushWeights[Index] <= 0.0f)
+					continue;
+				int32 Lowest = -1;
+				float LowestDrop = Threshold;
+				for (int32 N = 0; N < 8; ++N)
+				{
+					const int32 NX = X + NeighborX[N], NY = Y + NeighborY[N];
+					if (NX < 0 || NY < 0 || NX >= Width || NY >= Height)
+						continue;
+					const float Drop = (Local[Index] - Local[NY * Width + NX]) / NeighborDistance[N];
+					if (Drop > LowestDrop)
+					{
+						LowestDrop = Drop;
+						Lowest = NY * Width + NX;
+					}
+				}
+				if (Lowest < 0)
+					continue;
+				const float Move = std::min((LowestDrop - Threshold) * 0.5f, MaxMove) * NoiseFactor[Index];
+				if (bRemove)
+					Local[Index] -= Move;
+				if (bDeposit)
+					Local[Lowest] += Move;
+			}
+	}
+
+	for (int32 Y = 0; Y < Height; ++Y)
+		for (int32 X = 0; X < Width; ++X)
+		{
+			float& H = WorkHeights[Coords.SampleIndex(MinX + X, MinY + Y)];
+			H = std::clamp(H + (Local[Y * Width + X] - H) * Blend * BrushWeights[Y * Width + X], 0.0f, 65535.0f);
+		}
+}
+
+void FLandscapeEdMode::ApplyHydroErosion(const FLandscapeCoordinates& Coords, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY,
+	const TArray<float>& BrushWeights, float Blend, const FLandscapeModePanel& Panel)
+{
+	// 물 침식 (UE Hydro Erosion을 줄인 격자 모델). 반복마다
+	//   1) 물이 땅을 녹여 퇴적물로 싣는다 (싣는 양 = 물 × Sediment Capacity까지)
+	//   2) 물과 퇴적물이 (땅 + 물) 높이가 낮은 이웃으로 흐른다
+	//   3) 물이 증발하고, 실을 수 있는 양을 넘는 퇴적물은 그 자리에 쌓인다
+	// 그래서 비탈 위는 파이고 골짜기·비탈 아래에 흙이 쌓인다.
+	const FLandscapeModePanel::FHydroSettings Settings = Panel.GetHydro();
+	const int32 Width = MaxX - MinX + 1;
+	const int32 Height = MaxY - MinY + 1;
+	if (Width < 2 || Height < 2)
+		return;
+	const int32 Count = Width * Height;
+
+	TArray<float> Ground, Water, Sediment, DeltaWater, DeltaSediment;
+	Ground.SetNum(Count);
+	Water.SetNum(Count);
+	Sediment.SetNum(Count);
+	DeltaWater.SetNum(Count);
+	DeltaSediment.SetNum(Count);
+	const float Rain = static_cast<float>(std::max(Settings.RainAmount, 1));
+	for (int32 Y = 0; Y < Height; ++Y)
+		for (int32 X = 0; X < Width; ++X)
+		{
+			const int32 Index = Y * Width + X;
+			Ground[Index] = WorkHeights[Coords.SampleIndex(MinX + X, MinY + Y)];
+			Water[Index] = Rain * (Settings.InitialRain == 1 ? BrushWeights[Index] : 1.0f);
+			Sediment[Index] = 0.0f;
+		}
+
+	constexpr float DissolveRate = 0.02f;   // 반복마다 물 양에 대해 녹이는 비율
+	constexpr float Evaporation = 0.04f;
+	const float Capacity = std::clamp(Settings.SedimentCapacity, 0.01f, 1.0f);
+	for (int32 Iteration = 0; Iteration < std::clamp(Settings.Iterations, 1, 300); ++Iteration)
+	{
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float Dissolve = std::min(DissolveRate * Water[Index], std::max(0.0f, Capacity * Water[Index] - Sediment[Index]));
+			Ground[Index] -= Dissolve;
+			Sediment[Index] += Dissolve;
+			DeltaWater[Index] = 0.0f;
+			DeltaSediment[Index] = 0.0f;
+		}
+
+		for (int32 Y = 0; Y < Height; ++Y)
+			for (int32 X = 0; X < Width; ++X)
+			{
+				const int32 Index = Y * Width + X;
+				if (Water[Index] <= 1e-4f)
+					continue;
+				const float Level = Ground[Index] + Water[Index];
+				float Diffs[8] = {};
+				int32 Lower[8] = {};
+				int32 LowerCount = 0;
+				float DiffSum = 0.0f;
+				for (int32 N = 0; N < 8; ++N)
+				{
+					const int32 NX = X + NeighborX[N], NY = Y + NeighborY[N];
+					if (NX < 0 || NY < 0 || NX >= Width || NY >= Height)
+						continue;
+					const int32 NIndex = NY * Width + NX;
+					const float Diff = Level - (Ground[NIndex] + Water[NIndex]);
+					if (Diff > 0.0f)
+					{
+						Diffs[LowerCount] = Diff;
+						Lower[LowerCount++] = NIndex;
+						DiffSum += Diff;
+					}
+				}
+				if (LowerCount == 0)
+					continue;
+				// 자기와 낮은 이웃들의 평균 수면까지만 내보낸다 (넘치게 보내면 출렁인다)
+				const float MoveWater = std::min(Water[Index], DiffSum / (LowerCount + 1));
+				const float MoveSediment = Sediment[Index] * (MoveWater / Water[Index]);
+				for (int32 L = 0; L < LowerCount; ++L)
+				{
+					const float Share = Diffs[L] / DiffSum;
+					DeltaWater[Lower[L]] += MoveWater * Share;
+					DeltaSediment[Lower[L]] += MoveSediment * Share;
+				}
+				DeltaWater[Index] -= MoveWater;
+				DeltaSediment[Index] -= MoveSediment;
+			}
+
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Water[Index] = std::max(0.0f, Water[Index] + DeltaWater[Index]) * (1.0f - Evaporation);
+			Sediment[Index] = std::max(0.0f, Sediment[Index] + DeltaSediment[Index]);
+			const float Excess = Sediment[Index] - Capacity * Water[Index];
+			if (Excess > 0.0f)
+			{
+				Ground[Index] += Excess;
+				Sediment[Index] -= Excess;
+			}
+		}
+	}
+
+	for (int32 Y = 0; Y < Height; ++Y)
+		for (int32 X = 0; X < Width; ++X)
+		{
+			const int32 Index = Y * Width + X;
+			float& H = WorkHeights[Coords.SampleIndex(MinX + X, MinY + Y)];
+			const float Result = Ground[Index] + Sediment[Index];   // 남은 퇴적물은 마지막에 그 자리에 내려놓는다
+			H = std::clamp(H + (Result - H) * Blend * BrushWeights[Index], 0.0f, 65535.0f);
+		}
+}
+
+bool FLandscapeEdMode::GetLandscapeCenterCm(UWorld* World, float& OutXCm, float& OutYCm)
+{
+	const ALandscape* Terrain = FindTerrain(World);
+	if (!Terrain)
+		return false;
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
+	const float Cell = Coords.GetWorldCellSize();
+	OutXCm = (Coords.Origin.X + (Coords.SizeX - 1) * Cell * 0.5f) / CmToWorld;
+	OutYCm = (Coords.Origin.Y + (Coords.SizeY - 1) * Cell * 0.5f) / CmToWorld;
+	return true;
+}
+
+bool FLandscapeEdMode::ApplyMirror(UWorld* World, float PointXCm, float PointYCm, int32 Op, FEditorUndoHistory* History, FString& OutMessage)
+{
+	ALandscape* Terrain = FindTerrain(World);
+	if (!Terrain)
+	{
+		OutMessage = "No landscape in this level";
+		return false;
+	}
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
+	const FVector2 MirrorGrid = Coords.WorldToGrid(FVector(PointXCm * CmToWorld, PointYCm * CmToWorld, 0.0f));
+	const bool bAlongX = Op == 0 || Op == 1;
+	const bool bToPositive = Op == 0 || Op == 2;   // -X → +X: 음수 쪽을 원본으로 양수 쪽을 덮는다
+	const float Mirror = bAlongX ? MirrorGrid.X : MirrorGrid.Y;
+	const int32 AxisSize = bAlongX ? Coords.SizeX : Coords.SizeY;
+
+	const TArray<uint16> Before = Terrain->GetHeights();
+	TArray<uint16>& Heights = Terrain->GetMutableHeights();
+	int32 MinChanged = INT32_MAX, MaxChanged = -1;
+	for (int32 Y = 0; Y < Coords.SizeY; ++Y)
+		for (int32 X = 0; X < Coords.SizeX; ++X)
+		{
+			const int32 C = bAlongX ? X : Y;
+			if (bToPositive ? C <= Mirror : C >= Mirror)
+				continue;
+			const float Source = 2.0f * Mirror - C;   // 기준선 건너편의 같은 거리
+			if (Source < 0.0f || Source > AxisSize - 1)
+				continue;   // 건너편이 지형 밖
+			const int32 S0 = std::min(static_cast<int32>(Source), AxisSize - 2);
+			const float F = Source - S0;
+			const uint16 A = Before[bAlongX ? Coords.SampleIndex(S0, Y) : Coords.SampleIndex(X, S0)];
+			const uint16 B = Before[bAlongX ? Coords.SampleIndex(S0 + 1, Y) : Coords.SampleIndex(X, S0 + 1)];
+			Heights[Coords.SampleIndex(X, Y)] = static_cast<uint16>(std::clamp(std::lround(A + (B - A) * F), 0L, 65535L));
+			MinChanged = std::min(MinChanged, C);
+			MaxChanged = std::max(MaxChanged, C);
+		}
+	if (MaxChanged < 0)
+	{
+		OutMessage = "Nothing to mirror: the mirror point is outside the landscape";
+		return false;
+	}
+
+	const int32 MinX = bAlongX ? MinChanged : 0;
+	const int32 MaxX = bAlongX ? MaxChanged : Coords.SizeX - 1;
+	const int32 MinY = bAlongX ? 0 : MinChanged;
+	const int32 MaxY = bAlongX ? Coords.SizeY - 1 : MaxChanged;
+	Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+	Terrain->MarkHeightsModified();
+	Terrain->OnHeightEditFinished();
+	RequestNavigationRebuild(*Terrain, MinX, MinY, MaxX, MaxY);
+
+	if (History && History->CanRecord())
+	{
+		TArray<uint16> RegionBefore, RegionAfter;
+		RegionBefore.Reserve((MaxX - MinX + 1) * (MaxY - MinY + 1));
+		RegionAfter.Reserve((MaxX - MinX + 1) * (MaxY - MinY + 1));
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+			for (int32 X = MinX; X <= MaxX; ++X)
+			{
+				RegionBefore.Add(Before[Coords.SampleIndex(X, Y)]);
+				RegionAfter.Add(Heights[Coords.SampleIndex(X, Y)]);
+			}
+		History->Push(MakeUnique<FLandscapeHeightUndoCommand>(FName(Terrain->GetName()), MinX, MinY, MaxX, MaxY,
+			std::move(RegionBefore), std::move(RegionAfter), "Landscape Mirror"));
+	}
+	OutMessage = std::format("Mirrored {} {} of heights", MaxChanged - MinChanged + 1, bAlongX ? "columns" : "rows");
+	return true;
 }
 
 void FLandscapeEdMode::RequestNavigationRebuild(const ALandscape& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
@@ -850,8 +1193,9 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	const bool bBrushTab = bSculptTab || bPaintTab;
 	const int32 Tool = Panel.GetSculptTool();
 	const int32 PaintTool = Panel.GetPaintTool();
-	const bool bToolImplemented = (bSculptTab && (Tool == Sculpt || Tool == Smooth || Tool == Flatten))
-		|| (bPaintTab && (PaintTool == PaintBrush || PaintTool == PaintSmooth || PaintTool == PaintFlatten));
+	const bool bToolImplemented =
+		(bSculptTab && (Tool == Sculpt || Tool == Smooth || Tool == Flatten || Tool == Erosion || Tool == Hydro || Tool == Noise))
+		|| (bPaintTab && (PaintTool == PaintBrush || PaintTool == PaintSmooth || PaintTool == PaintFlatten || PaintTool == PaintNoise));
 
 	if (bHit && bBrushTab)
 	{
