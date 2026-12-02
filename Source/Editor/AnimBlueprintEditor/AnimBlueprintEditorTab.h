@@ -16,6 +16,7 @@ public:
 private:
     void BeforeRender() override;
     void BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2& Size) override;
+    void DrawToolbar();
 
     FAnimBlueprintEditor& Editor;
     mutable FString DisplayName;
