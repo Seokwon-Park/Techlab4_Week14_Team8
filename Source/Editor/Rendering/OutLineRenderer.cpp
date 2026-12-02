@@ -121,29 +121,37 @@ void FOutlineRenderer::OnRender(const FOutline& InOutline, const FMatrix& InView
 	RenderCommand::SetDepthStencilState(EDepthStencilState::Default);
 }
 
-// 지형 아웃라인. LOD0·모서리 마스크 없는 패턴으로 모든 청크를 그린다.
+// 지형 아웃라인. 청크마다 화면과 같은 LOD·모서리 마스크 구간으로 그려 실루엣을 화면 지형에 맞춘다.
+// 같은 Stitching 인덱스를 쓰므로 LOD가 다른 청크 사이에도 틈이 없다.
 // 청크마다 마스크/외곽선을 번갈아 그리면 옆 청크가 아직 스텐실에 없어서 청크 경계에 선이 생긴다.
 // 그래서 모든 청크의 마스크 패스를 먼저 끝내고 외곽선 패스를 그린다
 void FOutlineRenderer::RenderTerrain(const ALandscape& Terrain, const FMatrix& World, const FMatrix& InViewProj, const FViewportSettings& Viewport)
 {
-	const FLandscapeIndexRange Range = Terrain.GetIndexRange(0, 0);
-	if (Range.Count == 0)
-		return;
-
 	const FMatrix NormalMatrix = World.Inverse().GetTransposed();
 	const float ViewportWidth = static_cast<float>(Viewport.Width);
 	const float ViewportHeight = static_cast<float>(Viewport.Height);
-	const FOutlineData MaskConst = { World, NormalMatrix, InViewProj, FVector4(ViewportWidth, ViewportHeight, 0.0f, 0.0f) };
-	const FOutlineData OutlineConst = { World, NormalMatrix, InViewProj, FVector4(ViewportWidth, ViewportHeight, 2.0f, 0.0f) };
+	// w = 1: 셰이더가 LOD 모핑을 적용한다. 모핑 상수(b4)는 지형 머티리얼이 읽혀 있을 때만 묶을 수 있다
+	const FLandscapeMaterial& TerrainMaterial = Terrain.GetTerrainMaterial();
+	const float MorphFlag = TerrainMaterial.IsLoaded() ? 1.0f : 0.0f;
+	const FOutlineData MaskConst = { World, NormalMatrix, InViewProj, FVector4(ViewportWidth, ViewportHeight, 0.0f, MorphFlag) };
+	const FOutlineData OutlineConst = { World, NormalMatrix, InViewProj, FVector4(ViewportWidth, ViewportHeight, 2.0f, MorphFlag) };
 
 	RenderCommand::BindConstantBuffer(0, ConstantBuffer.get(), EShaderBindFlagBits::Vertex);
 
 	auto DrawChunks = [&]()
 	{
-		for (const FLandscapeChunk& Chunk : Terrain.GetChunks())
+		const TArray<FLandscapeChunk>& Chunks = Terrain.GetChunks();
+		for (int32 ChunkIndex = 0; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 		{
+			const FLandscapeChunk& Chunk = Chunks[ChunkIndex];
 			if (!Chunk.VertexFactory.IsValid())
 				continue;
+			const int32 LOD = Terrain.GetChunkLOD(ChunkIndex);
+			const FLandscapeIndexRange Range = Terrain.GetIndexRange(LOD, Terrain.ComputeEdgeMask(ChunkIndex));
+			if (Range.Count == 0)
+				continue;
+			if (MorphFlag > 0.5f)
+				TerrainMaterial.BindMorphConstants(LOD);   // 청크마다 LOD가 달라 모핑 대상 정점도 다르다
 			RenderCommand::BindVertexBuffer(Chunk.VertexFactory.GetVertexBuffer());
 			RenderCommand::BindIndexBuffer(Chunk.VertexFactory.GetIndexBuffer());
 			RenderCommand::DrawIndexed(Range.Count, Range.Start);

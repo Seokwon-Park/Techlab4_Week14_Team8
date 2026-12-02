@@ -2,6 +2,7 @@
 #include "Editor/EditorModes/LandscapeModePanel.h"
 
 #include "Editor/EditorModes/LandscapeEdMode.h"
+#include "Editor/Details/PropertyEditor.h"
 #include "Editor/HitoriEd/Editor.h"
 #include "Editor/HitoriEd/EditorEngine.h"
 #include "Editor/HitoriEd/LevelUndoHistory.h"
@@ -231,12 +232,14 @@ void FLandscapeModePanel::DrawSculptTab()
 		ImGui::TextDisabled("LMB: apply   RMB: camera");
 	else if (SculptTool == Mirror)
 		ImGui::TextDisabled("Set the mirror point, then press Apply");
+	else if (SculptTool == Ramp)
+		ImGui::TextDisabled("LMB: place the start, then the end point. Then press Add Ramp");
 	else
 		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s is not implemented yet (UI only)", SculptTools[SculptTool].Label);
 	ImGui::Unindent(8.0f * EditorIcons::GetScale());
 
-	// Visibility·Mirror·Copy·Select는 UE에서도 일반 브러시 설정을 쓰지 않거나 적게 쓴다
-	const bool bUsesBrush = SculptTool != Mirror;
+	// Visibility·Mirror·Copy·Select는 UE에서도 일반 브러시 설정을 쓰지 않거나 적게 쓴다. Ramp는 폭·감쇠를 따로 쓴다
+	const bool bUsesBrush = SculptTool != Mirror && SculptTool != Ramp;
 	if (bUsesBrush)
 		DrawBrushSections(SculptTool == Sculpt);
 	DrawSculptToolSettings();
@@ -312,6 +315,30 @@ void FLandscapeModePanel::DrawBrushSections(bool bShowClay)
 		IconChoice("##BrushType", BrushTypeIcons, BrushTypeTips, Brush.BrushType);
 		RowLabel("Brush Falloff");
 		IconChoice("##BrushFalloffType", FalloffIcons, FalloffTips, Brush.FalloffType);
+		if (Brush.BrushType == 1 || Brush.BrushType == 2)
+		{
+			// UE Alpha·Pattern 브러시: 텍스처 밝기만큼 세기를 곱한다
+			static const std::vector<std::string> ImageExtensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" };
+			RowLabel("Texture", "Grayscale image under Content/Terrain/Brushes (white = full strength)");
+			FPropertyEditor::DrawFilePathCombo("##AlphaTexture", ImageExtensions, "Terrain/Brushes", true, Brush.AlphaTexture);
+			constexpr const char* Channels[] = { "Red", "Green", "Blue", "Alpha" };
+			ComboRow("Texture Channel", Brush.AlphaChannel, Channels);
+			if (Brush.BrushType == 1)
+			{
+				CheckRow("Auto-Rotate", Brush.bAlphaAutoRotate, "Turn the stamp to follow the stroke direction");
+				FloatRow("Brush Rotation", Brush.AlphaRotation, -180.0f, 180.0f, "%.0f deg");
+			}
+			else
+			{
+				FloatRow("Texture Size", Brush.PatternScale, 100.0f, 65536.0f, "%.0f cm", "World size of one pattern tile");
+				FloatRow("Texture Rotation", Brush.AlphaRotation, -180.0f, 180.0f, "%.0f deg");
+			}
+		}
+		else if (Brush.BrushType == 3)
+		{
+			RowLabel("Component");
+			ImGui::TextDisabled("Not implemented yet: works like Circle");
+		}
 		EndRows();
 	}
 
@@ -369,10 +396,34 @@ void FLandscapeModePanel::DrawSculptToolSettings()
 			FloatRow("Ramp Width", RampWidth, 100.0f, 20000.0f, "%.0f cm");
 			FloatRow("Side Falloff", RampSideFalloff, 0.0f, 1.0f, "%.2f");
 			EndRows();
-			ImGui::Button("Add Ramp");
-			NotImplementedTooltip();
+			FLandscapeEdMode& EdMode = GEditor->GetLandscapeEdMode();
+			const bool bCanEdit = GEditor->GetEditorWorld() && !GEditor->IsPlaying();
+			ImGui::BeginDisabled(!bCanEdit || EdMode.GetRampPointCount() < 2);
+			ImGui::PushStyleColor(ImGuiCol_Button, AccentColor());
+			const bool bAdd = ImGui::Button("Add Ramp");
+			ImGui::PopStyleColor();
+			ImGui::EndDisabled();
+			ImGui::SetItemTooltip("Build a straight slope between the two points (Ctrl+Z to undo)");
 			ImGui::SameLine();
-			ImGui::Button("Reset");
+			if (ImGui::Button("Reset"))
+			{
+				EdMode.ResetRamp();
+				SculptStatus.clear();
+			}
+			ImGui::SameLine();
+			ImGui::TextDisabled("%d / 2 points", EdMode.GetRampPointCount());
+			if (bAdd)
+			{
+				FString Message;
+				bSculptStatusError = !EdMode.ApplyRamp(GEditor->GetEditorWorld(), RampWidth, RampSideFalloff, Message);
+				SculptStatus = Message;
+			}
+			if (!SculptStatus.empty())
+			{
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextColored(bSculptStatusError ? ImVec4(0.95f, 0.45f, 0.4f, 1.0f) : ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", SculptStatus.c_str());
+				ImGui::PopTextWrapPos();
+			}
 		}
 		break;
 	case Erosion:
