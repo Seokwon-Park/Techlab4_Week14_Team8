@@ -26,6 +26,7 @@ private:
 		Panel_AssetDetails,
 		Panel_Details,
 		Panel_PreviewSettings,
+		Panel_AssetBrowser,
 	};
 
 	void BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2& Size);
