@@ -46,6 +46,8 @@ FLevelEditorTab::FLevelEditorTab()
 
 void FLevelEditorTab::DrawMenuBar()
 {
+	constexpr float MenuWidth = 200.0f;
+
 	////////////////////////////////////////////////////////////
 	// File 탭
 	////////////////////////////////////////////////////////////
@@ -150,25 +152,34 @@ void FLevelEditorTab::DrawMenuBar()
 		ImGui::EndMenu();
 	}
 
-
-
 	////////////////////////////////////////////////////////////
 	// Build 탭
 	////////////////////////////////////////////////////////////
 
+	ImGui::SetNextWindowSizeConstraints(ImVec2(MenuWidth, 0.0f), ImVec2(MenuWidth, FLT_MAX));
 	if (ImGui::BeginMenu("Build"))
 	{
-		const bool bCanPackage = !IsPackaging || !IsPackaging();
-		if (ImGui::MenuItem("Package Game (Release)", nullptr, false, bCanPackage)) { OnPackageGame.Broadcast(); }
-
-		ImGui::Separator();
-
+		ImGui::SeparatorText("NAVIGATION");
 		UWorld* World = GEditor ? GEditor->GetEditorWorld() : nullptr;
 		FNavigationSubsystem* Navigation = World ? World->GetSubsystem<FNavigationSubsystem>() : nullptr;
-		if (ImGui::MenuItem("Build Navigation", nullptr, false, Navigation != nullptr))
+		if (ImGui::MenuItem("Build Paths", nullptr, false, Navigation != nullptr))
 		{
 			Navigation->BuildNavigation();
 		}
+
+		ImGui::EndMenu();
+	}
+
+	////////////////////////////////////////////////////////////
+	// Platforms 탭
+	////////////////////////////////////////////////////////////
+
+	ImGui::SetNextWindowSizeConstraints(ImVec2(MenuWidth, 0.0f), ImVec2(MenuWidth, FLT_MAX));
+	if (ImGui::BeginMenu("Platforms"))
+	{
+		ImGui::SeparatorText("Package Project");
+		const bool bCanPackage = !IsPackaging || !IsPackaging();
+		if (ImGui::MenuItem("Package Game (Release)", nullptr, false, bCanPackage)) { OnPackageGame.Broadcast(); }
 
 		ImGui::EndMenu();
 	}
