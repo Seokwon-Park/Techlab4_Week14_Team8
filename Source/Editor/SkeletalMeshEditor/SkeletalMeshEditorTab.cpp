@@ -9,11 +9,35 @@
 #include "Panels/SkeletalMeshDetailsPanel.h"
 #include "Panels/SkeletalMeshSettingsPanel.h"
 #include "Panels/BoneHierarchyPanel.h"
+#include "Editor/AnimSequenceEditor/Panels/AnimBrowserPanels.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Render/SkeletalMesh.h"
 
 namespace
 {
+	// 이 메시를 미리보기 메시로 쓰는 애니메이션 목록. 더블클릭하면 애니메이션 에디터를 연다.
+	class FSkeletalMeshAssetBrowserPanel final : public FSkeletalMeshEditorPanel
+	{
+	public:
+		explicit FSkeletalMeshAssetBrowserPanel(FSkeletalMeshEditor& InEditor)
+			: FSkeletalMeshEditorPanel(InEditor, "Asset Browser")
+		{
+		}
+
+	protected:
+		void DrawContent() override
+		{
+			FString OpenedPath;
+			if (BrowserView.Draw(Editor.GetAssetPath(), FString(), false, OpenedPath))
+			{
+				Editor.OpenAnimationAsset(OpenedPath);
+			}
+		}
+
+	private:
+		FAnimAssetBrowserView BrowserView;
+	};
+
 	// 툴바 버튼 묶음 사이의 세로 구분선
 	void ToolbarSeparator()
 	{
@@ -44,6 +68,7 @@ FSkeletalMeshEditorTab::FSkeletalMeshEditorTab(FSkeletalMeshEditor& InEditor)
 	Panels.Add(MakeUnique<FSkeletalMeshInfoPanel>(InEditor));
 	Panels.Add(MakeUnique<FSkeletalMeshDetailsPanel>(InEditor));
 	Panels.Add(MakeUnique<FSkeletalMeshSettingsPanel>(InEditor));
+	Panels.Add(MakeUnique<FSkeletalMeshAssetBrowserPanel>(InEditor));
 	for (auto& Panel : Panels)
 	{
 		Panel->SetDockClass(PanelClassId);
@@ -101,6 +126,7 @@ void FSkeletalMeshEditorTab::BuildDefaultLayout(ImGuiID InDockSpaceId, const ImV
 	const ImGuiID ToolsId = ImGui::DockBuilderSplitNode(ViewportId, ImGuiDir_Left, 0.20f, nullptr, &ViewportId);
 	ImGuiID RightId = ImGui::DockBuilderSplitNode(ViewportId, ImGuiDir_Right, 0.25f, nullptr, &ViewportId);
 	const ImGuiID TreeId = ImGui::DockBuilderSplitNode(RightId, ImGuiDir_Up, 0.45f, nullptr, &RightId);
+	const ImGuiID BrowserId = ImGui::DockBuilderSplitNode(RightId, ImGuiDir_Down, 0.40f, nullptr, &RightId);
 
 	ImGui::DockBuilderDockWindow(Panels[Panel_Viewport]->GetWindowName(), ViewportId);
 	ImGui::DockBuilderDockWindow(Panels[Panel_EditingTools]->GetWindowName(), ToolsId);
@@ -108,6 +134,7 @@ void FSkeletalMeshEditorTab::BuildDefaultLayout(ImGuiID InDockSpaceId, const ImV
 	ImGui::DockBuilderDockWindow(Panels[Panel_AssetDetails]->GetWindowName(), RightId);
 	ImGui::DockBuilderDockWindow(Panels[Panel_Details]->GetWindowName(), RightId);
 	ImGui::DockBuilderDockWindow(Panels[Panel_PreviewSettings]->GetWindowName(), RightId);
+	ImGui::DockBuilderDockWindow(Panels[Panel_AssetBrowser]->GetWindowName(), BrowserId);
 
 	// 탭 묶음에서는 Asset Details를 먼저 보여 준다
 	if (ImGuiDockNode* RightNode = ImGui::DockBuilderGetNode(RightId))

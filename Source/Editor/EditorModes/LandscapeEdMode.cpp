@@ -193,6 +193,23 @@ namespace
 		Weights[Layer] = NewValue;
 	}
 
+	void RequestSplatNavigationRebuild(const ATerrain& Terrain, int32 Width, int32 Height, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+	{
+		if (Width <= 0 || Height <= 0)
+		{
+			return;
+		}
+
+		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		const float CellsPerPixelX = static_cast<float>(Coords.SizeX - 1) / Width;
+		const float CellsPerPixelY = static_cast<float>(Coords.SizeY - 1) / Height;
+		const int32 FirstX = static_cast<int32>(std::floor(MinX * CellsPerPixelX));
+		const int32 FirstY = static_cast<int32>(std::floor(MinY * CellsPerPixelY));
+		const int32 LastX = static_cast<int32>(std::ceil((MaxX + 1) * CellsPerPixelX));
+		const int32 LastY = static_cast<int32>(std::ceil((MaxY + 1) * CellsPerPixelY));
+		FLandscapeEdMode::RequestNavigationRebuild(Terrain, FirstX, FirstY, LastX, LastY);
+	}
+
 	// Paint 획 하나의 실행 취소. 바뀐 픽셀 사각형의 전/후만 들고 있다
 	class FLandscapeSplatUndoCommand : public IEditorUndoCommand
 	{
@@ -223,6 +240,7 @@ namespace
 					Region.GetData() + static_cast<size_t>(Y - MinY) * RegionWidth * 4, static_cast<size_t>(RegionWidth) * 4);
 			Terrain->UpdateSplatRegion(MinX, MinY, MaxX, MaxY);
 			Terrain->MarkSplatModified();
+			RequestSplatNavigationRebuild(*Terrain, Width, Height, MinX, MinY, MaxX, MaxY);
 		}
 
 		FName ActorName;
@@ -549,12 +567,24 @@ bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 
 void FLandscapeEdMode::EndPaintStroke()
 {
-	if (!StrokeTerrain || !bTouched || !UndoHistory || !UndoHistory->CanRecord())
+	if (!StrokeTerrain || !bTouched)
+	{
 		return;
-	int32 Width = 0, Height = 0;
+	}
+
+	int32 Width = 0;
+	int32 Height = 0;
 	const TArray<uint8>* Pixels = StrokeTerrain->GetSplatPixels(Width, Height);
 	if (!Pixels || StartSplat.Num() != Pixels->Num())
+	{
 		return;
+	}
+
+	RequestSplatNavigationRebuild(*StrokeTerrain, Width, Height, TouchedMinX, TouchedMinY, TouchedMaxX, TouchedMaxY);
+	if (!UndoHistory || !UndoHistory->CanRecord())
+	{
+		return;
+	}
 
 	// 바뀐 픽셀 사각형의 전/후를 실행 취소 한 단계로 쌓는다
 	const int32 RowBytes = (TouchedMaxX - TouchedMinX + 1) * 4;
@@ -578,7 +608,7 @@ void FLandscapeEdMode::EndStroke()
 {
 	if (bStroking && bPaintStroke)
 	{
-		EndPaintStroke();   // 칠하기는 충돌·NavMesh와 상관없다
+		EndPaintStroke();
 	}
 	else if (bStroking && StrokeTerrain && bTouched)
 	{

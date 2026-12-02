@@ -85,8 +85,12 @@ void UUserWidget::SetGeometry(const FUIRect& InRect, float InScale)
 
 void UUserWidget::Paint(FUIDrawList& DrawList, float ParentOpacity) const
 {
-	if (IsVisible() && RootWidget)
-		RootWidget->Paint(DrawList, ParentOpacity * RenderOpacity);
+	if (!IsVisible()) return;
+	const float EffOpacity = ParentOpacity * RenderOpacity;
+	if (OnPaintBackground)
+		OnPaintBackground(DrawList, CachedRect, CachedScale, EffOpacity);
+	if (RootWidget)
+		RootWidget->Paint(DrawList, EffOpacity);
 }
 
 void UUserWidget::Tick(float DeltaTime)

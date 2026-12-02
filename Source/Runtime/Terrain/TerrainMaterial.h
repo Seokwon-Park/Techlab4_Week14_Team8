@@ -18,6 +18,7 @@
 #include "TerrainMaterial.generated.h"
 
 class UTexture2D;
+class FTexture2D;
 class UMaterial;
 class FConstantBuffer;
 class FShaderProgram;
@@ -108,6 +109,7 @@ public:
 	//   캐시된 텍스처를 직접 고치므로 같은 파일을 쓰는 다른 지형에도 바로 보인다 (파일을 공유하는 것과 같은 뜻).
 	//   이미 같은 경로로 준비돼 있으면 바로 true.
 	bool BeginSplatEdit(const FString& Path, FString& OutError);
+	bool CopySplatForPlay(const FTerrainMaterial& Source, const FString& Path);
 	bool IsSplatEditable() const { return bSplatEditable; }
 	TArray<uint8>& GetSplatPixels() { return SplatPixels; }   // 행 우선 RGBA8, 행 0 = V 0
 	int32 GetSplatWidth() const { return SplatWidth; }
@@ -123,8 +125,10 @@ public:
 
 private:
 	bool IsTerrainShader(const FShaderProgram* Shader) const;
+	FTexture2D* GetSplatResource() const;
 
 	UTexture2D* SplatMap = nullptr;
+	TUniquePtr<FTexture2D> PlaySplatTexture;
 	// Landscape Paint용 CPU 사본 (BeginSplatEdit 뒤에만 채워진다)
 	TArray<uint8> SplatPixels;
 	int32 SplatWidth = 0;
