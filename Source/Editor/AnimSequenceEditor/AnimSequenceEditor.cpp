@@ -241,6 +241,7 @@ bool FAnimSequenceEditor::InitializeResources()
     }
 
     Mesh = PreviewMesh;
+    PreviewMeshAssetPath = FAssetUtils::GetAssetKey(PreviewPath);
     if (!InitializePreview())
     {
         return false;

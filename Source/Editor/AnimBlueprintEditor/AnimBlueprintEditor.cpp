@@ -380,6 +380,39 @@ void FAnimBlueprintEditor::SelectNode(int32 NodeId)
     }
 }
 
+FString FAnimBlueprintEditor::GetPreferredAnimationPath() const
+{
+    const FAnimBlueprintNode* Selected = nullptr;
+    for (const FAnimBlueprintGraph& Graph : BlueprintData.Graphs)
+    {
+        for (const FAnimBlueprintNode& Node : Graph.Nodes)
+        {
+            if (Node.Id == SelectedNodeId)
+            {
+                Selected = &Node;
+            }
+        }
+    }
+
+    if (Selected && Selected->Type == EAnimBlueprintNodeType::SequencePlayer && !Selected->SequencePath.empty())
+    {
+        return Selected->SequencePath;
+    }
+
+    for (const FAnimBlueprintGraph& Graph : BlueprintData.Graphs)
+    {
+        for (const FAnimBlueprintNode& Node : Graph.Nodes)
+        {
+            if (Node.Type == EAnimBlueprintNodeType::SequencePlayer && !Node.SequencePath.empty())
+            {
+                return Node.SequencePath;
+            }
+        }
+    }
+
+    return FString();
+}
+
 void FAnimBlueprintEditor::SelectVariable(const FString& Name)
 {
     SelectedNodeId = INDEX_NONE;

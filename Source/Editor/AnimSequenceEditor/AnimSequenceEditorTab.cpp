@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "AnimSequenceEditorTab.h"
 #include "AnimSequenceEditor.h"
+#include "Editor/EditorUI/EditorIcons.h"
 #include "Editor/SkeletalPreviewEditor/SkeletalPreviewViewportPanel.h"
 #include "Panels/AnimTimelinePanel.h"
 #include "Panels/AnimSequenceDetailsPanel.h"
@@ -15,6 +16,22 @@ FAnimSequenceEditorTab::FAnimSequenceEditorTab(FAnimSequenceEditor& InEditor)
     RegisterPanel(MakeUnique<FAnimSequenceDetailsPanel>(InEditor));
     RegisterPanel(MakeUnique<FAnimSkeletonTreePanel>(InEditor));
     RegisterPanel(MakeUnique<FAnimAssetBrowserPanel>(InEditor));
+}
+
+void FAnimSequenceEditorTab::DrawToolbar()
+{
+    const float S = EditorIcons::GetScale();
+    const float BarHeight = 38.0f * S;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * S, 0.0f));
+    if (ImGui::BeginChild("##AnimSequenceToolbar", ImVec2(0.0f, BarHeight), ImGuiChildFlags_AlwaysUseWindowPadding,
+        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+    {
+        ImGui::SetCursorPosY(5.0f * S);
+        ImGui::Dummy(ImVec2(0.0f, 28.0f * S));
+        AnimEditor.DrawEditorModeBar(ESkeletalEditorMode::Animation, AnimEditor.IsDirty());
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
 }
 
 void FAnimSequenceEditorTab::BeforeRender()
@@ -76,6 +93,12 @@ void FAnimSequenceEditorTab::BuildDefaultLayout(ImGuiID InDockSpaceId, const ImV
 
 void FAnimSequenceEditorTab::OnRender(bool bActive)
 {
+    // 독스페이스가 남은 영역을 쓰므로 툴바를 먼저 그린다. 지금은 오른쪽 끝 에디터 전환 버튼만 있다
+    if (bActive && !AnimEditor.IsCloseRequested())
+    {
+        DrawToolbar();
+    }
+
     FDockedAssetEditorTab::OnRender(bActive);
 
     if (AnimEditor.IsCloseRequested())
