@@ -3,6 +3,7 @@
 #include "Components/DecalComponent.h"
 #include "DecalActor.h"
 #include "Asset/AssetManager.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 
 ADecalActor::ADecalActor() {
@@ -16,12 +17,12 @@ ADecalActor::ADecalActor() {
 	BillboardComponent->SetupAttachment(DecalComponent);
 	BillboardComponent->SetHiddenInDetails(true);
 
-	UMaterial* Base = UAssetManager::GetAssetByPath<UMaterial>("BillboardMaterial");
+	UMaterialInterface* Base = UAssetManager::GetAssetByPath<UMaterialInterface>("BillboardMaterial");
 	UTexture2D* Icon = UAssetManager::Get().LoadTexture("Engine/Icons/Decal.png");
 	if (Base && Icon)
 	{
-		UMaterial* IconMat = UMaterial::CreateInstance(Base);
-		IconMat->Textures[0] = Icon;
+		UMaterialInstanceDynamic* IconMat = UMaterialInstanceDynamic::Create(Base);
+		IconMat->SetTextureParameterValue("BaseColorTexture", Icon);
 		BillboardComponent->SetMaterial(0, IconMat);
 	}
 }

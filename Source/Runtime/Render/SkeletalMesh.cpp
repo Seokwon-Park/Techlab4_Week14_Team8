@@ -91,7 +91,7 @@ bool USkeletalMesh::Build(FSkeletalMeshData&& ImportData, FString& OutError)
 		return false;
 	}
 
-	TArray<UMaterial*> NewMaterials;
+	TArray<UMaterialInterface*> NewMaterials;
 	if (!UAssetManager::BuildMaterialsFromSlots(ImportData.MaterialSlots, NewMaterials))
 	{
 		OutError = "SkeletalMesh: material creation failed";
@@ -171,24 +171,24 @@ int32 USkeletalMesh::FindBoneIndex(const FString& Name) const
 	return -1;
 }
 
-UMaterial* USkeletalMesh::GetMaterial(uint32 SlotIndex) const
+UMaterialInterface* USkeletalMesh::GetMaterial(uint32 SlotIndex) const
 {
 	if (SlotIndex < Materials.size() && Materials[SlotIndex])
 	{
 		return Materials[SlotIndex];
 	}
-	return UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
+	return UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial");
 }
 
-size_t USkeletalMesh::FMaterialSlotsHash::operator()(const TArray<UMaterial*>& Slots) const
+size_t USkeletalMesh::FMaterialSlotsHash::operator()(const TArray<UMaterialInterface*>& Slots) const
 {
 	size_t Hash = 0;
-	for (const UMaterial* Material : Slots)
-		Hash ^= std::hash<const UMaterial*>{}(Material) + 0x9e3779b9u + (Hash << 6) + (Hash >> 2);
+	for (const UMaterialInterface* Material : Slots)
+		Hash ^= std::hash<const UMaterialInterface*>{}(Material) + 0x9e3779b9u + (Hash << 6) + (Hash >> 2);
 	return Hash;
 }
 
-TSharedPtr<const FMeshRenderState> USkeletalMesh::GetRenderState(const TArray<UMaterial*>& InMaterials)
+TSharedPtr<const FMeshRenderState> USkeletalMesh::GetRenderState(const TArray<UMaterialInterface*>& InMaterials)
 {
 	auto& WeakState = RenderStates[InMaterials];
 	if (auto State = WeakState.lock()) return State;
@@ -202,7 +202,7 @@ TSharedPtr<const FMeshRenderState> USkeletalMesh::GetRenderState(const TArray<UM
 		Range.FirstSection = 0;
 		for (const FSkeletalMeshSection& Section : RenderData.LODRenderData[0].Sections)
 		{
-			UMaterial* Material = Section.MaterialSlotIndex < InMaterials.size()
+			UMaterialInterface* Material = Section.MaterialSlotIndex < InMaterials.size()
 				? InMaterials[Section.MaterialSlotIndex] : GetMaterial(Section.MaterialSlotIndex);
 			if (Material) State->Sections.Add({ Material, Section.StartIndex, Section.IndexCount });
 		}

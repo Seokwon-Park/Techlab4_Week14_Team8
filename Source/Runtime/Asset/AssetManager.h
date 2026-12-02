@@ -98,9 +98,9 @@ public:
 	static UBlendSpace2D* LoadBlendSpace2D(const FString& Path);
 	static UParticleSystem* LoadParticleSystem(const FString& Path);
 	// .mat 머티리얼 에셋. 한 번 읽으면 경로 키로 등록되어 씬의 머티리얼 참조(Asset)로 찾을 수 있다
-	UMaterial* LoadMaterial(const FString& Path);
+	UMaterialInterface* LoadMaterial(const FString& Path);
 	// 머티리얼을 .mat(JSON)으로 저장한다. Path는 Content 기준 경로 또는 절대 경로
-	static bool SaveMaterial(UMaterial& Material, const FString& Path, FString& OutError);
+	static bool SaveMaterial(UMaterialInterface& Material, const FString& Path, FString& OutError);
 	// 로드된 파티클 시스템의 키(Content 기준 경로). 로드된 적이 없으면 빈 문자열
 	static FString FindParticleSystemPath(const UParticleSystem* System);
 
@@ -112,8 +112,8 @@ public:
 
 	// OBJ 스태틱 메시(키가 .obj로 끝나는 것)마다 부른다. 아직 로드되지 않은 메시는 먼저 로드한다. 기본 도형·기즈모 메시는 제외된다.
 	static void ForEachObjStaticMesh(const std::function<void(const FString& Key, UStaticMesh& Mesh)>& Func);
-	static bool BuildMaterialsFromSlots(const TArray<FStaticMaterialSlot>& Slots, TArray<UMaterial*>& OutMaterials);
-	static bool BuildMaterialsFromSlots(const TArray<FSkeletalMaterialSlot>& Slots, TArray<UMaterial*>& OutMaterials);
+	static bool BuildMaterialsFromSlots(const TArray<FStaticMaterialSlot>& Slots, TArray<UMaterialInterface*>& OutMaterials);
+	static bool BuildMaterialsFromSlots(const TArray<FSkeletalMaterialSlot>& Slots, TArray<UMaterialInterface*>& OutMaterials);
 
 private:
 	URenderAsset* FindOrLoadAsset(const FString& Path);

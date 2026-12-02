@@ -4,11 +4,11 @@
 #include "Math/Box.h"
 #include "Math/Sphere.h"
 
-class UMaterial;
+class UMaterialInterface;
 
 struct FCachedMeshSection
 {
-    UMaterial* Material;
+    UMaterialInterface* Material;
     uint32 StartIndex;
     uint32 IndexCount;
 };

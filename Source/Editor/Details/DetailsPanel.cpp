@@ -52,6 +52,8 @@
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Script/LuaScriptManager.h"
 #include <unordered_map>
+#include "Render/MaterialInstanceDynamic.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 
 namespace
@@ -243,11 +245,11 @@ namespace
 		return isChanged;
 	}
 
-	void DrawTextureSlot(UMaterial** MaterialPtr, int32 SlotIndex)
+	void DrawTextureSlot(UMaterialInterface** MaterialPtr, int32 SlotIndex)
 	{
 		const float ThumbnailSize = 64.0f;
 
-		UMaterial* Material = *MaterialPtr;
+		UMaterialInterface* Material = *MaterialPtr;
 		UTexture2D* Texture = nullptr;
 		if (Material && SlotIndex < static_cast<int32>(Material->Textures.Num()))
 		{
@@ -277,14 +279,14 @@ namespace
 				// 머티리얼이 없으면 기본 머티리얼에서 시작한다
 				if (!Material)
 				{
-					Material = UMaterial::CreateInstance(UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial"));
+					Material = UMaterialInstanceDynamic::Create(UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial"));
 					*MaterialPtr = Material;
 				}
-				// 공유 에셋이면 지금 복제한다.
+				// 공유 에셋(머티리얼·인스턴스 에셋)이면 지금 Dynamic 인스턴스를 만든다.
 				// 이 시점까지 미루면 손대지 않은 오브젝트는 계속 공유 에셋을 쓴다.
-				else if (Material->bIsInstance == false)
+				else if (!Material->IsA<UMaterialInstanceDynamic>())
 				{
-					Material = UMaterial::CreateInstance(Material);
+					Material = UMaterialInstanceDynamic::Create(Material);
 					*MaterialPtr = Material;
 				}
 
@@ -717,39 +719,6 @@ namespace
 		}
 	}
 
-	UMaterial* EnsureMaterialOverride(UMeshComponent* MeshComponent, int32 Slot, UMaterial* Effective, UMaterial* Override)
-	{
-		// 이 컴포넌트 전용 인스턴스가 아니면 지금 적용 중인 머티리얼을 복제해서 덮어쓰기로 만든다.
-		// 메시의 머티리얼은 같은 메시를 쓰는 모든 액터가 공유하므로 직접 고치면 안 된다.
-		if (Override && Override->bIsInstance)	return Override;
-
-		UMaterial* Source = Effective ? Effective : UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
-
-		Override = UMaterial::CreateInstance(Source);
-		MeshComponent->SetMaterial(Slot, Override);
-
-		return Override;
-	}
-
-	bool SetMaterialTexture(UMeshComponent* MeshComponent, int32 MaterialSlot, int32 TextureSlot, UTexture2D* Texture, UMaterial*& Effective, UMaterial*& Override) {
-		UTexture2D* Current{ Effective && Effective->Textures.IsValidIndex(TextureSlot) ? Effective->Textures[TextureSlot] : nullptr };
-		if (Current == Texture) {
-			return false;
-		}
-
-		Override = EnsureMaterialOverride(MeshComponent, MaterialSlot, Effective, Override);
-		if (!Override) {
-			return false;
-		}
-
-		while (!Override->Textures.IsValidIndex(TextureSlot)) {
-			Override->Textures.Add(nullptr);
-		}
-		Override->Textures[TextureSlot] = Texture;
-		Effective = Override;
-		return true;
-	}
-
 	bool DrawTexturePicker(UTexture2D* Current, const char* Label,
 		const std::function<void(UTexture2D*)>& OnPick)
 	{
@@ -862,28 +831,82 @@ namespace
 		return bChanged;
 	}
 
-	void DrawMaterialTextureSlot(UMeshComponent* MeshComponent, int32 MaterialSlot, int32 TextureSlot, const char* Label, UMaterial*& Effective, UMaterial*& Override) {
-		const float ThumbnailSize{ 64.0f };
-		const float ItemThumbnailSize{ 24.0f };
-		UTexture2D* Texture{ Effective && Effective->Textures.IsValidIndex(TextureSlot) ? Effective->Textures[TextureSlot] : nullptr };
+	// 슬롯의 머티리얼 이름. 에셋이면 파일 이름, 경로 없는 인스턴스면 "기준 에셋 (Instance)"
+	FString GetMaterialDisplayName(const UMaterialInterface* Material)
+	{
+		if (!Material) return "None";
+		if (!Material->GetPath().empty()) return GetAssetDisplayName(Material->GetPath());
+		const UMaterialInterface* Base = Material->GetBaseAsset();
+		return (Base ? GetAssetDisplayName(Base->GetPath()) : FString("DefaultMaterial")) + " (Instance)";
+	}
 
+	// 슬롯에 넣을 머티리얼 에셋(UMaterial / Material Instance)을 고르는 콤보
+	void DrawMaterialAssetCombo(UMeshComponent* MeshComponent, int32 Slot, UMaterialInterface* Override, UMaterialInterface* Effective)
+	{
+		const FString Current = GetMaterialDisplayName(Override ? Override : Effective);
+		ImGui::SetNextItemWidth(-1.0f);
+		if (ImGui::BeginCombo("##MaterialAsset", Current.c_str()))
+		{
+			if (ImGui::Selectable("(Mesh Default)", Override == nullptr))
+				MeshComponent->SetMaterial(Slot, nullptr);
+
+			TArray<FString> Shown;
+			for (TObjectIterator<UMaterialInterface> It; It; ++It)
+			{
+				UMaterialInterface* Candidate = *It;
+				if (!Candidate || Candidate->GetPath().empty()) continue;
+				const FString& Path = Candidate->GetPath();
+				Shown.Add(Path);
+				ImGui::PushID(Candidate);
+				const FString Label = GetAssetDisplayName(Path) + (Candidate->IsMaterialInstance() ? "  [Instance]" : "");
+				if (ImGui::Selectable(Label.c_str(), Candidate == Override))
+					MeshComponent->SetMaterial(Slot, Candidate);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", Path.c_str());
+				ImGui::PopID();
+			}
+			for (const FString& Path : UAssetManager::GetUnloadedAssetPaths(EAssetType::Material))
+			{
+				ImGui::PushID(Path.c_str());
+				if (ImGui::Selectable(GetAssetDisplayName(Path).c_str(), false))
+				{
+					if (UMaterialInterface* Loaded = UAssetManager::GetAssetByPath<UMaterialInterface>(Path))
+						MeshComponent->SetMaterial(Slot, Loaded);
+				}
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", Path.c_str());
+				ImGui::PopID();
+			}
+			ImGui::EndCombo();
+		}
+	}
+
+	// 파라미터 한 줄의 이름 칸. 이 컴포넌트의 인스턴스가 덮어쓴 값이면 강조하고 되돌리기 버튼을 단다.
+	// 되돌리기를 눌렀으면 true
+	bool DrawMaterialParamLabel(const char* Label, bool bOverridden)
+	{
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
-		ImGui::TextUnformatted(Label);
+		ImGui::AlignTextToFramePadding();
+		bool bReset = false;
+		if (bOverridden)
+		{
+			ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", Label);
+			ImGui::SameLine();
+			bReset = ImGui::SmallButton("<");
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Reset to parent value");
+		}
+		else
+		{
+			ImGui::TextUnformatted(Label);
+		}
 		ImGui::TableSetColumnIndex(1);
-		ImGui::PushID(TextureSlot);
-
-		DrawTexturePicker(Texture, "##Texture",
-			[&](UTexture2D* Picked)
-			{
-				SetMaterialTexture(MeshComponent, MaterialSlot, TextureSlot, Picked, Effective, Override);
-			});
-
-		ImGui::PopID();
+		return bReset;
 	}
 
 	// 메시 컴포넌트의 머티리얼 슬롯을 한 줄씩 그린다.
-	// 텍스처를 드롭하면 그 슬롯의 덮어쓰기에 반영하고, 메시 에셋의 머티리얼은 건드리지 않는다.
+	// 값을 바꾸면 그 슬롯을 이 컴포넌트 전용 UMaterialInstanceDynamic으로 바꿔 파라미터를 덮어쓴다 (메시·머티리얼 에셋은 건드리지 않음)
 	void DrawMaterialSlots(UMeshComponent* MeshComponent)
 	{
 		const int32 NumSlots = MeshComponent->GetNumMaterials();
@@ -905,8 +928,8 @@ namespace
 			FString SlotLabel = std::format("[{}] {}", Slot, MeshComponent->GetMaterialSlotName(Slot));
 			bool bOpen = ImGui::TreeNode(SlotLabel.c_str());
 
-			UMaterial* Override = MeshComponent->GetOverrideMaterial(Slot);
-			UMaterial* Effective = MeshComponent->GetMaterial(Slot);
+			UMaterialInterface* Override = MeshComponent->GetOverrideMaterial(Slot);
+			UMaterialInterface* Effective = MeshComponent->GetMaterial(Slot);
 
 			ImGui::SameLine();
 
@@ -931,152 +954,174 @@ namespace
 			{
 				if (ImGui::BeginTable("MaterialProperties", 2))
 				{
-					ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+					ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, 120.0f);
 					ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
 
-					DrawMaterialTextureSlot(MeshComponent, Slot, 0, "Texture", Effective, Override);
-					DrawMaterialTextureSlot(MeshComponent, Slot, 1, "Normal Map", Effective, Override);
-
 					ImGui::TableNextRow();
-
-					// 3: Base Color
 					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("Base Color");
-
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted("Material");
 					ImGui::TableSetColumnIndex(1);
-					ImGui::SetNextItemWidth(-1.0f);
+					DrawMaterialAssetCombo(MeshComponent, Slot, Override, Effective);
+					Override = MeshComponent->GetOverrideMaterial(Slot);
+					Effective = MeshComponent->GetMaterial(Slot);
 
-					FVector4 TempColor = Effective ? Effective->BaseColor : FVector4(1.0f, 1.0f, 1.0f, 1.0f);
-					if (ImGui::ColorEdit4("##BaseColor", &TempColor.X))
+					// 이 컴포넌트 전용 인스턴스. 아직 없으면 값을 바꿀 때 만든다
+					UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(Override);
+					auto EnsureInstance = [&]() -> UMaterialInstanceDynamic*
 					{
-						Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-						if (Override)
+						if (!Instance)
 						{
-							Override->BaseColor = TempColor;
-							Effective = Override;
+							Instance = MeshComponent->CreateDynamicMaterialInstance(Slot);
+							Override = Instance;
+							Effective = Instance;
 						}
-					}
+						return Instance;
+					};
 
-					ImGui::TableNextRow();
-
-					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("Shininess");
-
-					ImGui::TableSetColumnIndex(1);
-					ImGui::SetNextItemWidth(-1.0f);
-
-					float TempShininess = Effective ? Effective->Shininess : 32.0f;
-					if (ImGui::DragFloat("##Shininess", &TempShininess, 0.5f, 1.0f, 256.0f))
+					// ── 파라미터 (Scalar / Vector / Texture) ──
+					for (const FMaterialParameterInfo& Info : UMaterialInterface::GetParameterInfos())
 					{
-						Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-						if (Override)
+						ImGui::PushID(Info.Name);
+						const FString Name = Info.Name;
+						switch (Info.Type)
 						{
-							Override->Shininess = TempShininess;
-							Effective = Override;
-						}
-					}
-
-					ImGui::TableNextRow();
-
-					// 4: UV Scroll Speed
-					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("UV Scroll");
-
-					ImGui::TableSetColumnIndex(1);
-					ImGui::SetNextItemWidth(-1.0f);
-
-					FVector2 TempUVScrollSpeed = Effective ? Effective->UVScrollSpeed : FVector2();
-					if (ImGui::DragFloat2("##UVScrollSpeed", &TempUVScrollSpeed.X, 0.01f))
-					{
-						Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-						if (Override)
+						case EMaterialParameterType::Texture:
 						{
-							Override->UVScrollSpeed = TempUVScrollSpeed;
-							Effective = Override;
-						}
-					}
-
-					ImGui::TableNextRow();
-
-					// 5: Sampler State
-					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("Sampler");
-
-					ImGui::TableSetColumnIndex(1);
-					ImGui::SetNextItemWidth(-1.0f);
-
-					const char* SamplerItems[] = { "Linear Clamp", "Linear Wrap" };
-					int SamplerIndex = Effective ? static_cast<int>(Effective->SamplerState) : static_cast<int>(ESamplerState::LinearClamp);
-					if (ImGui::BeginCombo("##SamplerState", SamplerItems[SamplerIndex]))
-					{
-						for (int i = 0; i < IM_ARRAYSIZE(SamplerItems); ++i)
-						{
-							if (ImGui::Selectable(SamplerItems[i], SamplerIndex == i))
-							{
-								Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-								if (Override)
+							const bool bOverridden = Instance && Instance->IsTextureParameterOverridden(Name);
+							if (DrawMaterialParamLabel(Info.Name, bOverridden))
+								Instance->ClearTextureParameterOverride(Name);
+							UTexture2D* Texture = nullptr;
+							if (Effective) Effective->GetTextureParameterValue(Name, Texture);
+							DrawTexturePicker(Texture, "##Texture",
+								[&](UTexture2D* Picked)
 								{
-									Override->SamplerState = static_cast<ESamplerState>(i);
-									Effective = Override;
+									if (UMaterialInstanceDynamic* Target = EnsureInstance())
+										Target->SetTextureParameterValue(Name, Picked);
+								});
+							break;
+						}
+						case EMaterialParameterType::Vector:
+						{
+							const bool bOverridden = Instance && Instance->IsVectorParameterOverridden(Name);
+							if (DrawMaterialParamLabel(Info.Name, bOverridden))
+								Instance->ClearVectorParameterOverride(Name);
+							FVector4 Value(1.0f, 1.0f, 1.0f, 1.0f);
+							if (Effective) Effective->GetVectorParameterValue(Name, Value);
+							ImGui::SetNextItemWidth(-1.0f);
+							bool bChanged = false;
+							if (Info.bIsColor && Info.Extra >= 4)      bChanged = ImGui::ColorEdit4("##Value", &Value.X);
+							else if (Info.bIsColor)                    bChanged = ImGui::ColorEdit3("##Value", &Value.X);
+							else if (Info.Extra == 2)                  bChanged = ImGui::DragFloat2("##Value", &Value.X, 0.01f);
+							else if (Info.Extra == 3)                  bChanged = ImGui::DragFloat3("##Value", &Value.X, 0.01f);
+							else                                       bChanged = ImGui::DragFloat4("##Value", &Value.X, 0.01f);
+							if (bChanged)
+							{
+								if (UMaterialInstanceDynamic* Target = EnsureInstance())
+									Target->SetVectorParameterValue(Name, Value);
+							}
+							break;
+						}
+						case EMaterialParameterType::Scalar:
+						{
+							const bool bOverridden = Instance && Instance->IsScalarParameterOverridden(Name);
+							if (DrawMaterialParamLabel(Info.Name, bOverridden))
+								Instance->ClearScalarParameterOverride(Name);
+							float Value = 0.0f;
+							if (Effective) Effective->GetScalarParameterValue(Name, Value);
+							bool bChanged = false;
+							if (Info.bIsBool)
+							{
+								bool bValue = Value >= 0.5f;
+								if (EditorStyle::Checkbox("##Value", &bValue))
+								{
+									Value = bValue ? 1.0f : 0.0f;
+									bChanged = true;
 								}
 							}
-						}
-						ImGui::EndCombo();
-					}
-
-					ImGui::TableNextRow();
-
-					// 6: Blend State
-					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("Blend Mode");
-
-					ImGui::TableSetColumnIndex(1);
-					ImGui::SetNextItemWidth(-1.0f);
-
-					const char* BlendItems[] = { "Opaque", "Alpha Blend" };
-					int BlendIndex = Effective ? static_cast<int>(Effective->BlendState) : static_cast<int>(EBlendState::Opaque);
-					if (ImGui::BeginCombo("##BlendState", BlendItems[BlendIndex]))
-					{
-						for (int i = 0; i < IM_ARRAYSIZE(BlendItems); ++i)
-						{
-							if (ImGui::Selectable(BlendItems[i], BlendIndex == i))
+							else
 							{
-								Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-								if (Override)
-								{
-									Override->BlendState = static_cast<EBlendState>(i);
-									if (Override->PSOType == EPSOType::StaticMesh_Opaque || Override->PSOType == EPSOType::StaticMesh_Translucent)
-									{
-										const EPSOType MeshPSO = Override->BlendState == EBlendState::AlphaBlend
-											? EPSOType::StaticMesh_Translucent : EPSOType::StaticMesh_Opaque;
-										if (Override->PSOType != MeshPSO)
-										{
-											Override->PSOType = MeshPSO;
-											MeshComponent->SetMaterial(Slot, Override);
-										}
-									}
-									Effective = Override;
-								}
+								ImGui::SetNextItemWidth(-1.0f);
+								bChanged = ImGui::DragFloat("##Value", &Value, (Info.Max - Info.Min) / 200.0f, Info.Min, Info.Max, "%.3f");
 							}
+							if (bChanged)
+							{
+								if (UMaterialInstanceDynamic* Target = EnsureInstance())
+									Target->SetScalarParameterValue(Name, Value);
+							}
+							break;
 						}
-						ImGui::EndCombo();
+						}
+						ImGui::PopID();
 					}
 
-					if (Effective && Effective->PSOType == EPSOType::StaticMesh_Translucent)
+					// ── 머티리얼 속성 덮어쓰기 (UE의 Material Property Overrides) ──
+					const FMaterialInstanceBasePropertyOverrides CurrentOverrides = Instance
+						? Instance->GetBasePropertyOverrides() : FMaterialInstanceBasePropertyOverrides();
+					FMaterialInstanceBasePropertyOverrides NewOverrides = CurrentOverrides;
+					bool bBaseChanged = false;
+
 					{
-						ImGui::TableNextRow();
-						ImGui::TableSetColumnIndex(0);
-						ImGui::TextUnformatted("Before DOF");
-						ImGui::TableSetColumnIndex(1);
+						if (DrawMaterialParamLabel("Blend Mode", CurrentOverrides.bOverride_BlendMode))
+						{
+							NewOverrides.bOverride_BlendMode = false;
+							bBaseChanged = true;
+						}
+						const char* BlendNames[] = { "Opaque", "Masked", "Translucent", "Additive" };
+						int32 BlendIndex = Effective ? static_cast<int32>(Effective->BlendMode) : 0;
+						ImGui::SetNextItemWidth(-1.0f);
+						if (ImGui::Combo("##BlendMode", &BlendIndex, BlendNames, IM_ARRAYSIZE(BlendNames)))
+						{
+							NewOverrides.bOverride_BlendMode = true;
+							NewOverrides.BlendMode = static_cast<EMaterialBlendMode>(BlendIndex);
+							bBaseChanged = true;
+						}
+					}
+					{
+						if (DrawMaterialParamLabel("Sampler", CurrentOverrides.bOverride_SamplerState))
+						{
+							NewOverrides.bOverride_SamplerState = false;
+							bBaseChanged = true;
+						}
+						const char* SamplerNames[] = { "Linear Clamp", "Linear Wrap", "Point Clamp", "Linear Wrap U / Clamp V" };
+						const ESamplerState SamplerValues[] = {
+							ESamplerState::LinearClamp, ESamplerState::LinearWrap, ESamplerState::PointClamp, ESamplerState::LinearWrapUClampV };
+						int32 SamplerIndex = 0;
+						for (int32 i = 0; i < IM_ARRAYSIZE(SamplerValues); ++i)
+						{
+							if (Effective && Effective->SamplerState == SamplerValues[i]) { SamplerIndex = i; break; }
+						}
+						ImGui::SetNextItemWidth(-1.0f);
+						if (ImGui::Combo("##Sampler", &SamplerIndex, SamplerNames, IM_ARRAYSIZE(SamplerNames)))
+						{
+							NewOverrides.bOverride_SamplerState = true;
+							NewOverrides.SamplerState = SamplerValues[SamplerIndex];
+							bBaseChanged = true;
+						}
+					}
+					if (Effective && Effective->IsTranslucent())
+					{
+						if (DrawMaterialParamLabel("Before DOF", CurrentOverrides.bOverride_RenderBeforeDOF))
+						{
+							NewOverrides.bOverride_RenderBeforeDOF = false;
+							bBaseChanged = true;
+						}
 						bool bBeforeDOF = Effective->bRenderBeforeDOF;
-						if (ImGui::Checkbox("##BeforeDOF", &bBeforeDOF))
+						if (EditorStyle::Checkbox("##BeforeDOF", &bBeforeDOF))
 						{
-							Override = EnsureMaterialOverride(MeshComponent, Slot, Effective, Override);
-							if (Override)
-							{
-								Override->bRenderBeforeDOF = bBeforeDOF;
-								Effective = Override;
-							}
+							NewOverrides.bOverride_RenderBeforeDOF = true;
+							NewOverrides.bRenderBeforeDOF = bBeforeDOF;
+							bBaseChanged = true;
+						}
+					}
+
+					if (bBaseChanged)
+					{
+						if (UMaterialInstanceDynamic* Target = EnsureInstance())
+						{
+							Target->SetBasePropertyOverrides(NewOverrides);
+							// PSO가 바뀔 수 있으므로 렌더 상태를 다시 만든다
+							MeshComponent->SetMaterial(Slot, Target);
 						}
 					}
 
@@ -1385,7 +1430,7 @@ namespace
 		}
 		if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(&Property))
 		{
-			return ImGui::Checkbox(Label, &BoolProperty->GetPropertyValue(ValuePtr));
+			return EditorStyle::Checkbox(Label, &BoolProperty->GetPropertyValue(ValuePtr));
 		}
 		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(&Property))
 		{
@@ -1505,7 +1550,7 @@ namespace
 
 			if (PropertyClass == UMaterial::StaticClass())
 			{
-				DrawTextureSlot(reinterpret_cast<UMaterial**>(ObjPtr), 0);
+				DrawTextureSlot(reinterpret_cast<UMaterialInterface**>(ObjPtr), 0);
 			}
 			else if (PropertyClass == UFont::StaticClass())
 			{

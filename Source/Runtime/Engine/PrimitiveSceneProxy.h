@@ -7,7 +7,7 @@
 class FScene;
 class UPrimitiveComponent;
 class UStaticMesh;
-class UMaterial;
+class UMaterialInterface;
 class FRenderQueue;
 struct FViewContext;
 

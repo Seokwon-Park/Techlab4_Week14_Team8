@@ -268,7 +268,7 @@ void FMeshThumbnailRenderer::RenderMeshToCache(const FPendingRequest& Request, U
 
 	if (MaterialFile::IsMaterialPath(Request.Utf8Path))
 	{
-		UMaterial* Material = UAssetManager::Get().LoadMaterial(Request.Utf8Path);
+		UMaterialInterface* Material = UAssetManager::Get().LoadMaterial(Request.Utf8Path);
 		UStaticMesh* Sphere = UAssetManager::GetAssetByPath<UStaticMesh>("Sphere");
 		if (Material && Sphere)
 		{

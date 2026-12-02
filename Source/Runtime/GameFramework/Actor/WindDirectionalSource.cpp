@@ -15,7 +15,7 @@ AWindDirectionalSource::AWindDirectionalSource()
 	auto* Arrow = CreateDefaultSubobject<UStaticMeshComponent>("WindArrow");
 	Arrow->SetupAttachment(Wind);
 	Arrow->SetStaticMesh(UAssetManager::GetAssetByPath<UStaticMesh>("Arrow"));
-	Arrow->SetMaterial(0, UAssetManager::GetAssetByPath<UMaterial>("EditorArrowMaterial"));
+	Arrow->SetMaterial(0, UAssetManager::GetAssetByPath<UMaterialInterface>("EditorArrowMaterial"));
 	Arrow->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
 	Arrow->SetRelativeScale3D(FVector(0.5f, 0.5f, 1.6f));   // 길이 2.4: 아이콘(반지름 1) 밖으로 1.4만큼 나온다
 

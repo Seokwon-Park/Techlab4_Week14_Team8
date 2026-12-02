@@ -9,6 +9,7 @@
 #include "BillboardComponent.h"
 
 #include "Engine/World.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 const float UParticleSubUVComponent::MAX_NORMALIZED_VALUE = 1.0f;
 
@@ -20,7 +21,7 @@ UParticleSubUVComponent::UParticleSubUVComponent()
 	ColSize = 8;
 	RowSize = 8;
 	FrameRate = 12.0f;
-	Material = UAssetManager::GetAssetByPath<UMaterial>("SubUVMaterial");
+	Material = UAssetManager::GetAssetByPath<UMaterialInterface>("SubUVMaterial");
 }
 
 UParticleSubUVComponent::~UParticleSubUVComponent()
@@ -44,7 +45,7 @@ bool UParticleSubUVComponent::SetParticleTexture(const FString& Path)
 
 	if (Material != TextureMaterialInstance)
 	{
-		UMaterial* Instance = UMaterial::CreateInstance(Material);
+		UMaterialInterface* Instance = UMaterialInstanceDynamic::Create(Material);
 		delete TextureMaterialInstance;
 		TextureMaterialInstance = Instance;
 		SetMaterial(0, Instance);

@@ -11,6 +11,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Render/MaterialInstanceDynamic.h"
 #include "Core/EngineLog.h"
 #include "Engine/Classes/Sound/SoundWave.h"
 #include "Engine/Level.h"
@@ -1860,30 +1861,30 @@ void AVehiclePawn::Tick(float DeltaTime)
 				const FString& SlotName = Slots[i].Name;
 				if (SlotName == "rear_taillight_led" || SlotName == "taillights" || SlotName == "taillight")
 				{
-					if (UMaterial* Mat = Cast<UMaterial>(ChassisComponent->GetMaterial(i)))
+					if (UMaterialInstanceDynamic* Mat = ChassisComponent->CreateDynamicMaterialInstance(i))
 					{
 						if (bBrakeGlow)
 						{
 							// Deep vivid crimson red when braking (prevents ACES whiteout!)
-							Mat->BaseColor = FVector4(1.0f, 0.05f, 0.03f, 1.0f);
-							Mat->EmissiveIntensity = 5.5f;
+							Mat->SetVectorParameterValue("BaseColor", FVector4(1.0f, 0.05f, 0.03f, 1.0f));
+							Mat->SetScalarParameterValue("EmissiveIntensity", 5.5f);
 						}
 						else if (State.bLightsOn)
 						{
-							Mat->BaseColor = FVector4(1.0f, 0.32f, 0.28f, 1.0f);
-							Mat->EmissiveIntensity = 1.6f;
+							Mat->SetVectorParameterValue("BaseColor", FVector4(1.0f, 0.32f, 0.28f, 1.0f));
+							Mat->SetScalarParameterValue("EmissiveIntensity", 1.6f);
 						}
 						else
 						{
-							Mat->BaseColor = FVector4(1.0f, 1.0f, 1.0f, 1.0f);
-							Mat->EmissiveIntensity = 0.0f;
+							Mat->SetVectorParameterValue("BaseColor", FVector4(1.0f, 1.0f, 1.0f, 1.0f));
+							Mat->SetScalarParameterValue("EmissiveIntensity", 0.0f);
 						}
 					}
 				}
 				else if (SlotName == "turnlight" || SlotName == "blinker" || SlotName == "warnings")
 				{
-					if (UMaterial* Mat = Cast<UMaterial>(ChassisComponent->GetMaterial(i)))
-						Mat->EmissiveIntensity = bHazardFlashOn ? 4.8f : (State.bLightsOn ? 0.45f : 0.0f);
+					if (UMaterialInstanceDynamic* Mat = ChassisComponent->CreateDynamicMaterialInstance(i))
+						Mat->SetScalarParameterValue("EmissiveIntensity", bHazardFlashOn ? 4.8f : (State.bLightsOn ? 0.45f : 0.0f));
 				}
 			}
 		}
@@ -3092,13 +3093,13 @@ void AVehiclePawn::ApplyVehicleLightState()
 			{
 				if (Slots[i].Name == "front_headlight_jewel_led")
 				{
-					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
-						Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
+					if (UMaterialInstanceDynamic* Mat = Chassis->CreateDynamicMaterialInstance(i))
+						Mat->SetScalarParameterValue("EmissiveIntensity", bOn ? 3.2f : 0.0f);
 				}
 				else if (Slots[i].Name == "rear_taillight_led" || Slots[i].Name == "taillights" || Slots[i].Name == "taillight")
 				{
-					if (UMaterial* Mat = Cast<UMaterial>(Chassis->GetMaterial(i)))
-						Mat->EmissiveIntensity = bOn ? 2.4f : 0.0f;
+					if (UMaterialInstanceDynamic* Mat = Chassis->CreateDynamicMaterialInstance(i))
+						Mat->SetScalarParameterValue("EmissiveIntensity", bOn ? 2.4f : 0.0f);
 				}
 			}
 		}
@@ -3112,8 +3113,8 @@ void AVehiclePawn::ApplyVehicleLightState()
 		{
 			if (Slots[i].Name == "phares" || Slots[i].Name == "vitre phares" || Slots[i].Name == "bulb" || Slots[i].Name == "glass")
 			{
-				if (UMaterial* Mat = Cast<UMaterial>(Pop->GetMaterial(i)))
-					Mat->EmissiveIntensity = bOn ? 3.2f : 0.0f;
+				if (UMaterialInstanceDynamic* Mat = Pop->CreateDynamicMaterialInstance(i))
+					Mat->SetScalarParameterValue("EmissiveIntensity", bOn ? 3.2f : 0.0f);
 			}
 		}
 	}
