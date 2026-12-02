@@ -279,6 +279,26 @@ namespace LuaBindingsDetail
 				WorldFromEnv(Env, "StartHitStop")->StartHitStop(Duration, Dilation);
 			});
 
+		Lua.set_function("StartCameraFade",
+			[](sol::this_environment Env, float FromAlpha, float ToAlpha, float Duration,
+				float Red, float Green, float Blue, bool bHoldWhenFinished) -> bool
+			{
+				if (!std::isfinite(FromAlpha) || !std::isfinite(ToAlpha) ||
+					!std::isfinite(Duration) || Duration <= 0.0f ||
+					!std::isfinite(Red) || !std::isfinite(Green) || !std::isfinite(Blue))
+					return false;
+
+				UWorld* World = WorldFromEnv(Env, "StartCameraFade");
+				APlayerController* PC = World->GetPlayerController();
+				APlayerCameraManager* PCM = PC ? PC->GetCameraManager() : nullptr;
+				if (!PCM) return false;
+
+				PCM->StartCameraFade(FMath::Clamp(FromAlpha, 0.0f, 1.0f),
+					FMath::Clamp(ToAlpha, 0.0f, 1.0f), Duration,
+					FLinearColor(Red, Green, Blue), bHoldWhenFinished);
+				return true;
+			});
+
 		Lua.set_function("StartCameraShake",
 			[](sol::this_environment Env, float Scale) -> bool
 			{
