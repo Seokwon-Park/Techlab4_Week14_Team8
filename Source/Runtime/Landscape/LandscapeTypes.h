@@ -1,4 +1,4 @@
-// Source/Runtime/Terrain/TerrainTypes.h   (담당: A, C·D가 include)
+// Source/Runtime/Landscape/LandscapeTypes.h   (담당: A, C·D가 include)
 // 공유 계약 1: 하이트맵 좌표 규약. 문서: Docs/Week14/SharedContract.md
 #pragma once
 #include <algorithm>
@@ -10,7 +10,7 @@
 
 
 #include "UObject/Class.h"
-#include "TerrainTypes.generated.h"
+#include "LandscapeTypes.generated.h"
 
 // UE LANDSCAPE_ZSCALE / LANDSCAPE_INV_ZSCALE 와 같은 값
 constexpr float TERRAIN_ZSCALE     = 1.0f / 128.0f;
@@ -20,11 +20,11 @@ constexpr int32 TERRAIN_HEIGHT_MID = 32768;   // uint16 이 값이 높이 0
 // UE ALandscape의 Transform + ULandscapeInfo 일부 역할.
 // 지형 하나의 "월드 ↔ 그리드" 변환은 이 구조체 하나만 쓴다. 각자 따로 계산하지 않는다.
 USTRUCT()
-struct FTerrainCoordinates
+struct FLandscapeCoordinates
 {
     GENERATED_BODY()
 
-    FVector Origin   = FVector::ZeroVector; // 샘플 (0,0)의 월드 위치 = ATerrain 액터 위치
+    FVector Origin   = FVector::ZeroVector; // 샘플 (0,0)의 월드 위치 = ALandscape 액터 위치
     UPROPERTY(EditAnywhere) float   CellSize = 100.0f;              // 샘플 간격 (cm) = UE 스케일 X/Y
     UPROPERTY(EditAnywhere) float   ZScale   = 100.0f;              // UE 스케일 Z. 월드 높이 = (H - 32768) * ZScale / 128
     UPROPERTY(EditAnywhere) int32   SizeX    = 0;                   // 샘플 수 (쿼드 수 + 1)
@@ -120,7 +120,7 @@ inline void AppendTerrainQuadIndices(TArray<uint32>& Out,
     Out.Add(LeftDown); Out.Add(RightUp);   Out.Add(LeftUp);    // 위쪽 삼각형
 }
 
-enum ETerrainEdge : uint32
+enum ELandscapeEdge : uint32
 {
     TerrainEdge_North = 1 << 0, // +Y
     TerrainEdge_East= 1 << 1,   // +X
@@ -131,7 +131,7 @@ inline constexpr uint32 TerrainEdgeMaskCount = 16;
 // 과제 요구: 64 → 32 → 16 → 8 쿼드 (LOD 0~3). B의 LOD 색(GetTerrainLODDebugColor)도 0~3만 구분한다
 inline constexpr int32 TerrainMaxLODCount = 4;
 
-struct FTerrainIndexRange
+struct FLandscapeIndexRange
 {
     uint32 Start = 0;
     uint32 Count = 0;

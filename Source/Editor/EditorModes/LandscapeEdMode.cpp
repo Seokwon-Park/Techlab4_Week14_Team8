@@ -8,10 +8,10 @@
 #include "Debug/DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Math/EngineMath.h"
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainSubsystem.h"
-#include "Terrain/HeightmapImporter.h"
-#include "Terrain/HeightmapExporter.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeSubsystem.h"
+#include "Landscape/HeightmapImporter.h"
+#include "Landscape/HeightmapExporter.h"
 #include "Core/Misc/Paths.h"
 #include "AI/Navigation/NavigationSubsystem.h"
 #include "UObject/UObjectIterator.h"
@@ -65,10 +65,10 @@ namespace
 	private:
 		void Apply(UEditorEngine& Editor, const TArray<uint16>& Region) const
 		{
-			ATerrain* Terrain = Cast<ATerrain>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
+			ALandscape* Terrain = Cast<ALandscape>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
 			if (!Terrain || !Terrain->HasHeightData())
 				return;
-			const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+			const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
 			if (MaxX >= Coords.SizeX || MaxY >= Coords.SizeY)
 				return;   // 그 사이에 지형 크기가 바뀌었다
 			TArray<uint16>& Heights = Terrain->GetMutableHeights();
@@ -141,14 +141,14 @@ namespace
 		Weights[Layer] = NewValue;
 	}
 
-	void RequestSplatNavigationRebuild(const ATerrain& Terrain, int32 Width, int32 Height, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+	void RequestSplatNavigationRebuild(const ALandscape& Terrain, int32 Width, int32 Height, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 	{
 		if (Width <= 0 || Height <= 0)
 		{
 			return;
 		}
 
-		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 		const float CellsPerPixelX = static_cast<float>(Coords.SizeX - 1) / Width;
 		const float CellsPerPixelY = static_cast<float>(Coords.SizeY - 1) / Height;
 		const int32 FirstX = static_cast<int32>(std::floor(MinX * CellsPerPixelX));
@@ -174,7 +174,7 @@ namespace
 	private:
 		void Apply(UEditorEngine& Editor, const TArray<uint8>& Region) const
 		{
-			ATerrain* Terrain = Cast<ATerrain>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
+			ALandscape* Terrain = Cast<ALandscape>(EditorUndoUtils::FindActorByName(Editor.GetEditorWorld(), ActorName));
 			FString Error;
 			if (!Terrain || !Terrain->BeginSplatEdit(Error))
 				return;
@@ -199,7 +199,7 @@ namespace
 	};
 }
 
-ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError)
+ALandscape* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDesc& Desc, FString& OutError)
 {
 	if (!World)
 	{
@@ -211,14 +211,14 @@ ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDe
 		OutError = "This level already has a landscape (one per level)";
 		return nullptr;
 	}
-	for (TObjectIterator<ATerrain> It; It; ++It)
+	for (TObjectIterator<ALandscape> It; It; ++It)
 		if (It->GetWorld() == World)
 		{
 			OutError = "This level already has a landscape actor (one per level)";
 			return nullptr;
 		}
 
-	FTerrainCoordinates Coords;
+	FLandscapeCoordinates Coords;
 	Coords.CellSize = std::max(Desc.CellSizeCm, 1.0f);
 	Coords.ZScale = std::max(Desc.ZScale, 1.0f);
 	Coords.ChunkQuads = Desc.ChunkQuads;
@@ -271,10 +271,10 @@ ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDe
 
 	FTransform Transform = FTransform::Identity;
 	Transform.Location = Desc.LocationCm * CmToWorld;
-	ATerrain* Terrain = Cast<ATerrain>(World->SpawnActor(ATerrain::StaticClass(), NAME_None, &Transform));
+	ALandscape* Terrain = Cast<ALandscape>(World->SpawnActor(ALandscape::StaticClass(), NAME_None, &Transform));
 	if (!Terrain)
 	{
-		OutError = "SpawnActor(ATerrain) failed";
+		OutError = "SpawnActor(ALandscape) failed";
 		return nullptr;
 	}
 	if (!Terrain->InitializeLandscape(HeightPath, Coords, Desc.bImport ? Desc.SplatMapPath : FString()))
@@ -286,21 +286,21 @@ ATerrain* FLandscapeEdMode::CreateLandscape(UWorld* World, const FNewLandscapeDe
 	return Terrain;
 }
 
-ATerrain* FLandscapeEdMode::FindTerrain(UWorld* World)
+ALandscape* FLandscapeEdMode::FindTerrain(UWorld* World)
 {
 	if (!World)
 		return nullptr;
 	// 레벨을 읽을 때 등록된 지형을 먼저 쓰고, 그 뒤에 놓은 지형은 월드에서 찾는다
-	if (FTerrainSubsystem* Subsystem = World->GetSubsystem<FTerrainSubsystem>())
-		if (ATerrain* Terrain = Subsystem->GetTerrain(); Terrain && Terrain->HasHeightData())
+	if (FLandscapeSubsystem* Subsystem = World->GetSubsystem<FLandscapeSubsystem>())
+		if (ALandscape* Terrain = Subsystem->GetTerrain(); Terrain && Terrain->HasHeightData())
 			return Terrain;
-	for (TObjectIterator<ATerrain> It; It; ++It)
+	for (TObjectIterator<ALandscape> It; It; ++It)
 		if (It->GetWorld() == World && It->HasHeightData())
 			return *It;
 	return nullptr;
 }
 
-bool FLandscapeEdMode::TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FVector& OutHit)
+bool FLandscapeEdMode::TraceTerrain(const ALandscape& Terrain, const FRay& Ray, FVector& OutHit)
 {
 	// 지형은 이동만 있고 회전·스케일이 없다 (계약 1 규칙 2). 로컬 레이 = 시작점에서 액터 위치를 뺀 것
 	const FVector Origin = Terrain.GetActorLocation();
@@ -314,7 +314,7 @@ bool FLandscapeEdMode::TraceTerrain(const ATerrain& Terrain, const FRay& Ray, FV
 	return true;
 }
 
-float FLandscapeEdMode::StartHeightAt(const FTerrainCoordinates& Coords, float GridX, float GridY) const
+float FLandscapeEdMode::StartHeightAt(const FLandscapeCoordinates& Coords, float GridX, float GridY) const
 {
 	const float GX = std::clamp(GridX, 0.0f, static_cast<float>(Coords.SizeX - 1));
 	const float GY = std::clamp(GridY, 0.0f, static_cast<float>(Coords.SizeY - 1));
@@ -328,7 +328,7 @@ float FLandscapeEdMode::StartHeightAt(const FTerrainCoordinates& Coords, float G
 	return Bottom + (Top - Bottom) * FY;
 }
 
-bool FLandscapeEdMode::TraceStrokeStart(const FTerrainCoordinates& Coords, const FRay& Ray, FVector& OutHit) const
+bool FLandscapeEdMode::TraceStrokeStart(const FLandscapeCoordinates& Coords, const FRay& Ray, FVector& OutHit) const
 {
 	if (Coords.SizeX < 2 || Coords.SizeY < 2 || StartHeights.Num() != Coords.SizeX * Coords.SizeY)
 		return false;
@@ -389,9 +389,9 @@ bool FLandscapeEdMode::TraceStrokeStart(const FTerrainCoordinates& Coords, const
 	}
 }
 
-bool FLandscapeEdMode::SampleHeight(const ATerrain& Terrain, float X, float Y, float& OutZ)
+bool FLandscapeEdMode::SampleHeight(const ALandscape& Terrain, float X, float Y, float& OutZ)
 {
-	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 	const FVector2 Grid = Coords.WorldToGrid(FVector(X, Y, 0.0f));
 	if (!Coords.IsInside(Grid))
 		return false;
@@ -407,7 +407,7 @@ bool FLandscapeEdMode::SampleHeight(const ATerrain& Terrain, float X, float Y, f
 	return true;
 }
 
-void FLandscapeEdMode::DrawBrush(UWorld* World, const ATerrain& Terrain, const FVector& Center, float Radius, float FalloffRadius) const
+void FLandscapeEdMode::DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius) const
 {
 	// 지형 표면을 따라가는 원. 지형에 묻히지 않게 살짝 띄운다
 	constexpr int32 Segments = 64;
@@ -442,7 +442,7 @@ void FLandscapeEdMode::DrawBrush(UWorld* World, const ATerrain& Terrain, const F
 	DrawDebugLine(World, Center + FVector(0.0f, 0.0f, Lift), Center + FVector(0.0f, 0.0f, Lift + Radius * 0.15f), BrushOuterColor);
 }
 
-bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel)
+bool FLandscapeEdMode::BeginStroke(ALandscape& Terrain, const FVector& Hit, const FLandscapeModePanel& Panel)
 {
 	const bool bPaint = Panel.GetTab() == FLandscapeModePanel::ETab::Paint;
 	if (bPaint)
@@ -467,7 +467,7 @@ bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 		StrokeTool = Panel.GetPaintTool();
 
 		// Flatten 목표 = 획을 시작한 자리의 가중치
-		const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+		const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 		const FVector2 Grid = Coords.WorldToGrid(Hit);
 		const int32 PX = std::clamp(static_cast<int32>(std::lround(Grid.X * Width / static_cast<float>(Coords.SizeX - 1) - 0.5f)), 0, Width - 1);
 		const int32 PY = std::clamp(static_cast<int32>(std::lround(Grid.Y * Height / static_cast<float>(Coords.SizeY - 1) - 0.5f)), 0, Height - 1);
@@ -490,7 +490,7 @@ bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 	const TArray<uint16>& Heights = Terrain.GetHeights();
 	StartHeights = Heights;
 	{
-		const FTerrainCoordinates StartCoords = Terrain.GetCoordinates();
+		const FLandscapeCoordinates StartCoords = Terrain.GetCoordinates();
 		uint16 MinRaw = 0xFFFF, MaxRaw = 0;
 		for (const uint16 Raw : StartHeights)
 		{
@@ -507,7 +507,7 @@ bool FLandscapeEdMode::BeginStroke(ATerrain& Terrain, const FVector& Hit, const 
 		WorkHeights[I] = static_cast<float>(Heights[I]);
 
 	// Flatten 목표: 고정 높이를 켰으면 그 값(cm), 아니면 획을 시작한 자리의 높이
-	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 	const float TargetWorldZ = Panel.UsesFlattenTarget() ? Panel.GetFlattenTargetHeight() * CmToWorld : Hit.Z;
 	FlattenTargetRaw = (TargetWorldZ - Coords.Origin.Z) / Coords.GetWorldHeightScale() + TERRAIN_HEIGHT_MID;
 	return true;
@@ -567,7 +567,7 @@ void FLandscapeEdMode::EndStroke()
 		// 바뀐 범위의 전/후 높이를 실행 취소 한 단계로 쌓는다
 		if (UndoHistory && UndoHistory->CanRecord())
 		{
-			const FTerrainCoordinates Coords = StrokeTerrain->GetCoordinates();
+			const FLandscapeCoordinates Coords = StrokeTerrain->GetCoordinates();
 			const TArray<uint16>& Now = StrokeTerrain->GetHeights();
 			TArray<uint16> Before, After;
 			const int32 Count = (TouchedMaxX - TouchedMinX + 1) * (TouchedMaxY - TouchedMinY + 1);
@@ -593,7 +593,7 @@ void FLandscapeEdMode::EndStroke()
 	StartSplat.Empty();
 }
 
-void FLandscapeEdMode::ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
+void FLandscapeEdMode::ApplyPaintStroke(ALandscape& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
 {
 	int32 Width = 0, Height = 0;
 	TArray<uint8>* Pixels = Terrain.GetSplatPixels(Width, Height);
@@ -601,7 +601,7 @@ void FLandscapeEdMode::ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, b
 		return;
 
 	const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
-	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 	const float Cell = Coords.GetWorldCellSize();
 	const float Radius = std::max(Brush.BrushSize * 0.5f * CmToWorld, Cell);
 
@@ -690,11 +690,11 @@ void FLandscapeEdMode::ApplyPaintStroke(ATerrain& Terrain, const FVector& Hit, b
 	}
 }
 
-void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
+void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool bInvert, float DeltaTime, const FLandscapeModePanel& Panel)
 {
 	const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
 	const int32 Tool = Panel.GetSculptTool();
-	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 	const float Cell = Coords.GetWorldCellSize();
 	const float Radius = std::max(Brush.BrushSize * 0.5f * CmToWorld, Cell);
 	const float RawPerMeter = 1.0f / Coords.GetWorldHeightScale();
@@ -789,10 +789,10 @@ void FLandscapeEdMode::ApplyStroke(ATerrain& Terrain, const FVector& Hit, bool b
 	}
 }
 
-void FLandscapeEdMode::RequestNavigationRebuild(const ATerrain& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
+void FLandscapeEdMode::RequestNavigationRebuild(const ALandscape& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
 	// 샘플 → 월드 XY. 바뀐 샘플에 닿는 삼각형까지 들어가게 한 칸씩 넓힌다
-	const FTerrainCoordinates Coords = Terrain.GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain.GetCoordinates();
 	const float Cell = Coords.GetWorldCellSize();
 	const FVector Min(Coords.Origin.X + (MinX - 1) * Cell, Coords.Origin.Y + (MinY - 1) * Cell, 0.0f);
 	const FVector Max(Coords.Origin.X + (MaxX + 1) * Cell, Coords.Origin.Y + (MaxY + 1) * Cell, 0.0f);
@@ -833,7 +833,7 @@ void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)
 {
-	ATerrain* Terrain = FindTerrain(World);
+	ALandscape* Terrain = FindTerrain(World);
 	if (!Terrain || (bStroking && Terrain != StrokeTerrain))
 	{
 		EndStroke();

@@ -1,5 +1,5 @@
 #include "EnginePCH.h"
-#include "Terrain/HeightmapImporter.h"
+#include "Landscape/HeightmapImporter.h"
 #include "Core/Misc/Paths.h"
 
 #include "stb_image.h"

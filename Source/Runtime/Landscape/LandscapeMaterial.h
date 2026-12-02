@@ -1,4 +1,4 @@
-// Source/Runtime/Terrain/TerrainMaterial.h   (담당: B, A의 ATerrain·UTerrainComponent가 사용)
+// Source/Runtime/Landscape/LandscapeMaterial.h   (담당: B, A의 ALandscape·ULandscapeComponent가 사용)
 // 지형 Splat 머티리얼: 텍스처 9장(SplatMap 1 + 레이어 albedo 4 + 레이어 normal 4)과 셰이더 상수를 한 묶음으로 관리한다.
 //
 // 왜 필요한가
@@ -8,14 +8,14 @@
 //     - 지형 전용 UMaterial 하나를 만들어 PassOverride에 자기 자신을 걸고 (A는 이 머티리얼을 패킷에 넣기만 한다)
 //     - 배치를 만들 때 패스에 맞는 셰이더(GBuffer / Forward 조명 모델별)로 바꾸고
 //     - 그리기 직전에 텍스처 9장과 b4 상수를 묶는다.
-//   슬롯 표는 TerrainSplat.hlsli와 이 파일 두 곳에만 있다. 한쪽에서만 바꾸면 화면이 검게 나오는데 컴파일 오류는 나지 않는다.
+//   슬롯 표는 LandscapeSplat.hlsli와 이 파일 두 곳에만 있다. 한쪽에서만 바꾸면 화면이 검게 나오는데 컴파일 오류는 나지 않는다.
 #pragma once
 
 #include "Core/EngineString.h"
 #include "Math/Vector4.h"
 #include "Render/MaterialPassOverride.h"
 #include "UObject/Class.h"
-#include "TerrainMaterial.generated.h"
+#include "LandscapeMaterial.generated.h"
 
 class UTexture2D;
 class FTexture2D;
@@ -23,7 +23,7 @@ class UMaterial;
 class FConstantBuffer;
 class FShaderProgram;
 
-// TerrainSplat.hlsli의 register 표와 반드시 같아야 한다.
+// LandscapeSplat.hlsli의 register 표와 반드시 같아야 한다.
 namespace TerrainShaderSlot
 {
 	constexpr unsigned ConstantBuffer = 4;   // b4  TerrainParams (b0~b3은 메시 패스와 UberLit이 쓴다)
@@ -34,19 +34,19 @@ namespace TerrainShaderSlot
 }
 
 // HLSL cbuffer TerrainParams와 같은 배치 (float4 두 개 = 32바이트, 16바이트 정렬)
-struct FTerrainMaterialConstants
+struct FLandscapeMaterialConstants
 {
 	FVector4 Params0;    // x: TileScale, y: LOD 컬러 켜짐(0/1), z: 레이어 노멀맵 사용(0/1), w: 사용 안 함
 	FVector4 LODColor;   // rgb: 이 청크 LOD의 색
 };
-static_assert(sizeof(FTerrainMaterialConstants) == 32, "FTerrainMaterialConstants must match HLSL cbuffer TerrainParams");
+static_assert(sizeof(FLandscapeMaterialConstants) == 32, "FLandscapeMaterialConstants must match HLSL cbuffer TerrainParams");
 
-// 지형 머티리얼을 정하는 경로들. ATerrain(A)이 UPROPERTY로 들고 .scene에 저장하므로 레벨마다 다른 텍스처를 쓸 수 있다.
+// 지형 머티리얼을 정하는 경로들. ALandscape(A)이 UPROPERTY로 들고 .scene에 저장하므로 레벨마다 다른 텍스처를 쓸 수 있다.
 // 경로는 HeightmapPath와 같은 규칙 (예: "Content/Terrain/Layers/Grass_Albedo.png").
 // 비어 있거나 읽지 못하면 기본 텍스처(흰색 / 평평한 노멀)를 쓰고 경고를 한 줄 남긴다.
 // 기본값은 Setup/Tools/GenerateTerrainSamples.py가 만든 공용 레이어 텍스처다. SplatMap은 지형마다 다르므로 비워 둔다.
 USTRUCT()
-struct FTerrainMaterialDesc
+struct FLandscapeMaterialDesc
 {
 	GENERATED_BODY()
 
@@ -69,36 +69,36 @@ struct FTerrainMaterialDesc
 };
 
 // 청크 패킷 하나가 MaterialParamData로 싣는 값. 정적 표의 한 칸을 가리키므로 수명을 신경 쓰지 않아도 된다.
-struct FTerrainChunkDrawKey
+struct FLandscapeChunkDrawKey
 {
 	int32 LODLevel = 0;
 	bool bShowLODColor = false;
 	bool bWireframe = false;
 };
 
-class FTerrainMaterial : public IMaterialPassOverride
+class FLandscapeMaterial : public IMaterialPassOverride
 {
 public:
-	FTerrainMaterial();
-	~FTerrainMaterial() override;
+	FLandscapeMaterial();
+	~FLandscapeMaterial() override;
 
-	FTerrainMaterial(const FTerrainMaterial&) = delete;
-	FTerrainMaterial& operator=(const FTerrainMaterial&) = delete;
+	FLandscapeMaterial(const FLandscapeMaterial&) = delete;
+	FLandscapeMaterial& operator=(const FLandscapeMaterial&) = delete;
 
-	// 텍스처를 읽고 상수 버퍼와 지형 전용 UMaterial을 만든다. ATerrain::BuildRenderResources(A)에서 부른다.
+	// 텍스처를 읽고 상수 버퍼와 지형 전용 UMaterial을 만든다. ALandscape::BuildRenderResources(A)에서 부른다.
 	// 텍스처를 하나도 못 읽어도 기본 텍스처로 채우므로 false는 "상수 버퍼나 머티리얼을 못 만들었다"는 뜻뿐이다.
-	bool Load(const FTerrainMaterialDesc& Desc);
+	bool Load(const FLandscapeMaterialDesc& Desc);
 
-	// ATerrain::Release에서 부른다. 텍스처는 에셋 매니저가 소유하므로 참조만 놓고, 상수 버퍼와 UMaterial은 해제한다.
+	// ALandscape::Release에서 부른다. 텍스처는 에셋 매니저가 소유하므로 참조만 놓고, 상수 버퍼와 UMaterial은 해제한다.
 	void Release();
 
 	bool IsLoaded() const { return bLoaded; }
 
-	// A의 UTerrainComponent가 청크 패킷의 Material에 넣는다. Load 전이면 nullptr (그때는 DefaultMaterial로 그린다)
+	// A의 ULandscapeComponent가 청크 패킷의 Material에 넣는다. Load 전이면 nullptr (그때는 DefaultMaterial로 그린다)
 	UMaterial* GetRenderMaterial() const { return RenderMaterial; }
 
 	// 청크 패킷의 MaterialParamData에 넣을 값. 정적 표의 칸이라 프레임이 끝나도 살아 있다.
-	static const FTerrainChunkDrawKey* GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe);
+	static const FLandscapeChunkDrawKey* GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe);
 
 	// 5일차 누수 검사용: 이 머티리얼이 쥔 GPU 상수 버퍼 바이트 (텍스처는 에셋 매니저 소유라 세지 않는다)
 	unsigned long long GetGPUBytes() const;
@@ -109,7 +109,7 @@ public:
 	//   캐시된 텍스처를 직접 고치므로 같은 파일을 쓰는 다른 지형에도 바로 보인다 (파일을 공유하는 것과 같은 뜻).
 	//   이미 같은 경로로 준비돼 있으면 바로 true.
 	bool BeginSplatEdit(const FString& Path, FString& OutError);
-	bool CopySplatForPlay(const FTerrainMaterial& Source, const FString& Path);
+	bool CopySplatForPlay(const FLandscapeMaterial& Source, const FString& Path);
 	bool IsSplatEditable() const { return bSplatEditable; }
 	TArray<uint8>& GetSplatPixels() { return SplatPixels; }   // 행 우선 RGBA8, 행 0 = V 0
 	int32 GetSplatWidth() const { return SplatWidth; }

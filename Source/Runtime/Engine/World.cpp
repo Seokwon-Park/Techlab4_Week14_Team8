@@ -17,7 +17,7 @@
 #include "Engine/BlueprintGraph.h"
 #include "GameFramework/GameplayInfoActors.h"
 #include "GameFramework/PlayerStart.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/Landscape.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Input/InputSystem.h"
 
@@ -1139,13 +1139,13 @@ FLevelLoadContext UWorld::BuildLevelLoadContext(const FString& MapPath)
 			if (!Actor) continue;
 
 			// 지형은 레벨당 하나라고 정했다. 여러 개면 첫 번째만 쓰고 경고한다.
-			if (ATerrain* Terrain = Cast<ATerrain>(Actor))
+			if (ALandscape* Terrain = Cast<ALandscape>(Actor))
 			{
 				if (!Context.Terrain)
 				{
 					Context.Terrain = Terrain;
 					// 지형 범위: 그리드 크기 × 셀 크기. 높이(Z)는 실제 높이 배열에서 최소·최대를 구한다.
-					const FTerrainCoordinates& Coords = Terrain->GetCoordinates();
+					const FLandscapeCoordinates& Coords = Terrain->GetCoordinates();
 					const TArray<uint16>& Heights = Terrain->GetHeights();
 					float MinZ = Coords.Origin.Z;
 					float MaxZ = Coords.Origin.Z;
@@ -1165,7 +1165,7 @@ FLevelLoadContext UWorld::BuildLevelLoadContext(const FString& MapPath)
 				}
 				else
 				{
-					HTR_LOG(Warning, "Level has more than one ATerrain. Only '{}' is used.", Context.Terrain->GetName());
+					HTR_LOG(Warning, "Level has more than one ALandscape. Only '{}' is used.", Context.Terrain->GetName());
 				}
 				continue;
 			}

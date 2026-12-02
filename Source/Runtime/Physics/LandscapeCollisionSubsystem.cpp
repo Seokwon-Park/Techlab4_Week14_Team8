@@ -1,12 +1,12 @@
 #include "EnginePCH.h"
-#include "Physics/TerrainCollisionSubsystem.h"
+#include "Physics/LandscapeCollisionSubsystem.h"
 
 #include "Engine/World.h"
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainSubsystem.h"
-#include "Terrain/TerrainTypes.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeSubsystem.h"
+#include "Landscape/LandscapeTypes.h"
 
-#include "Components/TerrainCollisionComponent.h"
+#include "Components/LandscapeCollisionComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/CharacterMovementComponent.h"
 #include "Engine/Level.h"
@@ -22,7 +22,7 @@
 namespace
 {
 	// H 뒤 숫자 = 셀 왼쪽 아래 샘플에서의 (X, Y) 오프셋
-	struct FTerrainCellSample
+	struct FLandscapeCellSample
 	{
 		int32 CellX = 0;
 		int32 CellY = 0;
@@ -34,7 +34,7 @@ namespace
 		float H11 = 0.0f;
 	};
 
-	struct FTerrainCellWeights
+	struct FLandscapeCellWeights
 	{
 		float W00 = 0.0f;
 		float W10 = 0.0f;
@@ -42,8 +42,8 @@ namespace
 		float W11 = 0.0f;
 	};
 
-	bool FindCell(const FTerrainCoordinates& Coords, const TArray<uint16>& Heights,
-		const FVector& WorldLocation, FTerrainCellSample& OutCell)
+	bool FindCell(const FLandscapeCoordinates& Coords, const TArray<uint16>& Heights,
+		const FVector& WorldLocation, FLandscapeCellSample& OutCell)
 	{
 		if (Coords.SizeX < 2 || Coords.SizeY < 2)
 			return false;
@@ -73,13 +73,13 @@ namespace
 		return true;
 	}
 
-	FTerrainCellWeights ComputeWeights(const FTerrainCellSample& Cell, ETerrainHeightInterp Mode)
+	FLandscapeCellWeights ComputeWeights(const FLandscapeCellSample& Cell, ELandscapeHeightInterp Mode)
 	{
 		const float Fx = Cell.Fx;
 		const float Fy = Cell.Fy;
-		FTerrainCellWeights W;
+		FLandscapeCellWeights W;
 
-		if (Mode == ETerrainHeightInterp::Bilinear)
+		if (Mode == ELandscapeHeightInterp::Bilinear)
 		{
 			W.W00 = (1.0f - Fx) * (1.0f - Fy);
 			W.W10 = Fx * (1.0f - Fy);
@@ -126,35 +126,35 @@ namespace
 	}
 }
 
-void FTerrainCollisionSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
+void FLandscapeCollisionSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
 	if (Context.Terrain)
 	{
-		if (UTerrainCollisionComponent* Collision = Context.Terrain->GetCollisionComponent())
+		if (ULandscapeCollisionComponent* Collision = Context.Terrain->GetCollisionComponent())
 			Collision->RecreatePhysicsState();
 	}
 	LogPhysXObjectCounts("after load");
 }
 
-void FTerrainCollisionSubsystem::OnLevelUnload()
+void FLandscapeCollisionSubsystem::OnLevelUnload()
 {
 	UWorld* World = GetWorld();
-	FTerrainSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
-	ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
+	FLandscapeSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FLandscapeSubsystem>() : nullptr;
+	ALandscape* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
 	if (Terrain && Terrain->GetCollisionComponent())
 		Terrain->GetCollisionComponent()->DestroyPhysicsState();
 	LogPhysXObjectCounts("after unload");
 }
 
-void FTerrainCollisionSubsystem::GetStats(FWorldSubsystemStats& Out) const
+void FLandscapeCollisionSubsystem::GetStats(FWorldSubsystemStats& Out) const
 {
-	const ATerrain* Terrain = FindTerrain();
-	const UTerrainCollisionComponent* Collision = Terrain ? Terrain->GetCollisionComponent() : nullptr;
+	const ALandscape* Terrain = FindTerrain();
+	const ULandscapeCollisionComponent* Collision = Terrain ? Terrain->GetCollisionComponent() : nullptr;
 	if (Collision && Collision->HasValidPhysicsBody())
 		Out.PhysXActors += 1;
 }
 
-void FTerrainCollisionSubsystem::OnWorldBeginPlay(UWorld& World)
+void FLandscapeCollisionSubsystem::OnWorldBeginPlay(UWorld& World)
 {
 	APawn* Pawn = World.GetPlayerPawn();
 	const APlayerStart* Start = FindPlayerStart(World);
@@ -181,53 +181,53 @@ void FTerrainCollisionSubsystem::OnWorldBeginPlay(UWorld& World)
 	HTR_LOG(Info, "[TerrainCollision] {} teleported to {}", Pawn->GetName(), Start->GetName());
 }
 
-const ATerrain* FTerrainCollisionSubsystem::FindTerrain() const
+const ALandscape* FLandscapeCollisionSubsystem::FindTerrain() const
 {
 	UWorld* World = GetWorld();
 	if (!World)
 		return nullptr;
 
-	FTerrainSubsystem* TerrainSubsystem = World->GetSubsystem<FTerrainSubsystem>();
+	FLandscapeSubsystem* TerrainSubsystem = World->GetSubsystem<FLandscapeSubsystem>();
 	if (!TerrainSubsystem)
 		return nullptr;
 
 	// 로드 실패로 높이 배열이 비어 있어도 지형이 없는 것으로 본다
-	const ATerrain* Terrain = TerrainSubsystem->GetTerrain();
+	const ALandscape* Terrain = TerrainSubsystem->GetTerrain();
 	if (!Terrain || !Terrain->HasHeightData())
 		return nullptr;
 
 	return Terrain;
 }
 
-bool FTerrainCollisionSubsystem::GetHeightAt(const FVector& WorldLocation, float& OutZ,
-	ETerrainHeightInterp Mode) const
+bool FLandscapeCollisionSubsystem::GetHeightAt(const FVector& WorldLocation, float& OutZ,
+	ELandscapeHeightInterp Mode) const
 {
-	const ATerrain* Terrain = FindTerrain();
+	const ALandscape* Terrain = FindTerrain();
 	if (!Terrain)
 		return false;
 
-	const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
 
-	FTerrainCellSample Cell;
+	FLandscapeCellSample Cell;
 	if (!FindCell(Coords, Terrain->GetHeights(), WorldLocation, Cell))
 		return false;
 
-	const FTerrainCellWeights W = ComputeWeights(Cell, Mode);
+	const FLandscapeCellWeights W = ComputeWeights(Cell, Mode);
 	OutZ = Cell.H00 * W.W00 + Cell.H10 * W.W10 + Cell.H01 * W.W01 + Cell.H11 * W.W11;
 	return true;
 }
 
-bool FTerrainCollisionSubsystem::GetNormalAt(const FVector& WorldLocation, FVector& OutNormal,
-	ETerrainHeightInterp Mode) const
+bool FLandscapeCollisionSubsystem::GetNormalAt(const FVector& WorldLocation, FVector& OutNormal,
+	ELandscapeHeightInterp Mode) const
 {
-	const ATerrain* Terrain = FindTerrain();
+	const ALandscape* Terrain = FindTerrain();
 	if (!Terrain)
 		return false;
 
-	const FTerrainCoordinates Coords = Terrain->GetCoordinates();
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
 	const TArray<uint16>& Heights = Terrain->GetHeights();
 
-	FTerrainCellSample Cell;
+	FLandscapeCellSample Cell;
 	if (!FindCell(Coords, Heights, WorldLocation, Cell))
 		return false;
 
@@ -240,10 +240,10 @@ bool FTerrainCollisionSubsystem::GetNormalAt(const FVector& WorldLocation, FVect
 
 	// 높이와 같은 가중치로 섞는다. Triangle이면 GPU의 정점 노멀 보간과 같고,
 	// 섞으면 길이가 1보다 짧아지므로 다시 정규화한다
-	const FTerrainCellWeights W = ComputeWeights(Cell, Mode);
+	const FLandscapeCellWeights W = ComputeWeights(Cell, Mode);
 	const FVector Blended = N00 * W.W00 + N10 * W.W10 + N01 * W.W01 + N11 * W.W11;
 	OutNormal = Blended.GetSafeNormal();
 	return true;
 }
 
-REGISTER_WORLD_SUBSYSTEM(FTerrainCollisionSubsystem);
+REGISTER_WORLD_SUBSYSTEM(FLandscapeCollisionSubsystem);
