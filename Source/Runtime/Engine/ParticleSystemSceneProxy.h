@@ -6,7 +6,7 @@
 #include "Render/VertexFactory.h"
 
 class UParticleSystemComponent;
-class UMaterial;
+class UMaterialInterface;
 
 struct FParticleSpriteConstants
 {
@@ -38,12 +38,12 @@ private:
 		FSpriteParticleVertexFactory SpriteFactory;
 		FTrailVertexFactory TrailFactory;
 		// 띠 전용 머티리얼 사본. Required가 주는 머티리얼은 Sprite PSO라 띠 정점(36B)을 Sprite 셰이더(64B)로 읽게 된다
-		UMaterial* TrailMaterial = nullptr;
+		UMaterialInterface* TrailMaterial = nullptr;
 		~FSpriteDrawSlot();
 	};
 
 	// Source와 같은 텍스처·샘플러로 ParticleTrail_* PSO를 쓰는 머티리얼을 돌려준다
-	static UMaterial* GetTrailMaterial(FSpriteDrawSlot& Slot, UMaterial* Source);
+	static UMaterialInterface* GetTrailMaterial(FSpriteDrawSlot& Slot, UMaterialInterface* Source);
 
 	struct FTrailPoint
 	{

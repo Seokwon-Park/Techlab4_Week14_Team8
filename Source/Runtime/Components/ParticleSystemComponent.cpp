@@ -18,11 +18,12 @@
 #include "GameFramework/PlayerController.h"
 #include <algorithm>
 #include <cmath>
+#include "Render/MaterialInstanceDynamic.h"
 
 namespace
 {
 	// 임시 코드 !!!!
-	static FDynamicSpriteEmitterData* MakeTestSpriteData(UMaterial* Material, int32 Count, float Time)
+	static FDynamicSpriteEmitterData* MakeTestSpriteData(UMaterialInterface* Material, int32 Count, float Time)
 	{
 		FDynamicSpriteEmitterData* Data = new FDynamicSpriteEmitterData(nullptr);
 		FDynamicSpriteEmitterReplayData& Src = Data->Source;
@@ -62,7 +63,7 @@ namespace
 		return *reinterpret_cast<FBaseParticle*>(Base);
 	}
 
-	void AllocTestParticles(FDynamicSpriteEmitterReplayDataBase& Src, UMaterial* Material, int32 Count)
+	void AllocTestParticles(FDynamicSpriteEmitterReplayDataBase& Src, UMaterialInterface* Material, int32 Count)
 	{
 		Src.ActiveParticleCount = Count;
 		Src.ParticleStride = AlignParticleBytes(sizeof(FBaseParticle));
@@ -73,7 +74,7 @@ namespace
 
 	// Ribbon 정답 모양: 바깥·아래(오래된 점, 흐림)에서 안쪽·위(새 점, 진함)로 감기는 나선. 천천히 돈다.
 	// 스폰 번호(Flags)로 순서를 정하는지 보려고 인덱스 배열은 일부러 섞는다 (홀수 칸 먼저, 짝수 칸 나중).
-	FDynamicRibbonEmitterData* MakeTestRibbonData(UMaterial* Material, float Time)
+	FDynamicRibbonEmitterData* MakeTestRibbonData(UMaterialInterface* Material, float Time)
 	{
 		constexpr int32 Count = 160;
 		FDynamicRibbonEmitterData* Data = new FDynamicRibbonEmitterData(nullptr);
@@ -103,7 +104,7 @@ namespace
 	}
 
 	// Beam 정답 모양: (-2.5,0,1)에서 (2.5,0,1)까지 가는 가는 선. 양 끝은 고정, 가운데만 흔들린다.
-	FDynamicBeamEmitterData* MakeTestBeamData(UMaterial* Material, float Time)
+	FDynamicBeamEmitterData* MakeTestBeamData(UMaterialInterface* Material, float Time)
 	{
 		FDynamicBeamEmitterData* Data = new FDynamicBeamEmitterData(nullptr);
 		FDynamicBeamEmitterReplayData& Src = Data->Source;
@@ -353,8 +354,8 @@ void UParticleSystemComponent::TickComponent(float DeltaTime)
 	{
 		if (!RenderTestMaterial)
 		{
-			UMaterial* Base = UAssetManager::GetAssetByPath<UMaterial>("SubUVMaterial");   // 텍스처: StarParticle.png
-			RenderTestMaterial = UMaterial::CreateInstance(Base);
+			UMaterialInterface* Base = UAssetManager::GetAssetByPath<UMaterialInterface>("SubUVMaterial");   // 텍스처: StarParticle.png
+			RenderTestMaterial = UMaterialInstanceDynamic::Create(Base);
 			if (RenderTestMaterial)
 			{
 				RenderTestMaterial->Textures = { UAssetManager::GetAssetByPath<UTexture2D>("WhiteTexture") };   // 띠가 텍스처 모양에 가려지지 않게

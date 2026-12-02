@@ -75,7 +75,7 @@ void UFoliageInstancedComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, 
 			Mesh->GetVertexBuffer(0), Mesh->GetIndexBuffer(0), { Visible.GetData(), static_cast<size_t>(Visible.Num()) });
 		for (const FStaticMeshSection& Section : Mesh->GetMeshData().Sections)
 		{
-			UMaterial* Material = Mesh->GetMaterial(Section.MaterialSlotIndex);
+			UMaterialInterface* Material = Mesh->GetMaterial(Section.MaterialSlotIndex);
 			if (!Material || Section.IndexCount == 0)
 				continue;
 			// 반투명은 인스턴스마다 정렬해야 해서 인스턴싱하지 않는다. Foliage는 불투명만 그린다

@@ -88,7 +88,7 @@ FString UStaticMeshComponent::GetMaterialSlotName(int32 SlotIndex) const
 	return StaticMesh->GetMeshData().MaterialSlots[SlotIndex].Name;
 }
 
-UMaterial* UStaticMeshComponent::GetDefaultMaterial(int32 SlotIndex) const
+UMaterialInterface* UStaticMeshComponent::GetDefaultMaterial(int32 SlotIndex) const
 {
 	return StaticMesh ? StaticMesh->GetMaterial(static_cast<uint32>(SlotIndex)) : nullptr;
 }
@@ -168,7 +168,7 @@ void UStaticMeshComponent::SubmitToRenderQueue(TQueue<FRenderPacket>& RenderQueu
 	for (const FStaticMeshSection& Section : MeshData.Sections)
 	{
 		// 슬롯마다 덮어쓰기가 있으면 그것, 없으면 메시(OBJ/MTL)의 기본 머티리얼
-		UMaterial* SectionMaterial = GetMaterial(static_cast<int32>(Section.MaterialSlotIndex));
+		UMaterialInterface* SectionMaterial = GetMaterial(static_cast<int32>(Section.MaterialSlotIndex));
 		if (!SectionMaterial)
 			continue;
 

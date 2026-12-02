@@ -3,6 +3,7 @@
 
 #include "Asset/AssetManager.h"
 #include "Render/Material.h"
+#include "Render/MaterialInstanceDynamic.h"
 #include "Render/Texture2D.h"
 #include "Serialization/TypeSerializer.h"
 
@@ -24,16 +25,16 @@ void UMeshComponent::TickComponent(float DeltaTime)
 	Super::TickComponent(DeltaTime);
 }
 
-UMaterial* UMeshComponent::GetMaterial(int32 SlotIndex) const
+UMaterialInterface* UMeshComponent::GetMaterial(int32 SlotIndex) const
 {
-	if (UMaterial* Override = GetOverrideMaterial(SlotIndex))
+	if (UMaterialInterface* Override = GetOverrideMaterial(SlotIndex))
 	{
 		return Override;
 	}
 	return GetDefaultMaterial(SlotIndex);
 }
 
-UMaterial* UMeshComponent::GetOverrideMaterial(int32 SlotIndex) const
+UMaterialInterface* UMeshComponent::GetOverrideMaterial(int32 SlotIndex) const
 {
 	if (SlotIndex < 0 || SlotIndex >= OverrideMaterials.Num())
 	{
@@ -42,7 +43,7 @@ UMaterial* UMeshComponent::GetOverrideMaterial(int32 SlotIndex) const
 	return OverrideMaterials[SlotIndex];
 }
 
-void UMeshComponent::SetMaterial(int32 SlotIndex, UMaterial* InMaterial)
+void UMeshComponent::SetMaterial(int32 SlotIndex, UMaterialInterface* InMaterial)
 {
 	if (SlotIndex < 0)
 	{
@@ -55,6 +56,27 @@ void UMeshComponent::SetMaterial(int32 SlotIndex, UMaterial* InMaterial)
 	}
 	OverrideMaterials[SlotIndex] = InMaterial;
 	MarkRenderStateDirty();
+}
+
+UMaterialInstanceDynamic* UMeshComponent::CreateDynamicMaterialInstance(int32 SlotIndex, UMaterialInterface* SourceMaterial)
+{
+	if (SlotIndex < 0)
+		return nullptr;
+
+	UMaterialInterface* Override = GetOverrideMaterial(SlotIndex);
+	if (!SourceMaterial)
+	{
+		if (UMaterialInstanceDynamic* Existing = Cast<UMaterialInstanceDynamic>(Override))
+			return Existing;
+		SourceMaterial = GetMaterial(SlotIndex);
+	}
+	if (!SourceMaterial)
+		SourceMaterial = UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial");
+
+	UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(SourceMaterial);
+	if (Instance)
+		SetMaterial(SlotIndex, Instance);
+	return Instance;
 }
 
 void UMeshComponent::Serialize(FStructuredArchive::FRecord Record)
@@ -70,8 +92,8 @@ void UMeshComponent::Serialize(FStructuredArchive::FRecord Record)
 	FStructuredArchive::FArray SlotArray = Record.EnterArray("OverrideMaterials", Num);
 	for (int32 i = 0; i < Num; ++i)
 	{
-		UMaterial* Material = Ar.IsSaving() ? OverrideMaterials[i] : nullptr;
-		UMaterial::SerializeMaterialReference(SlotArray.EnterElement(), Material);
+		UMaterialInterface* Material = Ar.IsSaving() ? OverrideMaterials[i] : nullptr;
+		UMaterialInterface::SerializeMaterialReference(SlotArray.EnterElement(), Material);
 
 		if (Ar.IsLoading() && Material)
 			SetMaterial(i, Material);   // null이면 덮어쓰기 없음 = 메시 기본값

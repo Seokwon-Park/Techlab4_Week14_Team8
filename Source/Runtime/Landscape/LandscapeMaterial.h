@@ -19,7 +19,7 @@
 
 class UTexture2D;
 class FTexture2D;
-class UMaterial;
+class UMaterialInterface;
 class FConstantBuffer;
 class FShaderProgram;
 
@@ -110,7 +110,7 @@ public:
 	bool IsLoaded() const { return bLoaded; }
 
 	// A의 ULandscapeComponent가 청크 패킷의 Material에 넣는다. Load 전이면 nullptr (그때는 DefaultMaterial로 그린다)
-	UMaterial* GetRenderMaterial() const { return RenderMaterial; }
+	UMaterialInterface* GetRenderMaterial() const { return RenderMaterial; }
 
 	// 청크 패킷의 MaterialParamData에 넣을 값. 정적 표의 칸이라 프레임이 끝나도 살아 있다.
 	static const FLandscapeChunkDrawKey* GetChunkDrawKey(int32 LODLevel, bool bShowLODColor, bool bWireframe);
@@ -167,7 +167,7 @@ private:
 	bool bHasNormalMaps = false;
 	bool bLoaded = false;
 	TUniquePtr<FConstantBuffer> ConstantBuffer;
-	UMaterial* RenderMaterial = nullptr;   // 이 객체가 만들고 지운다 (UMaterial::CreateInstance)
+	UMaterialInterface* RenderMaterial = nullptr;   // 이 객체가 만들고 지운다 (UMaterialInstanceDynamic::Create)
 
 	// 패스별 셰이더. 셰이더 매니저가 소유한다.
 	FShaderProgram* GBufferShader = nullptr;

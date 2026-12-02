@@ -7,7 +7,7 @@
 #include <fstream>
 #include <limits>
 
-#include "Material.h"
+#include "MaterialInterface.h"
 #include "Asset/AssetUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -16,7 +16,7 @@
 #include "Serialization/Formatter/JsonArchiveInputFormatter.h"
 #include "Serialization/Formatter/JsonArchiveOutputFormatter.h"
 
-bool MaterialFile::SaveToBytes(UMaterial& Material, TArray<uint8>& OutBytes, FString& OutError)
+bool MaterialFile::SaveToBytes(UMaterialInterface& Material, TArray<uint8>& OutBytes, FString& OutError)
 {
 	OutError.clear();
 	OutBytes.Empty();
@@ -35,7 +35,7 @@ bool MaterialFile::SaveToBytes(UMaterial& Material, TArray<uint8>& OutBytes, FSt
 	return true;
 }
 
-bool MaterialFile::LoadFromBytes(const TArray<uint8>& Bytes, UMaterial& Material, FString& OutError)
+bool MaterialFile::LoadFromBytes(const TArray<uint8>& Bytes, UMaterialInterface& Material, FString& OutError)
 {
 	OutError.clear();
 	FMemoryReader Reader(Bytes, true);
@@ -58,7 +58,7 @@ bool MaterialFile::LoadFromBytes(const TArray<uint8>& Bytes, UMaterial& Material
 	return true;
 }
 
-bool MaterialFile::Read(const std::filesystem::path& Path, UMaterial& Material, FString& OutError)
+bool MaterialFile::ReadBytes(const std::filesystem::path& Path, TArray<uint8>& OutBytes, FString& OutError)
 {
 	OutError.clear();
 	std::ifstream File(Path, std::ios::binary | std::ios::ate);
@@ -70,24 +70,44 @@ bool MaterialFile::Read(const std::filesystem::path& Path, UMaterial& Material, 
 		return false;
 	}
 
-	TArray<uint8> Bytes;
-	Bytes.SetNum(static_cast<int32>(Size));
+	OutBytes.SetNum(static_cast<int32>(Size));
 	File.seekg(0);
-	if (!File.read(reinterpret_cast<char*>(Bytes.GetData()), Size))
+	if (!File.read(reinterpret_cast<char*>(OutBytes.GetData()), Size))
 	{
 		OutError = "Material: cannot read file";
 		return false;
 	}
-
-	if (!LoadFromBytes(Bytes, Material, OutError))
-	{
-		return false;
-	}
-
 	return true;
 }
 
-bool MaterialFile::Write(const std::filesystem::path& Path, UMaterial& Material, FString& OutError)
+MaterialFile::EFileClass MaterialFile::PeekClass(const TArray<uint8>& Bytes)
+{
+	FMemoryReader Reader(Bytes, true);
+	FJsonArchiveInputFormatter Formatter(Reader);
+	if (Reader.IsError())
+		return EFileClass::Material;
+
+	FStructuredArchive Archive(Formatter);
+	FStructuredArchive::FRecord Record = Archive.Open().EnterRecord();
+	FString ClassName;
+	if (TOptional<FStructuredArchive::FSlot> ClassSlot = Record.TryEnterField("MaterialClass", false))
+		ClassSlot.GetValue() << ClassName;
+	// "Parent"만 있는 손으로 쓴 파일도 인스턴스로 본다
+	else if (TOptional<FStructuredArchive::FSlot> ParentSlot = Record.TryEnterField("Parent", false))
+		return EFileClass::MaterialInstanceConstant;
+
+	return ClassName == "MaterialInstanceConstant" ? EFileClass::MaterialInstanceConstant : EFileClass::Material;
+}
+
+bool MaterialFile::Read(const std::filesystem::path& Path, UMaterialInterface& Material, FString& OutError)
+{
+	TArray<uint8> Bytes;
+	if (!ReadBytes(Path, Bytes, OutError))
+		return false;
+	return LoadFromBytes(Bytes, Material, OutError);
+}
+
+bool MaterialFile::Write(const std::filesystem::path& Path, UMaterialInterface& Material, FString& OutError)
 {
 	TArray<uint8> Bytes;
 	if (!SaveToBytes(Material, Bytes, OutError))

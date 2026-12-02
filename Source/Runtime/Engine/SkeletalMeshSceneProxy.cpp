@@ -19,7 +19,7 @@ void FSkeletalMeshSceneProxy::UpdateRenderState()
 	USkeletalMesh* Asset = Skinned->GetSkeletalMesh();
 	if (!Asset)return;
 
-	TArray<UMaterial*> Materials;
+	TArray<UMaterialInterface*> Materials;
 	Materials.Reserve(Skinned->GetNumMaterials());
 	for (int32 Slot = 0; Slot < Skinned->GetNumMaterials(); ++Slot)
 		Materials.Add(Skinned->GetMaterial(Slot));

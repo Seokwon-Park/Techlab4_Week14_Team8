@@ -2,6 +2,7 @@
 
 #include "LightActorBase.h"
 #include "Asset/AssetManager.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 ALightActorBase::ALightActorBase() {}
 
@@ -18,12 +19,12 @@ void ALightActorBase::SetupLightRoot(ULightComponent* LightComponent, const FStr
     BillboardComponent->bCastShadow = false;
     BillboardComponent->bReceiveShadow = false;
 
-    UMaterial* Base = UAssetManager::GetAssetByPath<UMaterial>("BillboardMaterial");
+    UMaterialInterface* Base = UAssetManager::GetAssetByPath<UMaterialInterface>("BillboardMaterial");
     UTexture2D* Icon = UAssetManager::Get().LoadTexture(IconPath);
     if (Base && Icon)
     {
-        UMaterial* IconMat = UMaterial::CreateInstance(Base);
-        IconMat->Textures[0] = Icon;                 
+        UMaterialInstanceDynamic* IconMat = UMaterialInstanceDynamic::Create(Base);
+        IconMat->SetTextureParameterValue("BaseColorTexture", Icon);
         BillboardComponent->SetMaterial(0, IconMat);
     }
 }
