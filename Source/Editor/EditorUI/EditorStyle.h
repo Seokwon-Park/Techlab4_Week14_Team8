@@ -214,6 +214,25 @@ namespace EditorStyle
         return Value * (Dpi > 0.0f ? Dpi : 1.0f);
     }
 
+    // 테마 색으로 그리는 체크박스. ImGui::Checkbox 대신 쓴다.
+    // 기본 체크박스는 체크 안 된 칸을 입력칸 배경(FrameBg, 거의 검정)으로 칠하고 테두리가 없어서 어두운 패널에서 안 보인다.
+    // 입력칸 색은 그대로 두고 체크박스만 헤더 톤 바탕 + 강조색 테두리로 바꾼다 (체크된 칸은 테마의 CheckboxSelectedBg / CheckMark).
+    inline bool Checkbox(const char* Label, bool* Value)
+    {
+        using namespace EditorColor;
+        ImVec4 BorderColor = ToVec4(GPalette.Accent);
+        BorderColor.w = 0.65f;
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ToVec4(GPalette.BgHeader));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ToVec4(GPalette.BgHover));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ToVec4(GPalette.AccentDim));
+        ImGui::PushStyleColor(ImGuiCol_Border, BorderColor);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+        const bool bChanged = ImGui::Checkbox(Label, Value);
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(4);
+        return bChanged;
+    }
+
     inline bool ContainsIgnoreCase(const char* Text, const char* Pattern)
     {
         if (!Pattern || !*Pattern) return true;

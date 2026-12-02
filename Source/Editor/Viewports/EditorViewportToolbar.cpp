@@ -427,7 +427,7 @@ namespace EditorViewportUI
 				ImGui::SameLine();
 				ImGui::SetNextItemWidth(120.0f * S);
 				ImGui::SliderInt("##VpGridSpacing", &Settings->GridSpacing, 1, 100);
-				ImGui::Checkbox("Draw PS Grid", &Settings->bDrawPSGrid);
+				EditorStyle::Checkbox("Draw PS Grid", &Settings->bDrawPSGrid);
 			}
 			else
 			{

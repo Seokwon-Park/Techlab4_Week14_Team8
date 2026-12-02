@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -1324,7 +1325,7 @@ void FSequencerPanel::DrawSectionDetails(UMovieSceneSection& Section)
 	if (ImGui::Combo("When Finished", &Completion, CompletionNames, IM_ARRAYSIZE(CompletionNames)))
 		Section.EvalOptions.CompletionMode = static_cast<EMovieSceneCompletionMode>(Completion);
 	bool bActive = Section.IsActive();
-	if (ImGui::Checkbox("Active", &bActive)) { Section.SetIsActive(bActive); Player->Refresh(); }
+	if (EditorStyle::Checkbox("Active", &bActive)) { Section.SetIsActive(bActive); Player->Refresh(); }
 
 	if (UMovieSceneFadeSection* Fade = Cast<UMovieSceneFadeSection>(&Section))
 	{
@@ -1475,7 +1476,7 @@ void FSequencerPanel::DrawCameraCutDetails()
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	ImGui::Checkbox("Can Blend", &Track->bCanBlend);
+	EditorStyle::Checkbox("Can Blend", &Track->bCanBlend);
 
 	UMovieSceneSection* RemoveSection = nullptr;
 	int32 Index = 0;
