@@ -47,5 +47,8 @@ namespace FPropertyEditor
 	// bPreview면 이미지 파일을 썸네일과 함께 보여 준다 (현재 값 큰 썸네일 + 목록마다 작은 썸네일).
 	void RegisterFilePicker(const class UStruct* OwnerClass, const char* PropertyName, std::vector<std::string> Extensions, const std::string& SubFolder = {},
 		const std::string& EngineSubFolder = {}, bool bPreview = false);
+	// 프로퍼티 없이 같은 파일 고르기 콤보를 그린다 (Landscape Alpha 브러시 텍스처처럼 패널이 들고 있는 경로). 바뀌면 true
+	bool DrawFilePathCombo(const char* Label, const std::vector<std::string>& Extensions, const std::string& SubFolder, bool bPreview,
+		std::string& InOutPath);
 }
 // DetailsPanel.cpp는 이 헤더를 include하고 원래 함수 대신 FPropertyEditor::를 부르도록 바꾼다.

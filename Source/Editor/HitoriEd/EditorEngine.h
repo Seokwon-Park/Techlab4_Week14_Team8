@@ -163,6 +163,8 @@ public:
 	bool IsSceneDirty() const { return UndoHistory.IsDirty(); }
 	// Foliage 패널의 All·Deselect·Invalid·Remove 버튼이 인스턴스 선택을 고칠 때
 	FFoliageEdMode& GetFoliageEdMode() { return FoliageEdMode; }
+	// Landscape 패널의 Ramp(Add Ramp·Reset) 버튼이 클릭한 점을 쓸 때
+	FLandscapeEdMode& GetLandscapeEdMode() { return LandscapeEdMode; }
 	// 스냅샷으로 에디터 월드를 되돌린다. FSnapshotUndoCommand에서도 호출한다.
 	void ApplyLevelSnapshot(const TArray<uint8>& Snapshot);
 

@@ -1,6 +1,7 @@
 // Source/Editor/EditorModes/LandscapeModePanel.h
 // UE5 Landscape 모드 툴킷 패널 (Shift+2). 값만 들고, 실제 편집은 FLandscapeEdMode가 한다.
-// 동작하는 것: Manage > New(Create/Import), Sculpt(Sculpt/Smooth/Flatten/Erosion/Hydro/Noise/Mirror), Paint(Paint/Smooth/Flatten/Noise).
+// 동작하는 것: Manage > New(Create/Import), Sculpt(Sculpt/Smooth/Flatten/Ramp/Erosion/Hydro/Noise/Mirror), Paint(Paint/Smooth/Flatten/Noise),
+// 브러시 모양 Circle/Alpha/Pattern.
 // 나머지는 UI만.
 // 탭 구성은 UE5와 같다: Manage(새 지형·컴포넌트 관리) / Sculpt(높이 브러시) / Paint(Splat 레이어 칠하기).
 #pragma once
@@ -25,6 +26,12 @@ public:
 		float BrushFalloff = 0.5f;  // 0 = 단단한 가장자리, 1 = 가운데부터 감쇠
 		bool bUseClayBrush = false;
 		bool bApplyWithoutMoving = true;
+		// Alpha(텍스처 도장)·Pattern(월드에 깔린 텍스처) 브러시
+		FString AlphaTexture;        // Content/Terrain/Brushes 아래 이미지. 비어 있으면 Circle처럼 동작
+		int AlphaChannel = 0;        // 0 R, 1 G, 2 B, 3 A
+		float AlphaRotation = 0.0f;  // 도
+		bool bAlphaAutoRotate = true;   // Alpha: 브러시를 끄는 방향으로 돌린다
+		float PatternScale = 4096.0f;   // Pattern: 텍스처 한 장이 덮는 크기 (cm)
 	};
 
 	ETab GetTab() const { return static_cast<ETab>(Tab); }
@@ -39,6 +46,9 @@ public:
 	// Noise (Sculpt·Paint 공용). 0 Both, 1 Raise, 2 Lower
 	int GetNoiseMode() const { return NoiseMode; }
 	float GetNoiseScale() const { return NoiseScale; }
+	// Ramp
+	float GetRampWidth() const { return RampWidth; }            // cm
+	float GetRampSideFalloff() const { return RampSideFalloff; }
 
 	// Erosion (열 침식). 높이 단위는 하이트맵 원본 단위(uint16, UE와 같다)
 	struct FErosionSettings

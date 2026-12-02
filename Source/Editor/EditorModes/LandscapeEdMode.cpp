@@ -12,6 +12,7 @@
 #include "Landscape/LandscapeSubsystem.h"
 #include "Landscape/HeightmapImporter.h"
 #include "Landscape/HeightmapExporter.h"
+#include "Render/ImageLoader.h"
 #include "Core/Misc/Paths.h"
 #include "AI/Navigation/NavigationSubsystem.h"
 #include "UObject/UObjectIterator.h"
@@ -25,7 +26,7 @@
 namespace
 {
 	// LandscapeModePanel의 SculptTools 순서
-	enum ESculptTool : int { Sculpt = 0, Smooth = 2, Flatten = 3, Erosion = 5, Hydro = 6, Noise = 7 };
+	enum ESculptTool : int { Sculpt = 0, Smooth = 2, Flatten = 3, Ramp = 4, Erosion = 5, Hydro = 6, Noise = 7 };
 
 	// 위치에 따라 정해지는 값 노이즈 (0~1). 같은 자리는 늘 같은 값이라, 누르고 있어도 무늬가 흔들리지 않고 점점 깊어진다 (UE Noise 도구와 같다)
 	float HashCell(int32 X, int32 Y)
@@ -459,11 +460,13 @@ bool FLandscapeEdMode::SampleHeight(const ALandscape& Terrain, float X, float Y,
 	return true;
 }
 
-void FLandscapeEdMode::DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius) const
+void FLandscapeEdMode::DrawBrush(UWorld* World, const ALandscape& Terrain, const FVector& Center, float Radius, float FalloffRadius,
+	bool bSquare, float Angle) const
 {
-	// 지형 표면을 따라가는 원. 지형에 묻히지 않게 살짝 띄운다
+	// 지형 표면을 따라가는 원 (Alpha 브러시면 돌린 정사각형). 지형에 묻히지 않게 살짝 띄운다
 	constexpr int32 Segments = 64;
 	const float Lift = 0.05f;
+	const float CosA = std::cos(Angle), SinA = std::sin(Angle);
 	auto DrawRing = [&](float R, const FVector4& Color)
 	{
 		if (R <= 0.0f)
@@ -472,9 +475,25 @@ void FLandscapeEdMode::DrawBrush(UWorld* World, const ALandscape& Terrain, const
 		bool bHasPrev = false;
 		for (int32 I = 0; I <= Segments; ++I)
 		{
-			const float Angle = 2.0f * 3.14159265f * static_cast<float>(I) / Segments;
-			const float X = Center.X + std::cos(Angle) * R;
-			const float Y = Center.Y + std::sin(Angle) * R;
+			float LX, LY;
+			if (bSquare)
+			{
+				// 둘레를 네 변으로 나눠 걷는다 (변마다 Segments/4 칸)
+				const float T = static_cast<float>(I) / Segments * 4.0f;
+				const int32 Side = std::min(static_cast<int32>(T), 3);
+				const float F = T - Side;
+				const float Corners[5][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 }, { -1, -1 } };
+				LX = (Corners[Side][0] + (Corners[Side + 1][0] - Corners[Side][0]) * F) * R;
+				LY = (Corners[Side][1] + (Corners[Side + 1][1] - Corners[Side][1]) * F) * R;
+			}
+			else
+			{
+				const float A = 2.0f * 3.14159265f * static_cast<float>(I) / Segments;
+				LX = std::cos(A) * R;
+				LY = std::sin(A) * R;
+			}
+			const float X = Center.X + LX * CosA - LY * SinA;
+			const float Y = Center.Y + LX * SinA + LY * CosA;
 			float Z = 0.0f;
 			if (!SampleHeight(Terrain, X, Y, Z))
 			{
@@ -663,8 +682,8 @@ void FLandscapeEdMode::ApplyPaintStroke(ALandscape& Terrain, const FVector& Hit,
 	const FVector2 CenterGrid = Coords.WorldToGrid(Hit);
 	const float CenterPX = CenterGrid.X * PixelsPerCellX - 0.5f;
 	const float CenterPY = CenterGrid.Y * PixelsPerCellY - 0.5f;
-	const float RadiusPX = Radius / Cell * PixelsPerCellX;
-	const float RadiusPY = Radius / Cell * PixelsPerCellY;
+	const float RadiusPX = Radius * BrushExtent(Panel) / Cell * PixelsPerCellX;
+	const float RadiusPY = Radius * BrushExtent(Panel) / Cell * PixelsPerCellY;
 	const int32 MinX = std::max(0, static_cast<int32>(std::floor(CenterPX - RadiusPX)));
 	const int32 MinY = std::max(0, static_cast<int32>(std::floor(CenterPY - RadiusPY)));
 	const int32 MaxX = std::min(Width - 1, static_cast<int32>(std::ceil(CenterPX + RadiusPX)));
@@ -685,7 +704,7 @@ void FLandscapeEdMode::ApplyPaintStroke(ALandscape& Terrain, const FVector& Hit,
 		{
 			const float DX = ((X + 0.5f) / PixelsPerCellX - CenterGrid.X) * Cell;
 			const float DY = ((Y + 0.5f) / PixelsPerCellY - CenterGrid.Y) * Cell;
-			const float Weight = BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+			const float Weight = BrushWeightAt(DX, DY, Hit.X + DX, Hit.Y + DY, Radius, Panel);
 			if (Weight <= 0.0f)
 				continue;
 			const float Amount = Blend * Weight;
@@ -760,7 +779,7 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 
 	// 브러시가 덮는 그리드 범위
 	const FVector2 CenterGrid = Coords.WorldToGrid(Hit);
-	const float RadiusCells = Radius / Cell;
+	const float RadiusCells = Radius * BrushExtent(Panel) / Cell;
 	const int32 MinX = std::max(0, static_cast<int32>(std::floor(CenterGrid.X - RadiusCells)));
 	const int32 MinY = std::max(0, static_cast<int32>(std::floor(CenterGrid.Y - RadiusCells)));
 	const int32 MaxX = std::min(Coords.SizeX - 1, static_cast<int32>(std::ceil(CenterGrid.X + RadiusCells)));
@@ -790,7 +809,7 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 				const float DX = (X - CenterGrid.X) * Cell;
 				const float DY = (Y - CenterGrid.Y) * Cell;
 				BrushWeights[(Y - MinY) * (MaxX - MinX + 1) + (X - MinX)] =
-					BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+					BrushWeightAt(DX, DY, Hit.X + DX, Hit.Y + DY, Radius, Panel);
 			}
 		if (Tool == Erosion)
 			ApplyErosion(Coords, MinX, MinY, MaxX, MaxY, BrushWeights, Blend, Panel);
@@ -803,7 +822,7 @@ void FLandscapeEdMode::ApplyStroke(ALandscape& Terrain, const FVector& Hit, bool
 		{
 			const float DX = (X - CenterGrid.X) * Cell;
 			const float DY = (Y - CenterGrid.Y) * Cell;
-			const float Weight = BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+			const float Weight = BrushWeightAt(DX, DY, Hit.X + DX, Hit.Y + DY, Radius, Panel);
 			if (Weight <= 0.0f)
 				continue;
 
@@ -1132,6 +1151,224 @@ bool FLandscapeEdMode::ApplyMirror(UWorld* World, float PointXCm, float PointYCm
 	return true;
 }
 
+float FLandscapeEdMode::BrushExtent(const FLandscapeModePanel& Panel) const
+{
+	return (Panel.GetBrush().BrushType == 1 && !BrushAlpha.Values.IsEmpty()) ? 1.41421356f : 1.0f;
+}
+
+bool FLandscapeEdMode::UpdateBrushAlpha(const FLandscapeModePanel& Panel)
+{
+	const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
+	if (Brush.BrushType != 1 && Brush.BrushType != 2)
+		return false;
+	const int32 Channel = std::clamp(Brush.AlphaChannel, 0, 3);
+	if (Brush.AlphaTexture != BrushAlpha.Path || Channel != BrushAlpha.Channel)
+	{
+		// 패널에서 고른 이미지를 CPU로 한 번 읽어 고른 채널만 0~1로 들고 있는다 (못 읽으면 Circle처럼 동작)
+		BrushAlpha = FBrushAlpha{};
+		BrushAlpha.Path = Brush.AlphaTexture;
+		BrushAlpha.Channel = Channel;
+		if (!Brush.AlphaTexture.empty())
+		{
+			const FImageData Image = ImageLoader::Load(FPaths::ResolveEngineResourcePath(Brush.AlphaTexture));
+			if (Image.IsValid() && Image.BytesPerPixel == 4 && Image.Width > 0 && Image.Height > 0)
+			{
+				BrushAlpha.Width = static_cast<int32>(Image.Width);
+				BrushAlpha.Height = static_cast<int32>(Image.Height);
+				BrushAlpha.Values.SetNum(BrushAlpha.Width * BrushAlpha.Height);
+				for (int32 I = 0; I < BrushAlpha.Values.Num(); ++I)
+					BrushAlpha.Values[I] = Image.Pixels[I * 4 + Channel] / 255.0f;
+			}
+			else
+			{
+				HTR_LOG(Warning, "Landscape brush: cannot read '{}'", Brush.AlphaTexture);
+			}
+		}
+	}
+	return !BrushAlpha.Values.IsEmpty();
+}
+
+float FLandscapeEdMode::SampleBrushAlpha(float U, float V, bool bWrap) const
+{
+	// 쌍선형. U, V는 0~1 (V = 0이 이미지 위). Wrap이면 반복, 아니면 가장자리 값
+	if (BrushAlpha.Values.IsEmpty())
+		return 1.0f;
+	if (bWrap)
+	{
+		U -= std::floor(U);
+		V -= std::floor(V);
+	}
+	const int32 W = BrushAlpha.Width, H = BrushAlpha.Height;
+	const float PX = std::clamp(U * W - 0.5f, 0.0f, static_cast<float>(W - 1));
+	const float PY = std::clamp(V * H - 0.5f, 0.0f, static_cast<float>(H - 1));
+	const int32 X0 = static_cast<int32>(PX), Y0 = static_cast<int32>(PY);
+	const int32 X1 = bWrap ? (X0 + 1) % W : std::min(X0 + 1, W - 1);
+	const int32 Y1 = bWrap ? (Y0 + 1) % H : std::min(Y0 + 1, H - 1);
+	const float FX = PX - X0, FY = PY - Y0;
+	auto At = [&](int32 X, int32 Y) { return BrushAlpha.Values[Y * W + X]; };
+	const float Top = At(X0, Y0) + (At(X1, Y0) - At(X0, Y0)) * FX;
+	const float Bottom = At(X0, Y1) + (At(X1, Y1) - At(X0, Y1)) * FX;
+	return Top + (Bottom - Top) * FY;
+}
+
+float FLandscapeEdMode::BrushWeightAt(float DX, float DY, float WorldX, float WorldY, float Radius, const FLandscapeModePanel& Panel) const
+{
+	const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
+	const bool bTexture = (Brush.BrushType == 1 || Brush.BrushType == 2) && !BrushAlpha.Values.IsEmpty();
+	const float Rotation = Brush.AlphaRotation * 3.14159265f / 180.0f;
+
+	if (bTexture && Brush.BrushType == 1)
+	{
+		// Alpha: 브러시 크기의 정사각형에 텍스처 한 장을 도장처럼 찍는다. 감쇠는 정사각형 가장자리 쪽으로
+		const float Angle = Rotation + (Brush.bAlphaAutoRotate ? StrokeAngle : 0.0f);
+		const float C = std::cos(Angle), S = std::sin(Angle);
+		const float LX = (DX * C + DY * S) / Radius;    // -1~1
+		const float LY = (-DX * S + DY * C) / Radius;
+		const float Edge = std::max(std::fabs(LX), std::fabs(LY));
+		if (Edge >= 1.0f)
+			return 0.0f;
+		const float Falloff = BrushWeight(Edge, Brush.BrushFalloff, Brush.FalloffType);
+		return Falloff * SampleBrushAlpha(LX * 0.5f + 0.5f, 0.5f - LY * 0.5f, false);   // 이미지 위쪽 = 브러시 +Y
+	}
+
+	const float Falloff = BrushWeight(std::sqrt(DX * DX + DY * DY) / Radius, Brush.BrushFalloff, Brush.FalloffType);
+	if (!bTexture || Falloff <= 0.0f)
+		return Falloff;
+
+	// Pattern: 텍스처가 월드에 PatternScale 간격으로 깔려 있고, 브러시는 그 무늬를 따라 칠한다 (브러시를 옮겨도 무늬는 그대로)
+	const float Tile = std::max(Brush.PatternScale, 1.0f) * CmToWorld;
+	const float C = std::cos(Rotation), S = std::sin(Rotation);
+	const float U = (WorldX * C + WorldY * S) / Tile;
+	const float V = (-WorldX * S + WorldY * C) / Tile;
+	return Falloff * SampleBrushAlpha(U, -V, true);
+}
+
+void FLandscapeEdMode::DrawRamp(UWorld* World, const FLandscapeModePanel& Panel) const
+{
+	// 찍은 점 (세로 막대 + 작은 구), 두 점이면 비탈의 가운데 선·양옆 가장자리·감쇠 시작선
+	const FVector4 PointColor(1.0f, 0.85f, 0.2f, 1.0f);
+	const float HalfWidth = std::max(Panel.GetRampWidth() * 0.5f * CmToWorld, 0.01f);
+	const float Marker = std::max(HalfWidth * 0.08f, 0.2f);
+	for (int32 I = 0; I < RampPointCount; ++I)
+	{
+		DrawDebugSphere(World, RampPoints[I], Marker, 12, PointColor);
+		DrawDebugLine(World, RampPoints[I], RampPoints[I] + FVector(0.0f, 0.0f, Marker * 6.0f), PointColor);
+	}
+	if (RampPointCount < 2)
+		return;
+	const FVector A = RampPoints[0], B = RampPoints[1];
+	const float DX = B.X - A.X, DY = B.Y - A.Y;
+	const float Length = std::sqrt(DX * DX + DY * DY);
+	if (Length < 1e-4f)
+		return;
+	const FVector Side(-DY / Length, DX / Length, 0.0f);   // 비탈 방향에 수직 (XY)
+	const float Inner = HalfWidth * (1.0f - std::clamp(Panel.GetRampSideFalloff(), 0.0f, 1.0f));
+	const FVector Lift(0.0f, 0.0f, 0.05f);
+	DrawDebugLine(World, A + Lift, B + Lift, PointColor);
+	for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
+	{
+		const float Sign = SideIndex == 0 ? -1.0f : 1.0f;
+		DrawDebugLine(World, A + Side * (HalfWidth * Sign) + Lift, B + Side * (HalfWidth * Sign) + Lift, BrushOuterColor);
+		if (Inner < HalfWidth - 1e-3f)
+			DrawDebugLine(World, A + Side * (Inner * Sign) + Lift, B + Side * (Inner * Sign) + Lift, BrushInnerColor);
+	}
+	DrawDebugLine(World, A - Side * HalfWidth + Lift, A + Side * HalfWidth + Lift, BrushOuterColor);
+	DrawDebugLine(World, B - Side * HalfWidth + Lift, B + Side * HalfWidth + Lift, BrushOuterColor);
+}
+
+bool FLandscapeEdMode::ApplyRamp(UWorld* World, float WidthCm, float SideFalloff, FString& OutMessage)
+{
+	ALandscape* Terrain = FindTerrain(World);
+	if (!Terrain)
+	{
+		OutMessage = "No landscape in this level";
+		return false;
+	}
+	if (RampPointCount < 2)
+	{
+		OutMessage = "Click two points on the landscape first";
+		return false;
+	}
+	EndStroke();
+
+	const FLandscapeCoordinates Coords = Terrain->GetCoordinates();
+	const float Cell = Coords.GetWorldCellSize();
+	const FVector2 GA = Coords.WorldToGrid(RampPoints[0]);
+	const FVector2 GB = Coords.WorldToGrid(RampPoints[1]);
+	const float DX = GB.X - GA.X, DY = GB.Y - GA.Y;
+	const float Length2 = DX * DX + DY * DY;
+	if (Length2 < 1.0f)
+	{
+		OutMessage = "The two points are too close (less than one cell apart)";
+		return false;
+	}
+
+	// 폭은 그리드 칸 단위로. 가운데 Inner까지는 비탈 높이 그대로, 그 바깥은 원래 지형으로 부드럽게 돌아간다
+	const float HalfWidth = std::max(WidthCm * 0.5f * CmToWorld / Cell, 1.0f);
+	const float Inner = HalfWidth * (1.0f - std::clamp(SideFalloff, 0.0f, 1.0f));
+	const float RawA = (RampPoints[0].Z - Coords.Origin.Z) / Coords.GetWorldHeightScale() + TERRAIN_HEIGHT_MID;
+	const float RawB = (RampPoints[1].Z - Coords.Origin.Z) / Coords.GetWorldHeightScale() + TERRAIN_HEIGHT_MID;
+
+	const int32 MinX = std::max(0, static_cast<int32>(std::floor(std::min(GA.X, GB.X) - HalfWidth)));
+	const int32 MinY = std::max(0, static_cast<int32>(std::floor(std::min(GA.Y, GB.Y) - HalfWidth)));
+	const int32 MaxX = std::min(Coords.SizeX - 1, static_cast<int32>(std::ceil(std::max(GA.X, GB.X) + HalfWidth)));
+	const int32 MaxY = std::min(Coords.SizeY - 1, static_cast<int32>(std::ceil(std::max(GA.Y, GB.Y) + HalfWidth)));
+	if (MinX > MaxX || MinY > MaxY)
+	{
+		OutMessage = "The ramp is outside the landscape";
+		return false;
+	}
+
+	TArray<uint16>& Heights = Terrain->GetMutableHeights();
+	TArray<uint16> Before, After;
+	Before.Reserve((MaxX - MinX + 1) * (MaxY - MinY + 1));
+	After.Reserve((MaxX - MinX + 1) * (MaxY - MinY + 1));
+	int32 Changed = 0;
+	for (int32 Y = MinY; Y <= MaxY; ++Y)
+		for (int32 X = MinX; X <= MaxX; ++X)
+		{
+			const int32 Index = Coords.SampleIndex(X, Y);
+			Before.Add(Heights[Index]);
+			// 선분 위 가장 가까운 점까지의 거리. 선분 양 끝 밖은 건드리지 않는다
+			const float T = ((X - GA.X) * DX + (Y - GA.Y) * DY) / Length2;
+			if (T >= 0.0f && T <= 1.0f)
+			{
+				const float CX = GA.X + DX * T - X, CY = GA.Y + DY * T - Y;
+				const float Distance = std::sqrt(CX * CX + CY * CY);
+				if (Distance < HalfWidth)
+				{
+					float Weight = 1.0f;
+					if (Distance > Inner)
+					{
+						const float F = (Distance - Inner) / std::max(HalfWidth - Inner, 1e-4f);
+						Weight = 1.0f - F * F * (3.0f - 2.0f * F);
+					}
+					const float Target = RawA + (RawB - RawA) * T;
+					const float Current = Heights[Index];
+					const uint16 New = static_cast<uint16>(std::clamp(std::lround(Current + (Target - Current) * Weight), 0L, 65535L));
+					Changed += New != Heights[Index] ? 1 : 0;
+					Heights[Index] = New;
+				}
+			}
+			After.Add(Heights[Index]);
+		}
+	if (Changed == 0)
+	{
+		OutMessage = "The terrain already matches the ramp";
+		return true;
+	}
+
+	Terrain->RebuildChunksInRegion(MinX, MinY, MaxX, MaxY);
+	Terrain->MarkHeightsModified();
+	Terrain->OnHeightEditFinished();
+	RequestNavigationRebuild(*Terrain, MinX, MinY, MaxX, MaxY);
+	if (UndoHistory && UndoHistory->CanRecord())
+		UndoHistory->Push(MakeUnique<FLandscapeHeightUndoCommand>(FName(Terrain->GetName()), MinX, MinY, MaxX, MaxY,
+			std::move(Before), std::move(After), "Landscape Ramp"));
+	OutMessage = std::format("Ramp added ({} samples changed)", Changed);
+	return true;
+}
+
 void FLandscapeEdMode::RequestNavigationRebuild(const ALandscape& Terrain, int32 MinX, int32 MinY, int32 MaxX, int32 MaxY)
 {
 	// 샘플 → 월드 XY. 바뀐 샘플에 닿는 삼각형까지 들어가게 한 칸씩 넓힌다
@@ -1176,6 +1413,10 @@ void FLandscapeEdMode::TickNavigationRebuild(UWorld* World, float DeltaTime)
 
 bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool bShiftDown, float DeltaTime, const FLandscapeModePanel& Panel)
 {
+	const bool bPressed = bLeftDown && !bWasLeftDown;
+	bWasLeftDown = bLeftDown;
+	UpdateBrushAlpha(Panel);   // 고른 텍스처가 바뀌었으면 다시 읽는다
+
 	ALandscape* Terrain = FindTerrain(World);
 	if (!Terrain || (bStroking && Terrain != StrokeTerrain))
 	{
@@ -1193,6 +1434,22 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	const bool bBrushTab = bSculptTab || bPaintTab;
 	const int32 Tool = Panel.GetSculptTool();
 	const int32 PaintTool = Panel.GetPaintTool();
+	// Ramp: 브러시 대신 클릭으로 두 점을 찍는다. 세 번째 클릭은 처음부터 다시. 적용은 패널의 Add Ramp
+	if (bSculptTab && Tool == Ramp)
+	{
+		EndStroke();
+		DrawRamp(World, Panel);
+		if (bHit)
+			DrawDebugLine(World, Hit, Hit + FVector(0.0f, 0.0f, Terrain->GetCoordinates().GetWorldCellSize() * 2.0f), BrushOuterColor);
+		if (bPressed && bHit)
+		{
+			if (RampPointCount >= 2)
+				RampPointCount = 0;
+			RampPoints[RampPointCount++] = Hit;
+		}
+		return bLeftDown && (bHit || bStroking);
+	}
+
 	const bool bToolImplemented =
 		(bSculptTab && (Tool == Sculpt || Tool == Smooth || Tool == Flatten || Tool == Erosion || Tool == Hydro || Tool == Noise))
 		|| (bPaintTab && (PaintTool == PaintBrush || PaintTool == PaintSmooth || PaintTool == PaintFlatten || PaintTool == PaintNoise));
@@ -1201,7 +1458,9 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	{
 		const FLandscapeModePanel::FBrushSettings& Brush = Panel.GetBrush();
 		const float Radius = Brush.BrushSize * 0.5f * CmToWorld;
-		DrawBrush(World, *Terrain, Hit, Radius, Radius * (1.0f - std::clamp(Brush.BrushFalloff, 0.0f, 1.0f)));
+		const bool bAlpha = Brush.BrushType == 1 && UpdateBrushAlpha(Panel);
+		const float Angle = Brush.AlphaRotation * 3.14159265f / 180.0f + (Brush.bAlphaAutoRotate ? StrokeAngle : 0.0f);
+		DrawBrush(World, *Terrain, Hit, Radius, Radius * (1.0f - std::clamp(Brush.BrushFalloff, 0.0f, 1.0f)), bAlpha, bAlpha ? Angle : 0.0f);
 	}
 
 	if (!bLeftDown)
@@ -1230,6 +1489,13 @@ bool FLandscapeEdMode::Tick(UWorld* World, const FRay& Ray, bool bLeftDown, bool
 	{
 		// Apply Without Moving이 꺼져 있으면 마우스가 움직였을 때만 칠한다
 		const bool bMoved = (Hit - LastHit).Length() > 1e-3f;
+		// Alpha Auto-Rotate: 끄는 방향으로 도장을 돌린다 (조금만 움직였을 때 흔들리지 않게 브러시 반지름의 5%를 넘을 때만)
+		const float DragX = Hit.X - RotateAnchor.X, DragY = Hit.Y - RotateAnchor.Y;
+		if (std::sqrt(DragX * DragX + DragY * DragY) > Panel.GetBrush().BrushSize * 0.5f * CmToWorld * 0.05f)
+		{
+			StrokeAngle = std::atan2(DragY, DragX);
+			RotateAnchor = Hit;
+		}
 		if (Panel.GetBrush().bApplyWithoutMoving || bMoved)
 		{
 			if (bPaintStroke)
