@@ -269,6 +269,18 @@ TArray<uint8>* ATerrain::GetSplatPixels(int32& OutWidth, int32& OutHeight)
 	return &TerrainMaterial.GetSplatPixels();
 }
 
+float ATerrain::GetSplatTravelCost(int32 Layer) const
+{
+	if (Layer < 0 || Layer >= TerrainShaderSlot::LayerCount)
+	{
+		return 1.0f;
+	}
+
+	const float Costs[TerrainShaderSlot::LayerCount] = { Layer0TravelCost, Layer1TravelCost, Layer2TravelCost, Layer3TravelCost };
+	const float Cost = Costs[Layer];
+	return std::isfinite(Cost) && Cost >= 1.0f ? Cost : 1.0f;
+}
+
 bool ATerrain::SaveSplatMapIfModified(FString& OutError)
 {
 	if (!bSplatModified)
@@ -314,10 +326,47 @@ bool ATerrain::LineTraceChunkLocal(int32 ChunkIndex, const FRay& LocalRay, float
 		return Coords.GridToWorld(X, Y, Heights[Coords.SampleIndex(X, Y)]);
 	};
 
-	bool bHit = false;
-	for (int32 Y = BaseY; Y < BaseY + Quads; ++Y)
+	// [B] 청크의 모든 쿼드(64×64×2 삼각형)를 보지 않고, 레이가 이 청크 박스 안에서 지나가는 XY 범위의 쿼드만 본다.
+	// 위에서 아래로 쏘는 레이(Foliage 배치·브러시, 법선 샘플)는 쿼드 1개만 보면 된다.
+	int32 MinX = BaseX, MaxX = BaseX + Quads - 1;
+	int32 MinY = BaseY, MaxY = BaseY + Quads - 1;
 	{
-		for (int32 X = BaseX; X < BaseX + Quads; ++X)
+		const float O[3] = { LocalRay.Origin.X, LocalRay.Origin.Y, LocalRay.Origin.Z };
+		const float D[3] = { LocalRay.Direction.X, LocalRay.Direction.Y, LocalRay.Direction.Z };
+		const float BMin[3] = { BoxMin.X, BoxMin.Y, BoxMin.Z };
+		const float BMax[3] = { BoxMax.X, BoxMax.Y, BoxMax.Z };
+		float TEnter = 0.0f, TExit = InOutNearestT;
+		bool bInside = true;
+		for (int32 Axis = 0; Axis < 3 && bInside; ++Axis)
+		{
+			if (std::fabs(D[Axis]) < 1e-12f)
+				continue;   // 이 축으로 평행하면 박스 판정(위)이 이미 걸렀다
+			float T0 = (BMin[Axis] - O[Axis]) / D[Axis];
+			float T1 = (BMax[Axis] - O[Axis]) / D[Axis];
+			if (T0 > T1)
+				std::swap(T0, T1);
+			TEnter = std::max(TEnter, T0);
+			TExit = std::min(TExit, T1);
+			bInside = TEnter <= TExit;
+		}
+		if (!bInside)
+			return false;
+		const float Cell = Coords.GetWorldCellSize();
+		const float AX = (O[0] + D[0] * TEnter - Coords.Origin.X) / Cell;
+		const float AY = (O[1] + D[1] * TEnter - Coords.Origin.Y) / Cell;
+		const float BX = (O[0] + D[0] * TExit - Coords.Origin.X) / Cell;
+		const float BY = (O[1] + D[1] * TExit - Coords.Origin.Y) / Cell;
+		// 경계에 걸친 쿼드를 놓치지 않게 한 칸씩 넓힌다
+		MinX = std::max(MinX, static_cast<int32>(std::floor(std::min(AX, BX))) - 1);
+		MaxX = std::min(MaxX, static_cast<int32>(std::floor(std::max(AX, BX))) + 1);
+		MinY = std::max(MinY, static_cast<int32>(std::floor(std::min(AY, BY))) - 1);
+		MaxY = std::min(MaxY, static_cast<int32>(std::floor(std::max(AY, BY))) + 1);
+	}
+
+	bool bHit = false;
+	for (int32 Y = MinY; Y <= MaxY; ++Y)
+	{
+		for (int32 X = MinX; X <= MaxX; ++X)
 		{
 			const FVector LeftDown = Vertex(X, Y);
 			const FVector RightDown = Vertex(X + 1, Y);
@@ -689,8 +738,31 @@ bool ATerrain::LoadHeightmap()
 	}
 
 	Heights = std::move(Data.Heights);
+	UpdateLocalBoundsFromHeights();
+	HTR_LOG(Info, "[Terrain] {}: loaded '{}' ({}x{})", GetName(), HeightmapPath, Coordinates.SizeX, Coordinates.SizeY);
+	return true;
+}
 
-	//랜더 컬링용 Local AABB
+bool ATerrain::CopyHeightmapForPlay(const ATerrain& Source)
+{
+	if (!Source.HasHeightData() || HeightmapPath != Source.HeightmapPath ||
+		Coordinates.SizeX != Source.Coordinates.SizeX || Coordinates.SizeY != Source.Coordinates.SizeY)
+	{
+		return false;
+	}
+
+	Heights = Source.Heights;
+	UpdateLocalBoundsFromHeights();
+	return true;
+}
+
+bool ATerrain::CopySplatForPlay(const ATerrain& Source)
+{
+	return Material.SplatMap == Source.Material.SplatMap && TerrainMaterial.CopySplatForPlay(Source.TerrainMaterial, Material.SplatMap);
+}
+
+void ATerrain::UpdateLocalBoundsFromHeights()
+{
 	uint16 MinRaw = UINT16_MAX;
 	uint16 MaxRaw = 0;
 
@@ -703,10 +775,6 @@ bool ATerrain::LoadHeightmap()
 	const float Cell = Coordinates.GetWorldCellSize();
 	LocalBounds.Min = FVector(0.0f, 0.0f, Coordinates.DecodeHeight(MinRaw));
 	LocalBounds.Max = FVector((Coordinates.SizeX - 1) * Cell, (Coordinates.SizeY - 1) * Cell, Coordinates.DecodeHeight(MaxRaw));
-
-	// 청크 컴포넌트는 바로 뒤의 BuildRenderResources가 새로 만든다 (바운드도 그때 잡힌다)
-	HTR_LOG(Info, "[Terrain] {}: loaded '{}' ({}x{})", GetName(), HeightmapPath, Coordinates.SizeX, Coordinates.SizeY);
-	return true;
 }
 
 void ATerrain::PostEditChangeProperty(const FProperty& Property)
