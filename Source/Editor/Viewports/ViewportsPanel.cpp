@@ -29,8 +29,8 @@
 #include "Editor/Settings/SettingsPanel.h"
 #include "Input/InputSystem.h"
 #include "GameFramework/Actor/VehiclePawn.h"
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainSubsystem.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeSubsystem.h"
 #include <cmath>
 #include <cstdio>
 #include <imgui_internal.h>
@@ -386,8 +386,8 @@ void FViewportsPanel::DrawStatOverlay(ImDrawList* DrawList, const ImVec2& ViewMi
 
 		// 지형 접근은 서브시스템 GetTerrain() 하나로만 한다
 		const UWorld* World = Client->GetWorld();
-		const FTerrainSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FTerrainSubsystem>() : nullptr;
-		const ATerrain* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
+		const FLandscapeSubsystem* TerrainSubsystem = World ? World->GetSubsystem<FLandscapeSubsystem>() : nullptr;
+		const ALandscape* Terrain = TerrainSubsystem ? TerrainSubsystem->GetTerrain() : nullptr;
 
 		// 레벨 왕복 누수 검사용: 지형 맵 ↔ 던전을 오가도 처음 값과 같아야 한다 (던전에서는 0)
 		FWorldSubsystemStats TerrainStats;

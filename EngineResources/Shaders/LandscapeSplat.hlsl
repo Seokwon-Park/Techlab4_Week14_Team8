@@ -7,7 +7,7 @@
 //
 // 엔진의 셰이더 스캐너(FRenderResourceManager::ScanShaders)는 이 파일 텍스트에 mainVS(와 mainPS(가 있어야 컴파일한다.
 // 그래서 진입점을 여기 두고, UberLit 쪽 진입점은 TERRAIN_SPLAT일 때 빠지게 했다.
-// 사용: FRenderResourceManager::GetShaderProgram(HITORI_ENGINE_SHADER("TerrainSplat.hlsl"))
+// 사용: FRenderResourceManager::GetShaderProgram(HITORI_ENGINE_SHADER("LandscapeSplat.hlsl"))
 #define TERRAIN_SPLAT 1
 #include "UberLit.hlsl"
 

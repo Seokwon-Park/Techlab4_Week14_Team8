@@ -4,41 +4,41 @@
 
 #include "Asset/AssetManager.h"
 #include "Render/RenderPacket.h"
-#include "Engine/TerrainSceneProxy.h"
+#include "Engine/LandscapeSceneProxy.h"
 
-#include "Terrain/TerrainComponent.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/LandscapeComponent.h"
+#include "Landscape/Landscape.h"
 
-FPrimitiveSceneProxy* UTerrainComponent::CreateSceneProxy()
+FPrimitiveSceneProxy* ULandscapeComponent::CreateSceneProxy()
 {
-	return new FTerrainSceneProxy(this);
+	return new FLandscapeSceneProxy(this);
 }
 
-ATerrain* UTerrainComponent::GetTerrain() const
+ALandscape* ULandscapeComponent::GetTerrain() const
 {
-	ATerrain* Terrain = Cast<ATerrain>(GetOwner());
+	ALandscape* Terrain = Cast<ALandscape>(GetOwner());
 	if (!Terrain || ChunkIndex < 0 || ChunkIndex >= Terrain->GetChunks().Num())
 		return nullptr;
 	return Terrain;
 }
 
-FBox UTerrainComponent::CalcLocalBounds() const
+FBox ULandscapeComponent::CalcLocalBounds() const
 {
 	// 루트에 상대 변환 0으로 붙어 있어서 컴포넌트 로컬 = 액터 로컬 = 청크 Bounds 좌표계
-	if (const ATerrain* Terrain = GetTerrain())
+	if (const ALandscape* Terrain = GetTerrain())
 		return Terrain->GetChunks()[ChunkIndex].Bounds;
 	return Super::CalcLocalBounds();
 }
 
-bool UTerrainComponent::LineTraceComponentLocal(const FRay& LocalRay, float& OutT)
+bool ULandscapeComponent::LineTraceComponentLocal(const FRay& LocalRay, float& OutT)
 {
-	const ATerrain* Terrain = GetTerrain();
+	const ALandscape* Terrain = GetTerrain();
 	return Terrain && Terrain->LineTraceChunkLocal(ChunkIndex, LocalRay, OutT);
 }
 
-FRenderPacket* UTerrainComponent::AddChunkPacket(FRenderQueue& RenderQueue, const ATerrain& Terrain, int32 LOD) const
+FRenderPacket* ULandscapeComponent::AddChunkPacket(FRenderQueue& RenderQueue, const ALandscape& Terrain, int32 LOD) const
 {
-	const FTerrainIndexRange Range = Terrain.GetIndexRange(LOD, Terrain.ComputeEdgeMask(ChunkIndex));
+	const FLandscapeIndexRange Range = Terrain.GetIndexRange(LOD, Terrain.ComputeEdgeMask(ChunkIndex));
 	if (Range.Count == 0)
 		return nullptr;   // IndexCount 0은 "IB 전체"라는 뜻이라 그리면 안 된다
 
@@ -52,9 +52,9 @@ FRenderPacket* UTerrainComponent::AddChunkPacket(FRenderQueue& RenderQueue, cons
 	return &Packet;
 }
 
-void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext)
+void ULandscapeComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FViewContext& ViewContext)
 {
-	ATerrain* Terrain = GetTerrain();
+	ALandscape* Terrain = GetTerrain();
 	if (!Terrain || !Terrain->HasHeightData())
 		return;
 
@@ -72,7 +72,7 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 	Terrain->PrepareViewLODs(ViewContext);   // 이 뷰에서 처음 불린 청크만 전체를 계산한다
 
 	// [B] Splat 머티리얼이 읽혀 있으면 그것으로, 아니면 기본 머티리얼(흰 지형)로 그린다
-	const FTerrainMaterial& TerrainMaterial = Terrain->GetTerrainMaterial();
+	const FLandscapeMaterial& TerrainMaterial = Terrain->GetTerrainMaterial();
 	UMaterial* Material = TerrainMaterial.IsLoaded() ? TerrainMaterial.GetRenderMaterial() : nullptr;
 	if (!Material)
 		Material = UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
@@ -84,7 +84,7 @@ void UTerrainComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const FVi
 	{
 		Packet->Material = Material;
 		// [B] 청크 LOD와 지형 디버그 뷰를 머티리얼에 넘긴다. 정적 표의 칸이라 이 프레임이 끝나도 살아 있다
-		Packet->MaterialParamData = FTerrainMaterial::GetChunkDrawKey(LOD,
+		Packet->MaterialParamData = FLandscapeMaterial::GetChunkDrawKey(LOD,
 			ViewContext.bShowTerrainLODColor, ViewContext.bShowTerrainWireframe);
 		Terrain->MarkChunkVisible(ChunkIndex);   // 여기까지 왔다 = BVH 컬링을 통과했다 (stat)
 	}

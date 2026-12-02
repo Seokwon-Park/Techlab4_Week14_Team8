@@ -1,14 +1,14 @@
 #pragma once
 
 #include "PrimitiveComponent.h"
-#include "TerrainCollisionComponent.generated.h"
+#include "LandscapeCollisionComponent.generated.h"
 
 UCLASS()
-class UTerrainCollisionComponent : public UPrimitiveComponent
+class ULandscapeCollisionComponent : public UPrimitiveComponent
 {
 	GENERATED_BODY()
 public:
-	UTerrainCollisionComponent();
+	ULandscapeCollisionComponent();
 
 protected:
 	bool ShouldCreateRenderState() const override { return false; }

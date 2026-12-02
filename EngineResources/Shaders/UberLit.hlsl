@@ -62,13 +62,13 @@ Texture2D NormalTexture : register(t1);
 SamplerState ColorSampler : register(s0);
 SamplerState SkySampler : register(s1);
 
-// [B Week14] 지형 셰이더(TerrainSplat.hlsl)가 TERRAIN_SPLAT=1로 이 파일을 include한다.
+// [B Week14] 지형 셰이더(LandscapeSplat.hlsl)가 TERRAIN_SPLAT=1로 이 파일을 include한다.
 // 0이면 아래 #if TERRAIN_SPLAT 블록이 모두 빠지므로 기존 스태틱 메시 셰이더는 바뀌지 않는다.
 #ifndef TERRAIN_SPLAT
 #define TERRAIN_SPLAT 0
 #endif
 #if TERRAIN_SPLAT
-#include "TerrainSplat.hlsli"
+#include "LandscapeSplat.hlsli"
 #endif
 
 // 정점 입력은 VertexFactory.hlsli의 FVertexFactoryInput (정점 타입별 변형)
@@ -122,7 +122,7 @@ float3 DecodeMapNormal(float3 Sample, float Encoding)
 float3 GetShadingNormal(VS_OUT Input)
 {
 #if TERRAIN_SPLAT
-    return TerrainSplat_WorldNormal(TerrainSplat_Weights(Input.UV), Input.TiledUV, Input.WorldNormal, Input.WorldTangent);
+    return LandscapeSplat_WorldNormal(LandscapeSplat_Weights(Input.UV), Input.TiledUV, Input.WorldNormal, Input.WorldTangent);
 #endif
     float LengthSquared = dot(Input.WorldNormal, Input.WorldNormal);
     float3 N = LengthSquared > 1.0e-8f
@@ -425,7 +425,7 @@ VS_OUT Uber_VS(FVertexFactoryInput Input)
     #if TERRAIN_SPLAT
     // Splat UV는 지형 전체 0~1이어야 하므로 머티리얼 UV 변환을 적용하지 않는다.
     Output.UV = VF.UV;
-    Output.TiledUV = TerrainSplat_TiledUV(VF.WorldPosition);
+    Output.TiledUV = LandscapeSplat_TiledUV(VF.WorldPosition);
 #endif
 
     float3 N = VF.WorldNormal;
@@ -457,7 +457,7 @@ FUberOutput Uber_PS(VS_OUT Input)
     float4 SurfaceColor;
 #if TERRAIN_SPLAT
     // 지형: 머티리얼 컬러 텍스처 대신 Splat 블렌딩 결과를 표면 색으로 쓴다.
-    SurfaceColor = float4(TerrainSplat_Albedo(TerrainSplat_Weights(Input.UV), Input.TiledUV), 1.0f);
+    SurfaceColor = float4(LandscapeSplat_Albedo(LandscapeSplat_Weights(Input.UV), Input.TiledUV), 1.0f);
 #else
     if (SurfaceParams.z > 0.5f)
     {
@@ -499,7 +499,7 @@ FUberOutput Uber_PS(VS_OUT Input)
 }
 
 // 현재 리소스 매니저는 .hlsl 파일을 스캔할 때 mainVS/mainPS 진입점을 찾는다.
-// [B Week14] 지형 셰이더는 자기 진입점을 따로 둔다(TerrainSplat.hlsl).
+// [B Week14] 지형 셰이더는 자기 진입점을 따로 둔다(LandscapeSplat.hlsl).
 #if !TERRAIN_SPLAT
 VS_OUT mainVS(FVertexFactoryInput Input) { return Uber_VS(Input); }
 // 뒷면 픽셀은 Two Sided 머티리얼에서만 들어온다. 법선을 뒤집어 보는 쪽 면 기준으로 조명한다

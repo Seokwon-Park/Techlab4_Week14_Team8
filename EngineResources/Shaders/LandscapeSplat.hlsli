@@ -1,7 +1,7 @@
-// EngineResources/Shaders/TerrainSplat.hlsli   (담당: B)
+// EngineResources/Shaders/LandscapeSplat.hlsli   (담당: B)
 // 지형 멀티 레이어(Splat) 블렌딩 함수 모음. 두 셰이더가 include한다.
-//   - TerrainSplat.hlsl        : Forward 경로 (UberLit을 TERRAIN_SPLAT=1로 include). 게임 실행 파일 기본 경로
-//   - TerrainSplatGBuffer.hlsl : Deferred 경로 (GBuffer에 쓴다). 에디터 기본 경로
+//   - LandscapeSplat.hlsl        : Forward 경로 (UberLit을 TERRAIN_SPLAT=1로 include). 게임 실행 파일 기본 경로
+//   - LandscapeSplatGBuffer.hlsl : Deferred 경로 (GBuffer에 쓴다). 에디터 기본 경로
 //
 // 왜 필요한가
 //   지형 한 장에 풀·흙·바위·모래를 섞어 칠하려면 "어디에 무엇을 얼마나"를 담은 SplatMap(RGBA = 레이어 4개의 가중치)과
@@ -11,7 +11,7 @@
 //   하나의 UV로 둘 다 하면, 풀 텍스처 한 장이 지형 전체(수백 m)에 늘어나 뭉개지거나, 가중치가 반복돼 무늬가 된다.
 //
 // C++ 쪽 바인딩 표 (Source/Runtime/Terrain/TerrainMaterial.h의 TerrainShaderSlot과 같아야 한다)
-//   b4      : TerrainParams (FTerrainMaterialConstants)
+//   b4      : TerrainParams (FLandscapeMaterialConstants)
 //   t2      : SplatMap (RGBA8, 지형 전체 1장)
 //   t3~t6   : 레이어 albedo 0~3 (R,G,B,A 순서)
 //   t16~t19 : 레이어 normal 0~3 (탄젠트 공간, 선택)
@@ -33,7 +33,7 @@ cbuffer TerrainParams : register(b4)
     float4 TerrainLODColor;   // rgb: 이 청크 LOD의 색 (GetTerrainLODDebugColor)
 };
 
-Texture2D TerrainSplatMap : register(t2);
+Texture2D LandscapeSplatMap : register(t2);
 Texture2D TerrainAlbedo0  : register(t3);   // R = 풀
 Texture2D TerrainAlbedo1  : register(t4);   // G = 흙
 Texture2D TerrainAlbedo2  : register(t5);   // B = 바위
@@ -43,7 +43,7 @@ Texture2D TerrainNormal1  : register(t17);
 Texture2D TerrainNormal2  : register(t18);
 Texture2D TerrainNormal3  : register(t19);
 
-float2 TerrainSplat_TiledUV(float3 WorldPosition)
+float2 LandscapeSplat_TiledUV(float3 WorldPosition)
 {
     return WorldPosition.xy * TerrainParams0.x;
 }
@@ -52,18 +52,18 @@ float2 TerrainSplat_TiledUV(float3 WorldPosition)
 // 샘플러가 Wrap이라 UV를 반 텍셀 안쪽으로 잘라 읽는다. 자르지 않으면 지형 가장자리에서 반대편 가장자리 가중치가 섞여 들어온다.
 // 그림 도구로 만든 SplatMap은 합이 정확히 1이 아닌 경우가 많다. 합이 1보다 크면 밝아지고 작으면 어두워지므로 나눠 준다.
 // 네 값이 모두 0인 곳(칠하지 않은 곳)은 첫 레이어(풀)로 채운다.
-float4 TerrainSplat_Weights(float2 SplatUV)
+float4 LandscapeSplat_Weights(float2 SplatUV)
 {
     float2 Size;
-    TerrainSplatMap.GetDimensions(Size.x, Size.y);
+    LandscapeSplatMap.GetDimensions(Size.x, Size.y);
     const float2 HalfTexel = 0.5f / max(Size, 1.0f);
-    const float4 W = TerrainSplatMap.Sample(ColorSampler, clamp(SplatUV, HalfTexel, 1.0f - HalfTexel));
+    const float4 W = LandscapeSplatMap.Sample(ColorSampler, clamp(SplatUV, HalfTexel, 1.0f - HalfTexel));
     const float Sum = W.r + W.g + W.b + W.a;
     return Sum > 1.0e-4f ? W / Sum : float4(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // albedo는 sRGB → 선형으로 바꾼 뒤에 섞는다. 섞은 뒤에 바꾸면 경계가 어둡게 뜬다.
-float3 TerrainSplat_Albedo(float4 W, float2 TiledUV)
+float3 LandscapeSplat_Albedo(float4 W, float2 TiledUV)
 {
     const float3 C0 = pow(max(TerrainAlbedo0.Sample(ColorSampler, TiledUV).rgb, 0.0f), 2.2f);
     const float3 C1 = pow(max(TerrainAlbedo1.Sample(ColorSampler, TiledUV).rgb, 0.0f), 2.2f);
@@ -77,22 +77,22 @@ float3 TerrainSplat_Albedo(float4 W, float2 TiledUV)
     return Albedo;
 }
 
-float3 TerrainSplat_DecodeNormal(Texture2D Tex, float2 UV)
+float3 LandscapeSplat_DecodeNormal(Texture2D Tex, float2 UV)
 {
     return Tex.Sample(ColorSampler, UV).xyz * 2.0f - 1.0f;
 }
 
 // 노멀은 탄젠트 공간에서 가중치로 섞고, 다시 정규화한 뒤 TBN으로 월드에 옮긴다.
-float3 TerrainSplat_WorldNormal(float4 W, float2 TiledUV, float3 VertexNormal, float4 VertexTangent)
+float3 LandscapeSplat_WorldNormal(float4 W, float2 TiledUV, float3 VertexNormal, float4 VertexTangent)
 {
     float3 N = normalize(VertexNormal);
     if (TerrainParams0.z < 0.5f)
         return N;
 
-    float3 Blended = W.r * TerrainSplat_DecodeNormal(TerrainNormal0, TiledUV)
-                   + W.g * TerrainSplat_DecodeNormal(TerrainNormal1, TiledUV)
-                   + W.b * TerrainSplat_DecodeNormal(TerrainNormal2, TiledUV)
-                   + W.a * TerrainSplat_DecodeNormal(TerrainNormal3, TiledUV);
+    float3 Blended = W.r * LandscapeSplat_DecodeNormal(TerrainNormal0, TiledUV)
+                   + W.g * LandscapeSplat_DecodeNormal(TerrainNormal1, TiledUV)
+                   + W.b * LandscapeSplat_DecodeNormal(TerrainNormal2, TiledUV)
+                   + W.a * LandscapeSplat_DecodeNormal(TerrainNormal3, TiledUV);
     const float BlendedLengthSq = dot(Blended, Blended);
     if (BlendedLengthSq < 1.0e-8f)
         return N;

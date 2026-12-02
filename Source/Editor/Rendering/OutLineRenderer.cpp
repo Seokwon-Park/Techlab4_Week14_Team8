@@ -6,8 +6,8 @@
 #include "Render/RenderResourceManager.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Render/SkeletalMeshObject.h"
-#include "Terrain/Terrain.h"
-#include "Terrain/TerrainComponent.h"
+#include "Landscape/Landscape.h"
+#include "Landscape/LandscapeComponent.h"
 #include "Render/SceneView.h"
 
 // 스텐실 마스크·외곽선 두 패스의 Shader와 상수 버퍼를 준비한다.
@@ -51,7 +51,7 @@ void FOutlineRenderer::OnRender(const FOutline& InOutline, const FMatrix& InView
 
 	// 지형은 메시 에셋이 없고 청크 VB 여러 개 + 공유 IB라서 따로 그린다 (UE도 선택된 Landscape는 경로를 바꿔 그린다)
 	// 액터 선택 시 대상은 "루트 또는 첫 번째 프리미티브"라서 TerrainComponent가 아닐 수도 있다. 지형 액터면 무조건 지형으로 그린다
-	if (const ATerrain* Terrain = Cast<ATerrain>(InOutline.GetTarget()->GetOwner()))
+	if (const ALandscape* Terrain = Cast<ALandscape>(InOutline.GetTarget()->GetOwner()))
 	{
 		RenderTerrain(*Terrain, InOutline.GetWorldMatrix(), InViewProj, Viewport);
 		return;
@@ -124,9 +124,9 @@ void FOutlineRenderer::OnRender(const FOutline& InOutline, const FMatrix& InView
 // 지형 아웃라인. LOD0·모서리 마스크 없는 패턴으로 모든 청크를 그린다.
 // 청크마다 마스크/외곽선을 번갈아 그리면 옆 청크가 아직 스텐실에 없어서 청크 경계에 선이 생긴다.
 // 그래서 모든 청크의 마스크 패스를 먼저 끝내고 외곽선 패스를 그린다
-void FOutlineRenderer::RenderTerrain(const ATerrain& Terrain, const FMatrix& World, const FMatrix& InViewProj, const FViewportSettings& Viewport)
+void FOutlineRenderer::RenderTerrain(const ALandscape& Terrain, const FMatrix& World, const FMatrix& InViewProj, const FViewportSettings& Viewport)
 {
-	const FTerrainIndexRange Range = Terrain.GetIndexRange(0, 0);
+	const FLandscapeIndexRange Range = Terrain.GetIndexRange(0, 0);
 	if (Range.Count == 0)
 		return;
 
@@ -140,7 +140,7 @@ void FOutlineRenderer::RenderTerrain(const ATerrain& Terrain, const FMatrix& Wor
 
 	auto DrawChunks = [&]()
 	{
-		for (const FTerrainChunk& Chunk : Terrain.GetChunks())
+		for (const FLandscapeChunk& Chunk : Terrain.GetChunks())
 		{
 			if (!Chunk.VertexFactory.IsValid())
 				continue;

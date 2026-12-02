@@ -1,11 +1,11 @@
 #include "EnginePCH.h"
-#include "Terrain/TerrainSubsystem.h"
-#include "Terrain/Terrain.h"
+#include "Landscape/LandscapeSubsystem.h"
+#include "Landscape/Landscape.h"
 
 #include "Debug/DrawDebugHelpers.h"
 #include "Engine/World.h"
 
-void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
+void FLandscapeSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 {
 	Terrain = Context.Terrain;
 	if (!Terrain)
@@ -13,8 +13,8 @@ void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 		return;
 	}
 
-	const auto* SourceSubsystem = Context.PIESourceWorld ? Context.PIESourceWorld->GetSubsystem<FTerrainSubsystem>() : nullptr;
-	const ATerrain* Source = SourceSubsystem ? SourceSubsystem->GetTerrain() : nullptr;
+	const auto* SourceSubsystem = Context.PIESourceWorld ? Context.PIESourceWorld->GetSubsystem<FLandscapeSubsystem>() : nullptr;
+	const ALandscape* Source = SourceSubsystem ? SourceSubsystem->GetTerrain() : nullptr;
 	const bool bEditedHeight = Source && Source->AreHeightsModified();
 	const bool bCopiedHeight = bEditedHeight && Terrain->CopyHeightmapForPlay(*Source);
 	if (bEditedHeight && !bCopiedHeight)
@@ -34,7 +34,7 @@ void FTerrainSubsystem::OnLevelLoad(const FLevelLoadContext& Context)
 	}
 }
 
-void FTerrainSubsystem::OnLevelUnload()
+void FLandscapeSubsystem::OnLevelUnload()
 {
 	if (Terrain)
 	{
@@ -45,14 +45,14 @@ void FTerrainSubsystem::OnLevelUnload()
 	Terrain = nullptr;   // 로그를 다 찍은 뒤에 비운다
 }
 
-void FTerrainSubsystem::OnTerrainDestroyed(const ATerrain* DestroyedTerrain)
+void FLandscapeSubsystem::OnTerrainDestroyed(const ALandscape* DestroyedTerrain)
 {
-	// Release()는 부르지 않는다. 지워지는 중인 객체이고, 버퍼는 ATerrain 멤버(TUniquePtr)가 알아서 놓는다.
+	// Release()는 부르지 않는다. 지워지는 중인 객체이고, 버퍼는 ALandscape 멤버(TUniquePtr)가 알아서 놓는다.
 	if (Terrain == DestroyedTerrain)
 		Terrain = nullptr;
 }
 
-void FTerrainSubsystem::Tick(float DeltaTime)
+void FLandscapeSubsystem::Tick(float DeltaTime)
 {
 	UWorld* World = GetWorld();
 	if (!World || !Terrain)
@@ -75,16 +75,16 @@ void FTerrainSubsystem::Tick(float DeltaTime)
 	Terrain->ResetChunkVisibility();
 }
 
-void FTerrainSubsystem::GetStats(FWorldSubsystemStats& Out) const
+void FLandscapeSubsystem::GetStats(FWorldSubsystemStats& Out) const
 {
 	if (Terrain)
 		Out.GPUBytes += Terrain->GetGPUBytes();
 }
 
-ATerrain* FTerrainSubsystem::GetTerrain() const
+ALandscape* FLandscapeSubsystem::GetTerrain() const
 {
 	return Terrain;
 }
 
-REGISTER_WORLD_SUBSYSTEM(FTerrainSubsystem);
+REGISTER_WORLD_SUBSYSTEM(FLandscapeSubsystem);
 
