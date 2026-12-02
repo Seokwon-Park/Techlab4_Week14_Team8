@@ -11,6 +11,7 @@
 #include "UObject/UObjectHash.h"
 
 #include <functional>
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -78,7 +79,7 @@ namespace
 		{
 			ImGui::SetCursorScreenPos(ImVec2(Min.x + Width - Height, Min.y));
 			ImGui::PushID(Id);
-			Result.bToggled = ImGui::Checkbox("##On", bEnabled);
+			Result.bToggled = EditorStyle::Checkbox("##On", bEnabled);
 			ImGui::PopID();
 		}
 
@@ -425,7 +426,7 @@ void FParticleEmittersPanel::DrawEmitterHeader(int32 EmitterIndex, UParticleEmit
 	{
 		ImGui::SetCursorScreenPos(ImVec2(Min.x + 4.0f, Min.y + HeaderHeight - ImGui::GetFrameHeight() - 4.0f));
 		bool bOn = LOD->bEnabled;
-		if (ImGui::Checkbox("##On", &bOn))
+		if (EditorStyle::Checkbox("##On", &bOn))
 		{
 			LOD->bEnabled = bOn;
 			Editor.NotifyPropertyChanged();

@@ -88,7 +88,7 @@ namespace
 		switch (Type)
 		{
 		case EBPPinType::Bool:
-			bChanged = ImGui::Checkbox("##Value", &Value.Bool);
+			bChanged = EditorStyle::Checkbox("##Value", &Value.Bool);
 			break;
 		case EBPPinType::Float:
 			bChanged = ImGui::DragFloat("##Value", &Value.Float, 0.1f);
@@ -606,7 +606,7 @@ void FBlueprintDetailsPanel::DrawFunctionDetails(int32 FunctionId)
 		});
 		BeginDetailRow("Pure");
 		bool bPure = Function->bPure;
-		if (ImGui::Checkbox("##Pure", &bPure))
+		if (EditorStyle::Checkbox("##Pure", &bPure))
 		{
 			Graphs.SetFunctionPure(FunctionId, bPure);
 			Editor.NoteEdited();

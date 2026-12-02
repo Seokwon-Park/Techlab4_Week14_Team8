@@ -4,6 +4,7 @@
 #include "Physics/BodySetup.h"
 #include "Render/Mesh.h"
 #include <imgui.h>
+#include "Editor/EditorUI/EditorStyle.h"
 
 FStaticMeshDetailsPanel::FStaticMeshDetailsPanel(FStaticMeshEditor& InEditor)
 	: FStaticMeshEditorPanel(InEditor, "Details")
@@ -37,7 +38,7 @@ void FStaticMeshDetailsPanel::DrawContent()
 	if (ImGui::CollapsingHeader("Collision (BodySetup)", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		bool bShow = Editor.GetShowCollision();
-		if (ImGui::Checkbox("Show Collision", &bShow))
+		if (EditorStyle::Checkbox("Show Collision", &bShow))
 			Editor.SetShowCollision(bShow);
 
 		ImGui::SameLine();
@@ -74,7 +75,7 @@ void FStaticMeshDetailsPanel::DrawContent()
 		bool bPropChanged = false;
 		bPropChanged |= ImGui::DragFloat("Friction", &Setup->Friction, 0.01f, 0.0f, 10.0f);
 		bPropChanged |= ImGui::DragFloat("Restitution", &Setup->Restitution, 0.01f, 0.0f, 1.0f);
-		bPropChanged |= ImGui::Checkbox("Override Mass", &Setup->bOverrideMass);
+		bPropChanged |= EditorStyle::Checkbox("Override Mass", &Setup->bOverrideMass);
 		if (Setup->bOverrideMass)
 			bPropChanged |= ImGui::DragFloat("Mass (kg)", &Setup->MassInKgOverride, 0.1f, 0.01f, 100000.0f);
 		if (bPropChanged) Editor.MarkDirty();

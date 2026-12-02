@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "PhysicsAssetDetailsPanel.h"
 #include "Physics/PhysicsAsset.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -133,7 +134,7 @@ bool FPhysicsAssetDetailsPanel::DrawBody(USkeletalBodySetup& BodySetup)
 		FKSphereElem& Elem = Geom.SphereElems[i];
 		ImGui::PushID(i);
 		ImGui::SeparatorText("Sphere");
-		bEdited |= ImGui::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
+		bEdited |= EditorStyle::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
 		bEdited |= DragVector("Center", Elem.Center);
 		bEdited |= DragSize("Radius", Elem.Radius);
 		ImGui::PopID();
@@ -144,7 +145,7 @@ bool FPhysicsAssetDetailsPanel::DrawBody(USkeletalBodySetup& BodySetup)
 		FKBoxElem& Elem = Geom.BoxElems[i];
 		ImGui::PushID(1000 + i);
 		ImGui::SeparatorText("Box");
-		bEdited |= ImGui::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
+		bEdited |= EditorStyle::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
 		bEdited |= DragVector("Center", Elem.Center);
 		bEdited |= DragRotator("Rotation", Elem.Rotation);
 		bEdited |= DragSize("X", Elem.X);
@@ -158,7 +159,7 @@ bool FPhysicsAssetDetailsPanel::DrawBody(USkeletalBodySetup& BodySetup)
 		FKSphylElem& Elem = Geom.SphylElems[i];
 		ImGui::PushID(2000 + i);
 		ImGui::SeparatorText("Capsule");
-		bEdited |= ImGui::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
+		bEdited |= EditorStyle::Checkbox("Contribute To Mass", &Elem.bContributeToMass);
 		bEdited |= DragVector("Center", Elem.Center);
 		bEdited |= DragRotator("Rotation", Elem.Rotation);
 		bEdited |= DragSize("Radius", Elem.Radius);
@@ -170,13 +171,13 @@ bool FPhysicsAssetDetailsPanel::DrawBody(USkeletalBodySetup& BodySetup)
 	{
 		ImGui::PushID(3000 + i);
 		ImGui::SeparatorText("Convex");
-		bEdited |= ImGui::Checkbox("Contribute To Mass", &Geom.ConvexElems[i].bContributeToMass);
+		bEdited |= EditorStyle::Checkbox("Contribute To Mass", &Geom.ConvexElems[i].bContributeToMass);
 		ImGui::Text("Vertices: %d", Geom.ConvexElems[i].VertexData.Num());
 		ImGui::PopID();
 	}
 
 	ImGui::SeparatorText("Physics");
-	bEdited |= ImGui::Checkbox("Override Mass", &BodySetup.bOverrideMass);
+	bEdited |= EditorStyle::Checkbox("Override Mass", &BodySetup.bOverrideMass);
 	ImGui::BeginDisabled(!BodySetup.bOverrideMass);
 	bEdited |= ImGui::DragFloat("Mass (kg)", &BodySetup.MassInKgOverride, 0.1f, 0.0f, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::EndDisabled();
@@ -203,7 +204,7 @@ bool FPhysicsAssetDetailsPanel::DrawConstraint(UPhysicsConstraintTemplate& Templ
 	bEdited |= DrawAngularLimit("Twist", Profile.TwistLimit.TwistMotion, Profile.TwistLimit.TwistLimitDegrees);
 
 	ImGui::SeparatorText("Collision");
-	if (ImGui::Checkbox("Disable Collision", &Profile.bDisableCollision))
+	if (EditorStyle::Checkbox("Disable Collision", &Profile.bDisableCollision))
 	{
 		bEdited = true;
 		UPhysicsAsset* PhysicsAsset = Editor.GetPhysicsAsset();

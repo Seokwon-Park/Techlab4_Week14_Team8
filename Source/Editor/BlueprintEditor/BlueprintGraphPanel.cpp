@@ -11,6 +11,7 @@
 #include "Engine/Blueprint.h"
 #include "GameFramework/Actor.h"
 #include "UObject/UObjectHash.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace NodeEditor = ax::NodeEditor;
 
@@ -366,7 +367,7 @@ bool FBlueprintGraphPanel::DrawPinValueEditor(FBPPin& Pin)
 	switch (Pin.Type)
 	{
 	case EBPPinType::Bool:
-		bChanged = ImGui::Checkbox("##Value", &Pin.Default.Bool);
+		bChanged = EditorStyle::Checkbox("##Value", &Pin.Default.Bool);
 		break;
 	case EBPPinType::Float:
 		ImGui::SetNextItemWidth(56.0f);

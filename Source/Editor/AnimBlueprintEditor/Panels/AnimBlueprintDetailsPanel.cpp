@@ -10,6 +10,7 @@
 #include "Animation/AnimSequenceFile.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetUtils.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -97,7 +98,7 @@ void FAnimBlueprintDetailsPanel::DrawSelection()
         case EAnimBlueprintNodeType::State:
             if (Node->Type == EAnimBlueprintNodeType::State)
             {
-                ImGui::Checkbox("Reset On Entry", &Node->bResetOnEntry);
+                EditorStyle::Checkbox("Reset On Entry", &Node->bResetOnEntry);
             }
 
             if (NamingNodeId != Node->Id)
@@ -144,7 +145,7 @@ void FAnimBlueprintDetailsPanel::DrawSelection()
         if (Node->Type == EAnimBlueprintNodeType::SequencePlayer || Node->Type == EAnimBlueprintNodeType::BlendSpacePlayer)
         {
             ImGui::SeparatorText("Playback");
-            ImGui::Checkbox("Loop", &Node->bLooping);
+            EditorStyle::Checkbox("Loop", &Node->bLooping);
             DrawFieldLabel("Play Rate");
             ImGui::DragFloat("##Play Rate", &Node->PlayRate, 0.01f, 0.0f, 5.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         }
@@ -292,7 +293,7 @@ void FAnimBlueprintDetailsPanel::DrawFloatInput(const char* Label, FAnimBlueprin
 {
     ImGui::PushID(Label);
     ImGui::SeparatorText(Label);
-    ImGui::Checkbox("Use Float Variable", &Input.bUseVariable);
+    EditorStyle::Checkbox("Use Float Variable", &Input.bUseVariable);
 
     if (Input.bUseVariable)
     {
@@ -376,7 +377,7 @@ void FAnimBlueprintDetailsPanel::DrawVariableDetails(FAnimBlueprintVariable& Var
         }
         else
         {
-            ImGui::Checkbox("##Default", &Variable.bDefaultBool);
+            EditorStyle::Checkbox("##Default", &Variable.bDefaultBool);
         }
         ImGui::TextDisabled("Takes effect on Compile.");
     }
@@ -433,7 +434,7 @@ void FAnimBlueprintPreviewEditorPanel::DrawContent()
                 else
                 {
                     bool bValue = Editor.GetPreviewBool(Variable.Name);
-                    if (ImGui::Checkbox("##PreviewValue", &bValue))
+                    if (EditorStyle::Checkbox("##PreviewValue", &bValue))
                     {
                         Editor.SetPreviewBool(Variable.Name, bValue);
                     }
@@ -539,7 +540,7 @@ void FAnimBlueprintDetailsPanel::DrawStateEvent(const char* Label, FAnimBlueprin
         }
         else if (Variable->Type == EAnimBlueprintVariableType::Bool)
         {
-            ImGui::Checkbox("##Value", &Assignment.bBoolValue);
+            EditorStyle::Checkbox("##Value", &Assignment.bBoolValue);
         }
         else
         {
@@ -589,7 +590,7 @@ void FAnimBlueprintDetailsPanel::DrawTransitionDetails(FAnimBlueprintTransition&
 
     case EAnimBlueprintTransitionRule::Bool:
         DrawVariableSelector("Variable", Transition.Variable, EAnimBlueprintVariableType::Bool);
-        ImGui::Checkbox("Expected Value", &Transition.bExpected);
+        EditorStyle::Checkbox("Expected Value", &Transition.bExpected);
         break;
 
     case EAnimBlueprintTransitionRule::Float:

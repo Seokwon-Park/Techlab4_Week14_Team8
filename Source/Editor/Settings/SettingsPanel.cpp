@@ -14,6 +14,7 @@
 #include "Render/Renderer.h"
 #include "Engine/Engine.h"
 #include "Launch/LaunchEngineLoop.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 // 종료 시 렌더·에디터·뷰포트 설정을 함께 저장한다.
 FSettingsPanel::~FSettingsPanel()
@@ -65,7 +66,7 @@ void FSettingsPanel::DrawContents()
 	ImGui::SeparatorText("Rendering");
 
 	ImGui::TextDisabled("Per-viewport Show Flags live in each viewport's Eye (Show) menu.");
-	ImGui::Checkbox("Cache Shadows", &Settings.bCacheShadows);
+	EditorStyle::Checkbox("Cache Shadows", &Settings.bCacheShadows);
 	const char* DecalBroadPhases[] = { "Off", "Linear AABB", "BVH" };
 	int DecalBroadPhaseIndex = Settings.bDecalBVHCulling ? 2 : (Settings.bDecalCulling ? 1 : 0);
 	ImGui::SetNextItemWidth(200.0f);
@@ -75,9 +76,9 @@ void FSettingsPanel::DrawContents()
 		Settings.bDecalCulling = DecalBroadPhaseIndex != 0;
 		Settings.bDecalBVHCulling = DecalBroadPhaseIndex == 2;
 	}
-	ImGui::Checkbox("Decal Narrow Phase (SAT)", &Settings.bDecalNarrowCulling);
+	EditorStyle::Checkbox("Decal Narrow Phase (SAT)", &Settings.bDecalNarrowCulling);
 	ImGui::Indent();
-	ImGui::Checkbox("Use OBBTree", &Settings.bDecalOBBTree);
+	EditorStyle::Checkbox("Use OBBTree", &Settings.bDecalOBBTree);
 	ImGui::Unindent();
 
 	// GPU 오클루전 (실행 중 설정. 저장하지 않는다). 통계는 마지막으로 그린 뷰포트 기준이다.
@@ -85,13 +86,13 @@ void FSettingsPanel::DrawContents()
 	{
 		FGPUOcclusion& GPUOcclusion = Renderer->GetGPUOcclusion();
 		FGPUOcclusionSettings& Occlusion = GPUOcclusion.GetSettings();
-		ImGui::Checkbox("GPU Occlusion Culling", &Occlusion.bEnabled);
+		EditorStyle::Checkbox("GPU Occlusion Culling", &Occlusion.bEnabled);
 		if (Occlusion.bEnabled)
 		{
 			ImGui::Indent();
-			ImGui::Checkbox("Async Readback", &Occlusion.bAsyncReadback);
+			EditorStyle::Checkbox("Async Readback", &Occlusion.bAsyncReadback);
 			ImGui::SameLine();
-			ImGui::Checkbox("Cull", &Occlusion.bCull);
+			EditorStyle::Checkbox("Cull", &Occlusion.bCull);
 			const FGPUOcclusionStats& OS = GPUOcclusion.GetStats();
 			ImGui::Text("Occluded %u / %u, GPU wait %.3f ms", OS.Occluded, OS.Tested, OS.WaitMs);
 			ImGui::Text("Result %s, latency %u, dropped %u, skipped %u",
@@ -134,7 +135,7 @@ void FSettingsPanel::DrawContents()
 	ImGui::Dummy(ImVec2(0.0f, SectionGap));
 	ImGui::SeparatorText("Post Process");
 
-	ImGui::Checkbox("Gamma Correction", &Settings.bGammaCorrection);
+	EditorStyle::Checkbox("Gamma Correction", &Settings.bGammaCorrection);
 	ImGui::BeginDisabled(!Settings.bGammaCorrection);
 	ImGui::SetNextItemWidth(200.0f);
 	ImGui::SliderFloat("Display Gamma", &Settings.DisplayGamma, 1.0f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
@@ -145,7 +146,7 @@ void FSettingsPanel::DrawContents()
 	if (ImGui::TreeNode("Camera Overlay Debug"))
 	{
 		FCameraOverlayDebug& D = GCameraOverlayDebug;
-		ImGui::Checkbox("Override (PIE)", &D.bOverride);
+		EditorStyle::Checkbox("Override (PIE)", &D.bOverride);
 		ImGui::ColorEdit3("Fade Color", D.FadeColor);
 		ImGui::SliderFloat("Fade Amount", &D.FadeAmount, 0.0f, 1.0f);
 		ImGui::SliderFloat("Letterbox", &D.LetterboxAmount, 0.0f, 1.0f);
@@ -159,7 +160,7 @@ void FSettingsPanel::DrawContents()
 	ImGui::Dummy(ImVec2(0.0f, SectionGap));
 	ImGui::SeparatorText("Grid");
 
-	ImGui::Checkbox("Draw PS Grid", &Settings.bDrawPSGrid);
+	EditorStyle::Checkbox("Draw PS Grid", &Settings.bDrawPSGrid);
 
 	ImGui::SetNextItemWidth(200.0f);
 	ImGui::SliderInt("Grid Spacing", &Settings.GridSpacing, 1, 100);
@@ -169,19 +170,19 @@ void FSettingsPanel::DrawContents()
 	ImGui::Dummy(ImVec2(0.0f, SectionGap));
 	ImGui::SeparatorText("Transform Snapping");
 
-	ImGui::Checkbox("Location Snap", &Settings.bLocationSnap);
+	EditorStyle::Checkbox("Location Snap", &Settings.bLocationSnap);
 	ImGui::BeginDisabled(!Settings.bLocationSnap);
 	ImGui::SetNextItemWidth(160.0f);
 	ImGui::DragFloat("Location Grid", &Settings.LocationSnapSize, 0.05f, 0.01f, 1000.0f, "%.2f");
 	ImGui::EndDisabled();
 
-	ImGui::Checkbox("Rotation Snap", &Settings.bRotationSnap);
+	EditorStyle::Checkbox("Rotation Snap", &Settings.bRotationSnap);
 	ImGui::BeginDisabled(!Settings.bRotationSnap);
 	ImGui::SetNextItemWidth(160.0f);
 	ImGui::DragFloat("Rotation Degrees", &Settings.RotationSnapDegrees, 1.0f, 1.0f, 90.0f, "%.1f deg");
 	ImGui::EndDisabled();
 
-	ImGui::Checkbox("Scale Snap", &Settings.bScaleSnap);
+	EditorStyle::Checkbox("Scale Snap", &Settings.bScaleSnap);
 	ImGui::BeginDisabled(!Settings.bScaleSnap);
 	ImGui::SetNextItemWidth(160.0f);
 	ImGui::DragFloat("Scale Increment", &Settings.ScaleSnapSize, 0.05f, 0.01f, 10.0f, "%.2f");

@@ -9,6 +9,7 @@
 #include "Landscape/Landscape.h"
 
 #include <format>
+#include "Editor/EditorUI/EditorStyle.h"
 
 using namespace ModeToolkitUI;
 
@@ -78,7 +79,7 @@ namespace
 	void CheckRow(const char* Label, bool& Value, const char* Tip = nullptr)
 	{
 		RowLabel(Label, Tip);
-		ImGui::Checkbox(std::format("##{}", Label).c_str(), &Value);
+		EditorStyle::Checkbox(std::format("##{}", Label).c_str(), &Value);
 	}
 
 	void ComboRow(const char* Label, int& Value, std::span<const char* const> Items)

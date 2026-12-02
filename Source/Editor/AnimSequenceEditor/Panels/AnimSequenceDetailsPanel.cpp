@@ -10,6 +10,7 @@
 #include "Render/SkeletalMesh.h"
 
 #include <cstdio>
+#include "Editor/EditorUI/EditorStyle.h"
 
 void FAnimSequenceDetailsPanel::DrawContent()
 {
@@ -41,7 +42,7 @@ void FAnimSequenceDetailsPanel::DrawContent()
     // ── 에셋 설정: 시퀀스에 저장되고 게임에도 적용된다 ──
     ImGui::SeparatorText("Root Motion");
     bool bEnableRootMotion = Sequence->GetEnableRootMotion();
-    if (ImGui::Checkbox("Enable Root Motion", &bEnableRootMotion))
+    if (EditorStyle::Checkbox("Enable Root Motion", &bEnableRootMotion))
     {
         Sequence->SetEnableRootMotion(bEnableRootMotion);
         Editor.MarkPoseDirty();   // 일시정지 중에도 포즈를 다시 계산해 root 고정을 바로 보여준다
@@ -58,7 +59,7 @@ void FAnimSequenceDetailsPanel::DrawContent()
 
     // 루트 모션이 꺼져 있어도 root를 고정한다 (Actor는 움직이지 않는 제자리 재생)
     bool bForceRootLock = Sequence->GetForceRootLock();
-    if (ImGui::Checkbox("Force Root Lock", &bForceRootLock))
+    if (EditorStyle::Checkbox("Force Root Lock", &bForceRootLock))
     {
         Sequence->SetForceRootLock(bForceRootLock);
         Editor.MarkPoseDirty();
