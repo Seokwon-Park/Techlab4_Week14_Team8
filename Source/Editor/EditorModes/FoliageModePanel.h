@@ -1,6 +1,6 @@
 // Source/Editor/EditorModes/FoliageModePanel.h
 // UE5 Foliage 모드 툴킷 패널 (Shift+3). Foliage 타입 목록은 레벨의 AInstancedFoliageActor에 있고(.scene에 저장) 이 패널은 그것을 보여 주고 고친다.
-// 배치 도구(Paint·Erase 등)는 아직 UI만 있다 (다음 단계).
+// 도구 동작은 FFoliageEdMode가 한다. Move만 할 일이 없다 (레벨이 하나다).
 // 도구 중 Select·Lasso·Paint·Reapply·Single·Fill·Erase는 고른 상태로 남는 도구이고,
 // All·Deselect·Invalid·Remove·Move는 누르는 순간 한 번 실행되는 동작이다 (UE와 같다).
 #pragma once

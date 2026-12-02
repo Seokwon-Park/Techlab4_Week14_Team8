@@ -161,6 +161,8 @@ public:
 	FEditorUndoHistory& GetUndoHistory() { return UndoHistory; }
 	const FEditorUndoHistory& GetUndoHistory() const { return UndoHistory; }
 	bool IsSceneDirty() const { return UndoHistory.IsDirty(); }
+	// Foliage 패널의 All·Deselect·Invalid·Remove 버튼이 인스턴스 선택을 고칠 때
+	FFoliageEdMode& GetFoliageEdMode() { return FoliageEdMode; }
 	// 스냅샷으로 에디터 월드를 되돌린다. FSnapshotUndoCommand에서도 호출한다.
 	void ApplyLevelSnapshot(const TArray<uint8>& Snapshot);
 

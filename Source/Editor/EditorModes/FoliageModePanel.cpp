@@ -83,8 +83,39 @@ AInstancedFoliageActor* FFoliageModePanel::GetFoliageActor(bool bCreate)
 
 void FFoliageModePanel::RunAction(int ActionIndex)
 {
-	// 인스턴스 선택(Select·Lasso)이 아직 없어서 선택을 쓰는 동작도 없다
-	LastActionMessage = std::format("{}: instance selection is not implemented yet (UI only)", FoliageTools[ActionIndex].Label);
+	AInstancedFoliageActor* Foliage = GetFoliageActor(false);
+	if (!Foliage)
+	{
+		LastActionMessage = "No foliage in this level yet";
+		return;
+	}
+	FFoliageEdMode& EdMode = GEditor->GetFoliageEdMode();
+	switch (ActionIndex)
+	{
+	case All:
+		LastActionMessage = std::format("Selected {} instances of the checked types", EdMode.SelectAllOfCheckedTypes(*Foliage));
+		break;
+	case Deselect:
+		EdMode.ClearSelection();
+		LastActionMessage = "Selection cleared";
+		break;
+	case Invalid:
+		LastActionMessage = std::format("Selected {} floating or buried instances", EdMode.SelectInvalid(GEditor->GetEditorWorld(), *Foliage));
+		break;
+	case Remove:
+	{
+		const int32 Removed = EdMode.RemoveSelected(*Foliage);
+		if (Removed > 0)
+			FLevelUndoHistory::MarkDirty();   // 프레임 끝에 "Level Edit" 한 단계 (Ctrl+Z로 되돌린다)
+		LastActionMessage = Removed > 0 ? std::format("Removed {} instances", Removed) : FString("Nothing selected");
+		break;
+	}
+	case Move:
+		LastActionMessage = "Move: this engine has one level per scene, so instances are already in the current level";
+		break;
+	default:
+		break;
+	}
 }
 
 void FFoliageModePanel::DrawToolOptions()
@@ -103,11 +134,16 @@ void FFoliageModePanel::DrawToolOptions()
 	case Erase:  ImGui::TextDisabled("LMB: erase checked types down to Erase Density"); break;
 	case Single: ImGui::TextDisabled("LMB: place one instance per click"); break;
 	case Fill:   ImGui::TextDisabled("LMB: fill the clicked landscape or mesh"); break;
-	default:     ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "Not implemented yet (UI only)"); break;
+	case Select: ImGui::TextDisabled("LMB: select an instance   Ctrl+LMB: add / remove"); break;
+	case Lasso:  ImGui::TextDisabled("LMB: select checked types under the brush   Shift+LMB: deselect"); break;
+	case Reapply: ImGui::TextDisabled("LMB: re-apply type settings to checked types under the brush"); break;
+	default: break;
 	}
+	if (GEditor)
+		ImGui::TextDisabled("%d instances selected", GEditor->GetFoliageEdMode().GetSelectedCount());
 
 	if (!LastActionMessage.empty())
-		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f), "%s", LastActionMessage.c_str());
+		ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%s", LastActionMessage.c_str());
 
 	if (UsesBrush(Tool))
 	{
@@ -155,8 +191,6 @@ void FFoliageModePanel::DrawToolOptions()
 		}
 	}
 
-	if (Tool == Select)
-		ImGui::TextDisabled("Click instances in the viewport. Ctrl+click adds to the selection.");
 	ImGui::Unindent(8.0f * S);
 }
 
