@@ -18,6 +18,30 @@ protected:
     void DrawContent() override;
 };
 
+struct FAnimAssetEntry
+{
+    FString FullPath;
+    FString DisplayName;
+    FString DisplayPath;
+    FString SizeText;
+};
+
+// PreviewMeshPath를 미리보기 메시로 쓰는 .anim.bin만 모아 보여 주는 공용 뷰.
+// 애니메이션 에디터와 스켈레탈 메시 에디터의 Asset Browser가 함께 쓴다.
+struct FAnimAssetBrowserView
+{
+    // Content 폴더를 다시 훑는다. 처음 그릴 때, 메시가 바뀔 때, Refresh를 누를 때만 부른다.
+    void Refresh(const FString& PreviewMeshPath);
+    // 행을 더블클릭하면 그 경로를 OutOpenedPath에 채우고 true를 반환한다.
+    bool Draw(const FString& PreviewMeshPath, const FString& CurrentAnimPath, bool bShowDirtyNotice, FString& OutOpenedPath);
+
+    TArray<FAnimAssetEntry> Entries;
+    FString SelectedPath;
+    FString LastPreviewMeshPath;
+    bool bScanned = false;
+    char SearchBuffer[128] = {};
+};
+
 // Unreal 애니메이션 뷰어의 Asset Browser.
 // 지금 애니메이션과 같은 미리보기 메시를 쓰는 애니메이션만 보여 주고, 더블클릭하면 이 뷰어에서 그 애니메이션으로 바꾼다.
 class FAnimAssetBrowserPanel : public TAssetEditorPanel<FAnimSequenceEditor>
@@ -32,10 +56,5 @@ protected:
     void DrawContent() override;
 
 private:
-    // Content 폴더의 .anim.bin을 찾아 목록을 다시 만든다. 처음 그릴 때와 Refresh를 누를 때만 부른다.
-    void Refresh();
-
-    TArray<FString> Entries;
-    bool bScanned = false;
-    ImGuiTextFilter Filter;
+    FAnimAssetBrowserView BrowserView;
 };
