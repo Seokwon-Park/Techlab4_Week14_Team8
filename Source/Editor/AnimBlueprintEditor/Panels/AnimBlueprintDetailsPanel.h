@@ -23,8 +23,8 @@ private:
     void DrawFloatInput(const char* Label, FAnimBlueprintFloatInput& Input, bool bAlpha);
     void DrawSelection();
     void DrawClassDefaults();
-    void DrawVariables();
-    void DrawPreviewVariables();
+    // My Blueprint에서 고른 변수: 이름, 타입, 기본값
+    void DrawVariableDetails(FAnimBlueprintVariable& Variable);
     void DrawTransitionDetails(FAnimBlueprintTransition& Transition);
     void DrawVariableSelector(const char* Label, FString& Name, EAnimBlueprintVariableType Type);
     // State OnEnter/OnExit: 이벤트 이름 + 변수 대입 목록
@@ -32,10 +32,18 @@ private:
 
     std::vector<FString> AssetPaths;
     FString AssetListMessage;
-    char NewVariableName[128] = {};
-    int NewVariableType = 0;
     FString RenamingVariable;
     char RenameBuffer[128] = {};
     int32 NamingNodeId = INDEX_NONE;
     char NodeNameBuffer[128] = {};
+};
+
+// UE5 Anim Preview Editor: 미리보기 인스턴스의 변수 값을 바로 바꾼다 (기본값은 그대로)
+class FAnimBlueprintPreviewEditorPanel : public TAssetEditorPanel<FAnimBlueprintEditor>
+{
+public:
+    explicit FAnimBlueprintPreviewEditorPanel(FAnimBlueprintEditor& InEditor);
+
+protected:
+    void DrawContent() override;
 };

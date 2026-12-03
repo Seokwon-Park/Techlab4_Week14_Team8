@@ -57,7 +57,7 @@ void FPhysicsAssetToolsPanel::DrawContent()
 			EnumCombo("##VertWeight", Params.VertWeight, WeightNames, IM_ARRAYSIZE(WeightNames));
 
 			PropertyLabel("Walk Past Small Bones", "Give small bones' vertices to the next bone up");
-			ImGui::Checkbox("##WalkPastSmall", &Params.bWalkPastSmall);
+			EditorStyle::Checkbox("##WalkPastSmall", &Params.bWalkPastSmall);
 
 			ImGui::EndTable();
 		}
@@ -70,7 +70,7 @@ void FPhysicsAssetToolsPanel::DrawContent()
 			ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.5f);
 
 			PropertyLabel("Create Constraints");
-			ImGui::Checkbox("##CreateConstraints", &Params.bCreateConstraints);
+			EditorStyle::Checkbox("##CreateConstraints", &Params.bCreateConstraints);
 
 			static const char* MotionNames[] = { "Free", "Limited", "Locked" };
 			PropertyLabel("Angular Constraint Mode");

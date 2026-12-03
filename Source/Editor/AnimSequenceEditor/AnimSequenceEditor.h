@@ -10,6 +10,8 @@ public:
         const FString& InAssetPath, UAnimSequence* InSequence);
 
     const char* GetEditorTypeName() const override { return "AnimSequence"; }
+    // 처음 열 때 불러온 프리뷰 메시 (애셋 브라우저로 시퀀스를 바꿔도 메시는 그대로다)
+    FString GetPreviewMeshAssetPath() const override { return PreviewMeshAssetPath; }
 
     // 재생 API — 패널은 이것만 부른다
     void  Play();
@@ -86,6 +88,7 @@ protected:
     void TickBeforeWorld(float DeltaTime) override;
 
 private:
+    FString PreviewMeshAssetPath;
     bool IsCompatible(const USkeletalMesh& InMesh) const;
     int32 FindRootBoneIndex() const;
 

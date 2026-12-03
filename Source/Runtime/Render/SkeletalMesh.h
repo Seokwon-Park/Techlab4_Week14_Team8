@@ -48,9 +48,9 @@ public:
 	const TArray<FClothSectionBinding>& GetClothSectionBindings() const { return ClothSectionBindings; }
 	bool SetClothSectionBindings(TArray<FClothSectionBinding> Bindings);
 	const TArray<FSkeletalMaterialSlot>& GetMaterialSlots() const { return MaterialSlots; }
-	UMaterial* GetMaterial(uint32 SlotIndex) const;
+	UMaterialInterface* GetMaterial(uint32 SlotIndex) const;
 
-	TSharedPtr<const FMeshRenderState> GetRenderState(const TArray<UMaterial*>& Materials);
+	TSharedPtr<const FMeshRenderState> GetRenderState(const TArray<UMaterialInterface*>& Materials);
 
 	// UE는 TSoftObjectPtr<UPhysicsAsset>. 저장은 경로로, 로드 때 UAssetManager로 찾아 연결
 	UPhysicsAsset* PhysicsAsset = nullptr;
@@ -64,14 +64,14 @@ public:
 private:
 	struct FMaterialSlotsHash
 	{
-		size_t operator()(const TArray<UMaterial*>& Slots) const;
+		size_t operator()(const TArray<UMaterialInterface*>& Slots) const;
 	};
 
 	TArray<FBoneInfo> RefSkeleton;
 	TArray<FSkeletalMaterialSlot> MaterialSlots;
-	TArray<UMaterial*> Materials;
+	TArray<UMaterialInterface*> Materials;
 	FSkeletalMeshRenderData RenderData;
 	TArray<FClothSectionBinding> ClothSectionBindings;
 	// UStaticMesh와 같은 캐시: 같은 머티리얼 조합의 컴포넌트끼리 섹션 목록 공유
-	TMap<TArray<UMaterial*>, TWeakPtr<const FMeshRenderState>, FMaterialSlotsHash> RenderStates;
+	TMap<TArray<UMaterialInterface*>, TWeakPtr<const FMeshRenderState>, FMaterialSlotsHash> RenderStates;
 };

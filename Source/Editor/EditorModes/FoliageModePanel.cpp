@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <format>
+#include "Editor/EditorUI/EditorStyle.h"
 
 using namespace ModeToolkitUI;
 
@@ -166,7 +167,7 @@ void FFoliageModePanel::DrawToolOptions()
 	if (Tool == Paint || Tool == Single)
 	{
 		ImGui::Dummy(ImVec2(0.0f, 2.0f * S));
-		ImGui::Checkbox("Single Instance Mode:", &Brush.bSingleInstanceMode);
+		EditorStyle::Checkbox("Single Instance Mode:", &Brush.bSingleInstanceMode);
 		ImGui::SameLine();
 		ImGui::BeginDisabled(!Brush.bSingleInstanceMode);
 		constexpr const char* Modes[] = { "All Selected", "Cycle Through", "Random" };
@@ -175,18 +176,18 @@ void FFoliageModePanel::DrawToolOptions()
 		ImGui::EndDisabled();
 	}
 	if (UsesFilters(Tool) || Tool == Select || Tool == Lasso)
-		ImGui::Checkbox("Place in Current Level", &Brush.bPlaceInCurrentLevel);
+		EditorStyle::Checkbox("Place in Current Level", &Brush.bPlaceInCurrentLevel);
 
 	if (UsesFilters(Tool))
 	{
 		SubHeading("Filters");
 		if (ImGui::BeginTable("##Filters", 2))
 		{
-			ImGui::TableNextColumn(); ImGui::Checkbox("Landscape", &Brush.bFilterLandscape);
-			ImGui::TableNextColumn(); ImGui::Checkbox("Static Meshes", &Brush.bFilterStaticMesh);
-			ImGui::TableNextColumn(); ImGui::Checkbox("BSP", &Brush.bFilterBSP);
-			ImGui::TableNextColumn(); ImGui::Checkbox("Foliage", &Brush.bFilterFoliage);
-			ImGui::TableNextColumn(); ImGui::Checkbox("Translucent", &Brush.bFilterTranslucent);
+			ImGui::TableNextColumn(); EditorStyle::Checkbox("Landscape", &Brush.bFilterLandscape);
+			ImGui::TableNextColumn(); EditorStyle::Checkbox("Static Meshes", &Brush.bFilterStaticMesh);
+			ImGui::TableNextColumn(); EditorStyle::Checkbox("BSP", &Brush.bFilterBSP);
+			ImGui::TableNextColumn(); EditorStyle::Checkbox("Foliage", &Brush.bFilterFoliage);
+			ImGui::TableNextColumn(); EditorStyle::Checkbox("Translucent", &Brush.bFilterTranslucent);
 			ImGui::EndTable();
 		}
 	}
@@ -277,7 +278,7 @@ void FFoliageModePanel::DrawFoliageList()
 		if (!EditorIcons::MatchesFilter(Name.c_str(), Search))
 			continue;
 		ImGui::PushID(I);
-		if (ImGui::Checkbox("##Paint", &Type.bPaint))
+		if (EditorStyle::Checkbox("##Paint", &Type.bPaint))
 			FLevelUndoHistory::MarkDirty();
 		ImGui::SetItemTooltip("Include this type when painting");
 		ImGui::SameLine();
@@ -326,9 +327,9 @@ void FFoliageModePanel::DrawFoliageTypeDetails(FFoliageType& Entry)
 	if (SectionHeader("Placement") && BeginRows("##FoliagePlacement"))
 	{
 		Row("Align to Normal");
-		ImGui::Checkbox("##AlignNormal", &Entry.bAlignToNormal);
+		EditorStyle::Checkbox("##AlignNormal", &Entry.bAlignToNormal);
 		Row("Random Yaw");
-		ImGui::Checkbox("##RandomYaw", &Entry.bRandomYaw);
+		EditorStyle::Checkbox("##RandomYaw", &Entry.bRandomYaw);
 		Row("Height Min / Max", "Only place between these heights (cm)");
 		float Height[2] = { Entry.HeightMin, Entry.HeightMax };
 		if (ImGui::DragFloat2("##Height", Height, 10.0f, -262144.0f, 262144.0f, "%.0f"))

@@ -13,6 +13,8 @@ public:
 
 private:
     void BeforeRender() override;
+    // 위쪽 툴바: 오른쪽 끝 Skeleton / Mesh / Animation / Blueprint / Physics 전환 버튼
+    void DrawToolbar();
     void BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2& Size) override;
     // 저장하지 않고 닫으려 할 때: Save and Close / Discard and Close / Cancel
     void DrawUnsavedChangesPrompt();

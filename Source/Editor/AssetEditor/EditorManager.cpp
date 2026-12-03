@@ -212,7 +212,7 @@ void FEditorManager::CreateEditor(const FString& AssetPath)
 
 	if (MaterialFile::IsMaterialPath(AssetPath))
 	{
-		UMaterial* Material = UAssetManager::Get().LoadMaterial(AssetPath);
+		UMaterialInterface* Material = UAssetManager::Get().LoadMaterial(AssetPath);
 		if (!Material)
 		{
 			HTR_LOG(Warning, "Failed to load material: {}", AssetPath);

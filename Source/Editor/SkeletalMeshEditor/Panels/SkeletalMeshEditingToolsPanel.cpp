@@ -252,7 +252,7 @@ void FSkeletalMeshEditingToolsPanel::DrawSkinTools()
 
 	ToolSection("Bone Visualizer");
 	bool bShowBones = Editor.IsBoneVisualizerVisible();
-	if (ImGui::Checkbox("Show Bones", &bShowBones))
+	if (EditorStyle::Checkbox("Show Bones", &bShowBones))
 	{
 		Editor.SetBoneVisualizerVisible(bShowBones);
 	}

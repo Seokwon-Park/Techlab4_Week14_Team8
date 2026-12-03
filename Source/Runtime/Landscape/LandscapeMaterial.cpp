@@ -11,6 +11,7 @@
 #include "Render/Texture2D.h"
 
 #include <format>
+#include "Render/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -112,16 +113,17 @@ bool FLandscapeMaterial::Load(const FLandscapeMaterialDesc& Desc)
 	ConstantBuffer = RenderCommand::CreateConstantBuffer(sizeof(FLandscapeMaterialConstants));
 
 	// 지형 전용 머티리얼. DefaultMaterial의 사본이라 셰이더를 바꾸지 않는 패스(깊이 프리패스, World Normal 뷰 등)는 기본 머티리얼처럼 그린다.
-	RenderMaterial = UMaterial::CreateInstance(UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial"));
-	if (RenderMaterial)
+	UMaterialInstanceDynamic* TerrainInstance = UMaterialInstanceDynamic::Create(UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial"));
+	RenderMaterial = TerrainInstance;
+	if (TerrainInstance)
 	{
 		// 흙·풀은 거의 반사가 없다. Deferred는 Roughness/Metallic, Forward(Phong 등)는 SpecularColor/Shininess를 쓴다.
 		// DefaultMaterial 그대로(스페큘러 1)면 Forward에서 지형이 젖은 것처럼 번쩍인다.
-		RenderMaterial->Roughness = 0.9f;
-		RenderMaterial->Metallic = 0.0f;
-		RenderMaterial->SpecularColor = FVector(0.04f, 0.04f, 0.04f);
-		RenderMaterial->Shininess = 8.0f;
-		RenderMaterial->PassOverride = this;
+		TerrainInstance->SetScalarParameterValue("Roughness", 0.9f);
+		TerrainInstance->SetScalarParameterValue("Metallic", 0.0f);
+		TerrainInstance->SetVectorParameterValue("SpecularColor", FVector4(0.04f, 0.04f, 0.04f, 1.0f));
+		TerrainInstance->SetScalarParameterValue("Shininess", 8.0f);
+		TerrainInstance->PassOverride = this;
 	}
 
 	bLoaded = ConstantBuffer != nullptr && RenderMaterial != nullptr;

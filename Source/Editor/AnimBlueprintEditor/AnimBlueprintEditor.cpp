@@ -374,9 +374,68 @@ void FAnimBlueprintEditor::SelectNode(int32 NodeId)
         if (Node.Id == NodeId)
         {
             SelectedNodeId = NodeId;
+            SelectedVariableName.clear();
             return;
         }
     }
+}
+
+FString FAnimBlueprintEditor::GetPreferredAnimationPath() const
+{
+    const FAnimBlueprintNode* Selected = nullptr;
+    for (const FAnimBlueprintGraph& Graph : BlueprintData.Graphs)
+    {
+        for (const FAnimBlueprintNode& Node : Graph.Nodes)
+        {
+            if (Node.Id == SelectedNodeId)
+            {
+                Selected = &Node;
+            }
+        }
+    }
+
+    if (Selected && Selected->Type == EAnimBlueprintNodeType::SequencePlayer && !Selected->SequencePath.empty())
+    {
+        return Selected->SequencePath;
+    }
+
+    for (const FAnimBlueprintGraph& Graph : BlueprintData.Graphs)
+    {
+        for (const FAnimBlueprintNode& Node : Graph.Nodes)
+        {
+            if (Node.Type == EAnimBlueprintNodeType::SequencePlayer && !Node.SequencePath.empty())
+            {
+                return Node.SequencePath;
+            }
+        }
+    }
+
+    return FString();
+}
+
+void FAnimBlueprintEditor::SelectVariable(const FString& Name)
+{
+    SelectedNodeId = INDEX_NONE;
+    SelectedLinkId = INDEX_NONE;
+    SelectedVariableName = Name;
+    bClearGraphSelectionRequested = true;
+}
+
+void FAnimBlueprintEditor::ShowClassDefaults()
+{
+    SelectVariable(FString());
+}
+
+bool FAnimBlueprintEditor::IsShowingClassDefaults()
+{
+    return SelectedVariableName.empty() && !GetSelectedNode() && !GetSelectedTransition();
+}
+
+bool FAnimBlueprintEditor::ConsumeClearGraphSelection()
+{
+    const bool bRequested = bClearGraphSelectionRequested;
+    bClearGraphSelectionRequested = false;
+    return bRequested;
 }
 
 int32 FAnimBlueprintEditor::AddSequencePlayer(const FAnimBlueprintPosition& Position)
@@ -770,6 +829,10 @@ bool FAnimBlueprintEditor::RenameVariable(const FString& PreviousName, const FSt
         if (Variable.Name == PreviousName)
         {
             Variable.Name = Name;
+            if (SelectedVariableName == PreviousName)
+            {
+                SelectedVariableName = Name;
+            }
 
             for (FAnimBlueprintGraph& Graph : BlueprintData.Graphs)
             {
@@ -810,6 +873,11 @@ bool FAnimBlueprintEditor::RenameVariable(const FString& PreviousName, const FSt
 
 void FAnimBlueprintEditor::RemoveVariable(const FString& Name)
 {
+    if (SelectedVariableName == Name)
+    {
+        SelectedVariableName.clear();
+    }
+
     for (int32 Index = 0; Index < BlueprintData.Variables.Num(); ++Index)
     {
         if (BlueprintData.Variables[Index].Name == Name)
@@ -1069,6 +1137,10 @@ void FAnimBlueprintEditor::SelectLink(int32 LinkId)
 {
     SelectedNodeId = INDEX_NONE;
     SelectedLinkId = LinkId;
+    if (LinkId != INDEX_NONE)
+    {
+        SelectedVariableName.clear();
+    }
 }
 
 FAnimBlueprintTransition* FAnimBlueprintEditor::GetSelectedTransition()

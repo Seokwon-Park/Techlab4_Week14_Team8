@@ -13,6 +13,7 @@
 #include "Input/InputModifiers.h"
 #include "Input/InputSystem.h"
 #include "Input/InputTriggers.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -174,7 +175,7 @@ void FInputAssetEditorTab::DrawActionEditor(UInputAction& Action)
 		InputEditor.NoteEdited();
 	}
 
-	if (ImGui::Checkbox("Consume Input", &Action.bConsumeInput)) InputEditor.NoteEdited();
+	if (EditorStyle::Checkbox("Consume Input", &Action.bConsumeInput)) InputEditor.NoteEdited();
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("Keys mapped to this action are not passed to lower priority mapping contexts.");
 
@@ -405,9 +406,9 @@ bool FInputAssetEditorTab::DrawModifierList(std::vector<std::shared_ptr<FInputMo
 		ImGui::Indent();
 		if (auto* Negate = dynamic_cast<FInputModifierNegate*>(Modifier))
 		{
-			bChanged |= ImGui::Checkbox("X", &Negate->bX); ImGui::SameLine();
-			bChanged |= ImGui::Checkbox("Y", &Negate->bY); ImGui::SameLine();
-			bChanged |= ImGui::Checkbox("Z", &Negate->bZ);
+			bChanged |= EditorStyle::Checkbox("X", &Negate->bX); ImGui::SameLine();
+			bChanged |= EditorStyle::Checkbox("Y", &Negate->bY); ImGui::SameLine();
+			bChanged |= EditorStyle::Checkbox("Z", &Negate->bZ);
 		}
 		else if (auto* Swizzle = dynamic_cast<FInputModifierSwizzleAxis*>(Modifier))
 		{
@@ -422,7 +423,7 @@ bool FInputAssetEditorTab::DrawModifierList(std::vector<std::shared_ptr<FInputMo
 		else if (auto* Scale = dynamic_cast<FInputModifierScale*>(Modifier))
 		{
 			bChanged |= ImGui::DragFloat3("Scalar", Scale->Scalar.V, 0.01f);
-			bChanged |= ImGui::Checkbox("Scale By Delta Time", &Scale->bScaleByDeltaTime);
+			bChanged |= EditorStyle::Checkbox("Scale By Delta Time", &Scale->bScaleByDeltaTime);
 		}
 		else if (auto* DeadZone = dynamic_cast<FInputModifierDeadZone*>(Modifier))
 		{
@@ -477,7 +478,7 @@ bool FInputAssetEditorTab::DrawTriggerList(std::vector<std::shared_ptr<FInputTri
 			if (auto* Hold = dynamic_cast<FInputTriggerHold*>(Trigger))
 			{
 				bChanged |= ImGui::DragFloat("Hold Time", &Hold->HoldTimeThreshold, 0.01f, 0.0f, 10.0f, "%.2f s");
-				bChanged |= ImGui::Checkbox("One Shot", &Hold->bIsOneShot);
+				bChanged |= EditorStyle::Checkbox("One Shot", &Hold->bIsOneShot);
 			}
 		}
 		ImGui::Unindent();

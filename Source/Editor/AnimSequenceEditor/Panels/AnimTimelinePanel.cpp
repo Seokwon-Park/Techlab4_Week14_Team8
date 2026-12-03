@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -740,7 +741,7 @@ void FAnimTimelinePanel::DrawBottomTransportBar(float LeftWidth, float RightWidt
     ImGui::TextDisabled("%s", TotalStr);
 
     ImGui::SameLine(0.0f, Spacing);
-    ImGui::Checkbox("Notifies", &Editor.bPreviewNotifies);
+    EditorStyle::Checkbox("Notifies", &Editor.bPreviewNotifies);
     if (ImGui::IsItemHovered())
     {
         ImGui::SetTooltip("Fire notifies while playing (sounds etc.). Name-based notifies are logged.");

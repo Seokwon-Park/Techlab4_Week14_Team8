@@ -39,7 +39,7 @@ namespace
 
 UPrimitiveComponent::UPrimitiveComponent()
 {
-	//SetMaterial(UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial"));
+	//SetMaterial(UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial"));
 }
 
 UPrimitiveComponent::~UPrimitiveComponent()

@@ -3,6 +3,7 @@
 #include "Components/ParticleSystemComponent.h"
 #include "Render/RenderCommand.h"
 #include "Particles/ParticleModuleRequired.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 FParticleSystemSceneProxy::FParticleSystemSceneProxy(UParticleSystemComponent* InComponent)
 	: FPrimitiveSceneProxy(InComponent)
@@ -93,7 +94,7 @@ FIndexBuffer* FParticleSystemSceneProxy::GetSharedQuadIndexBuffer()
 void FParticleSystemSceneProxy::DrawSpriteEmitter(const FDynamicSpriteEmitterData& Data, int32 EmitterIndex, FRenderQueue& Queue, const FViewContext& View)
 {
 	const FDynamicSpriteEmitterReplayDataBase& Src = Data.Source;
-	UMaterial* Material = static_cast<UMaterial*>(Src.MaterialInterface);
+	UMaterialInterface* Material = static_cast<UMaterialInterface*>(Src.MaterialInterface);
 	const int32 Count = FMath::Min(Src.ActiveParticleCount, static_cast<int32>(MaxParticlesPerEmitter));
 	if (!Material || Count <= 0) return;
 
@@ -189,7 +190,7 @@ void FParticleSystemSceneProxy::DrawMeshEmitter(const FDynamicMeshEmitterData& D
 	TArray<FRenderPacket> IndividualSections;
 	for (const FStaticMeshSection& Section : MeshData.Sections)
 	{
-		UMaterial* Material = Mesh->GetMaterial(Section.MaterialSlotIndex);
+		UMaterialInterface* Material = Mesh->GetMaterial(Section.MaterialSlotIndex);
 		if (!Material || Section.IndexCount == 0) continue;
 
 		// Transparent particles participate individually in the view's back-to-front sort.
@@ -297,14 +298,14 @@ FParticleSystemSceneProxy::FSpriteDrawSlot::~FSpriteDrawSlot()
 	delete TrailMaterial;
 }
 
-UMaterial* FParticleSystemSceneProxy::GetTrailMaterial(FSpriteDrawSlot& Slot, UMaterial* Source)
+UMaterialInterface* FParticleSystemSceneProxy::GetTrailMaterial(FSpriteDrawSlot& Slot, UMaterialInterface* Source)
 {
 	if (Source->PSOType == EPSOType::ParticleTrail_AlphaBlend || Source->PSOType == EPSOType::ParticleTrail_Additive)
 		return Source;   // 이미 띠용 머티리얼
 
 	if (!Slot.TrailMaterial)
 	{
-		Slot.TrailMaterial = UMaterial::CreateInstance(Source);
+		Slot.TrailMaterial = UMaterialInstanceDynamic::Create(Source);
 		if (!Slot.TrailMaterial) return nullptr;
 	}
 	// 에디터에서 텍스처·Additive를 바꾸면 Source가 바뀌므로 매 프레임 따라간다
@@ -318,7 +319,7 @@ UMaterial* FParticleSystemSceneProxy::GetTrailMaterial(FSpriteDrawSlot& Slot, UM
 void FParticleSystemSceneProxy::DrawTrailEmitter(const FDynamicSpriteEmitterDataBase& Data, int32 EmitterIndex, FRenderQueue& Queue, const FViewContext& View)
 {
 	const FDynamicSpriteEmitterReplayDataBase& Src = *Data.GetSourceData();
-	UMaterial* SourceMaterial = static_cast<UMaterial*>(Src.MaterialInterface);
+	UMaterialInterface* SourceMaterial = static_cast<UMaterialInterface*>(Src.MaterialInterface);
 	if (!SourceMaterial) return;
 
 	// 1) 점 만들기 (종류별)
@@ -336,7 +337,7 @@ void FParticleSystemSceneProxy::DrawTrailEmitter(const FDynamicSpriteEmitterData
 
 	// 2) VB 채우기
 	FSpriteDrawSlot& Slot = GetSlot(View.ViewIndex, EmitterIndex);
-	UMaterial* Material = GetTrailMaterial(Slot, SourceMaterial);   // 띠 셰이더를 쓰는 PSO로 바꾼다
+	UMaterialInterface* Material = GetTrailMaterial(Slot, SourceMaterial);   // 띠 셰이더를 쓰는 PSO로 바꾼다
 	if (!Material) return;
 	FIndexBuffer* IndexBuffer = GetSharedQuadIndexBuffer();
 	if (!EnsureVertexCapacity(Slot, TotalQuads, sizeof(FParticleTrailVertex)) || !IndexBuffer) return;

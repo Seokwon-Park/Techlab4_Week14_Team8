@@ -34,7 +34,7 @@ namespace
 UBillboardComponent::UBillboardComponent()
 {
 	QuadMesh = UAssetManager::GetAssetByPath<UStaticMesh>("ParticleQuad");
-	Material = UAssetManager::GetAssetByPath<UMaterial>("BillboardMaterial");
+	Material = UAssetManager::GetAssetByPath<UMaterialInterface>("BillboardMaterial");
 }
 
 // Billboard 컴포넌트의 소멸을 처리한다.
@@ -163,8 +163,8 @@ void UBillboardComponent::Serialize(FStructuredArchive::FRecord Record)
 {
 	Super::Serialize(Record);
 
-	UMaterial* Loaded = Material;
-	UMaterial::SerializeMaterialReference(Record.EnterField("Material"), Loaded);
+	UMaterialInterface* Loaded = Material;
+	UMaterialInterface::SerializeMaterialReference(Record.EnterField("Material"), Loaded);
 
 	// 불러오기에 실패하면(null) 생성자가 넣어 둔 기본 머티리얼을 유지한다
 	if (Record.GetUnderlyingArchive().IsLoading() && Loaded)

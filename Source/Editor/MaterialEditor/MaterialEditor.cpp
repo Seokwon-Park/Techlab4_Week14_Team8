@@ -14,7 +14,7 @@ FMaterialEditor::FMaterialEditor(
 	UEditorEngine& InEditorEngine,
 	FEditorManager& InEditorManager,
 	const FString& InAssetPath,
-	UMaterial& InMaterial
+	UMaterialInterface& InMaterial
 )
 	: FAssetEditor(InEditorEngine, InEditorManager, InAssetPath)
 	, Material(&InMaterial)
@@ -107,8 +107,9 @@ void FMaterialEditor::SetViewportState(uint32 Width, uint32 Height, const FViewp
 void FMaterialEditor::MarkDirty()
 {
 	bDirty = true;
-	if (Material)
-		Material->SyncLegacyStates();
+	// UMaterial이면 렌더 상태를 맞추고 이 머티리얼을 부모로 둔 인스턴스들(씬의 덮어쓰기 포함)에 알린다
+	if (UMaterial* BaseMaterial = Cast<UMaterial>(Material))
+		BaseMaterial->PostEditChangeMaterial();
 	if (MeshComponent)
 		MeshComponent->MarkRenderStateDirty();
 }

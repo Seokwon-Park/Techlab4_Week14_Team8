@@ -23,6 +23,10 @@ public:
 
     const char* GetEditorTypeName() const override { return "AnimBlueprint"; }
 
+    FString GetPreviewMeshAssetPath() const override { return BlueprintData.PreviewMeshPath; }
+    // 고른 Sequence Player의 애니메이션, 없으면 그래프에서 처음 쓰는 애니메이션
+    FString GetPreferredAnimationPath() const override;
+
     FAnimBlueprintGraph* GetCurrentGraph();
     FAnimBlueprintNode* GetSelectedNode();
     FAnimBlueprintGraph* FindGraph(int32 GraphId);
@@ -34,6 +38,15 @@ public:
     void ActivateGraphNode(int32 NodeId);
     bool RenameNode(int32 NodeId, const FString& Name);
     void SelectLink(int32 LinkId);
+
+    // My Blueprint > VARIABLES에서 고른 변수. 그래프 선택과 함께 Details에 무엇을 보일지 정한다.
+    const FString& GetSelectedVariable() const { return SelectedVariableName; }
+    void SelectVariable(const FString& Name);
+    // 툴바 Class Defaults: 그래프·변수 선택을 풀어 Details에 Class Defaults를 보인다
+    void ShowClassDefaults();
+    bool IsShowingClassDefaults();
+    // 그래프 패널이 노드 에디터 선택을 비워야 하면 true (한 번 읽으면 지워진다)
+    bool ConsumeClearGraphSelection();
 
     const FAnimBlueprintData& GetBlueprintData() const { return BlueprintData; }
 
@@ -115,6 +128,8 @@ private:
     int32 CurrentGraphId = INDEX_NONE;
     int32 SelectedNodeId = INDEX_NONE;
     int32 SelectedLinkId = INDEX_NONE;
+    FString SelectedVariableName;
+    bool bClearGraphSelectionRequested = false;
 
     TUniquePtr<UAnimGraphInstance> PreviewInstance;
     TMap<int32, TArray<int32>> PreviewNodeIndices;

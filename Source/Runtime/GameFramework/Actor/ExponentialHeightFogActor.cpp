@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "ExponentialHeightFogActor.h"
 #include "Asset/AssetManager.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 AExponentialHeightFogActor::AExponentialHeightFogActor()
 {
@@ -16,12 +17,12 @@ AExponentialHeightFogActor::AExponentialHeightFogActor()
 	BillboardComponent->SetupAttachment(ExponentialHeightFogComponent);
 	BillboardComponent->SetHiddenInDetails(true);
 
-	UMaterial* Base = UAssetManager::GetAssetByPath<UMaterial>("BillboardMaterial");
+	UMaterialInterface* Base = UAssetManager::GetAssetByPath<UMaterialInterface>("BillboardMaterial");
     UTexture2D* Icon = UAssetManager::Get().LoadTexture("Engine/Icons/Fog.png");
     if (Base && Icon)
     {
-        UMaterial* IconMat = UMaterial::CreateInstance(Base);
-        IconMat->Textures[0] = Icon;                 
+        UMaterialInstanceDynamic* IconMat = UMaterialInstanceDynamic::Create(Base);
+        IconMat->SetTextureParameterValue("BaseColorTexture", Icon);
         BillboardComponent->SetMaterial(0, IconMat);
     }
 }

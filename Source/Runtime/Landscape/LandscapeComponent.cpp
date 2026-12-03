@@ -73,9 +73,9 @@ void ULandscapeComponent::SubmitToRenderQueue(FRenderQueue& RenderQueue, const F
 
 	// [B] Splat 머티리얼이 읽혀 있으면 그것으로, 아니면 기본 머티리얼(흰 지형)로 그린다
 	const FLandscapeMaterial& TerrainMaterial = Terrain->GetTerrainMaterial();
-	UMaterial* Material = TerrainMaterial.IsLoaded() ? TerrainMaterial.GetRenderMaterial() : nullptr;
+	UMaterialInterface* Material = TerrainMaterial.IsLoaded() ? TerrainMaterial.GetRenderMaterial() : nullptr;
 	if (!Material)
-		Material = UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
+		Material = UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial");
 	if (!Material)
 		return;
 

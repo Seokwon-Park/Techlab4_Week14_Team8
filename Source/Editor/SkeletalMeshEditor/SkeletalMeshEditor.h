@@ -19,6 +19,7 @@ public:
 	}
 
 	const char* GetEditorTypeName() const override { return "SkeletalMesh"; }
+	FString GetPreviewMeshAssetPath() const override { return GetAssetPath(); }
 	const FGizmo* GetPreviewGizmo() const override { return !bClothPaintMode && BoneGizmo.GetTarget() ? &BoneGizmo : nullptr; }
 	void OnRenderLine(FLineBatcher& LineBatcher) override;
 

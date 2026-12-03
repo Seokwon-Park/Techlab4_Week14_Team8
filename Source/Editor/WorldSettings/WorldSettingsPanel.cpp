@@ -17,6 +17,7 @@
 #include "Engine/Blueprint.h"
 #include "Core/EngineLog.h"
 #include "UObject/UObjectHash.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -265,7 +266,7 @@ void FWorldSettingsPanel::DrawPhysicsSection()
 		RowLabel("Override World Gravity",
 			"When on, every movement component uses World Gravity Z instead of its own Gravity value.");
 		bool bOverride = World->IsWorldGravityOverridden();
-		if (ImGui::Checkbox("##OverrideWorldGravity", &bOverride))
+		if (EditorStyle::Checkbox("##OverrideWorldGravity", &bOverride))
 			World->SetWorldGravityOverridden(bOverride);
 	}
 	if (bShowGravity || bAll)

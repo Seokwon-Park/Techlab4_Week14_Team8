@@ -115,6 +115,103 @@ namespace
 		return true;
 	}
 
+	// Splat 영역 조각 중 너무 작은 것을 둘레에서 가장 많이 맞닿은 영역으로 바꾼다.
+	// Recast는 영역이 다른 구역끼리 합치지 않는다. 그래서 풀밭 속 1m² 흙 점 같은 조각이 따로 남고,
+	// 윤곽 단순화에서 폴리곤이 못 되고 버려져 NavMesh에 구멍(삼각형)이 생긴다.
+	// MaxSpans 미만 조각만 바꾼다. 타일 테두리(Border)에 닿은 조각은 이웃 타일까지 이어질 수 있어 그대로 둔다.
+	void AbsorbSmallAreaPatches(rcCompactHeightfield& Chf, int MaxSpans, int BorderSize)
+	{
+		const int Width = Chf.width;
+		const int Height = Chf.height;
+		std::vector<int> SpanX(Chf.spanCount);
+		std::vector<int> SpanY(Chf.spanCount);
+		for (int Y = 0; Y < Height; ++Y)
+		{
+			for (int X = 0; X < Width; ++X)
+			{
+				const rcCompactCell& Cell = Chf.cells[X + Y * Width];
+				for (unsigned int Index = Cell.index; Index < Cell.index + Cell.count; ++Index)
+				{
+					SpanX[Index] = X;
+					SpanY[Index] = Y;
+				}
+			}
+		}
+
+		std::vector<unsigned char> Visited(Chf.spanCount, 0);
+		std::vector<int> Patch;
+		std::vector<int> Stack;
+		for (int Start = 0; Start < Chf.spanCount; ++Start)
+		{
+			const unsigned char Area = Chf.areas[Start];
+			if (Visited[Start] || Area == RC_NULL_AREA)
+			{
+				continue;
+			}
+
+			int NeighborCount[RC_WALKABLE_AREA + 1] = {};
+			bool bTouchesBorder = false;
+			Patch.clear();
+			Stack.clear();
+			Stack.push_back(Start);
+			Visited[Start] = 1;
+			while (!Stack.empty())
+			{
+				const int Index = Stack.back();
+				Stack.pop_back();
+				Patch.push_back(Index);
+
+				const int X = SpanX[Index];
+				const int Y = SpanY[Index];
+				if (X <= BorderSize || Y <= BorderSize || X >= Width - 1 - BorderSize || Y >= Height - 1 - BorderSize)
+				{
+					bTouchesBorder = true;
+				}
+
+				const rcCompactSpan& Span = Chf.spans[Index];
+				for (int Dir = 0; Dir < 4; ++Dir)
+				{
+					if (rcGetCon(Span, Dir) == RC_NOT_CONNECTED)
+					{
+						continue;
+					}
+					const int NX = X + rcGetDirOffsetX(Dir);
+					const int NY = Y + rcGetDirOffsetY(Dir);
+					const int Neighbor = static_cast<int>(Chf.cells[NX + NY * Width].index) + rcGetCon(Span, Dir);
+					const unsigned char NeighborArea = Chf.areas[Neighbor];
+					if (NeighborArea == Area)
+					{
+						if (!Visited[Neighbor])
+						{
+							Visited[Neighbor] = 1;
+							Stack.push_back(Neighbor);
+						}
+					}
+					else if (NeighborArea != RC_NULL_AREA)
+					{
+						++NeighborCount[NeighborArea];
+					}
+				}
+			}
+
+			if (bTouchesBorder || static_cast<int>(Patch.size()) >= MaxSpans)
+			{
+				continue;
+			}
+
+			const int* Best = std::max_element(std::begin(NeighborCount), std::end(NeighborCount));
+			if (*Best == 0)
+			{
+				continue; // 다른 걸을 수 있는 영역과 닿지 않은 섬은 그대로 둔다
+			}
+			const unsigned char NewArea = static_cast<unsigned char>(Best - std::begin(NeighborCount));
+			for (const int Index : Patch)
+			{
+				Chf.areas[Index] = NewArea;
+			}
+		}
+	}
+
 	bool BuildNavigationTile(const rcConfig& Config, const TArray<float>& Vertices, const FTileTriangles& Triangles,
 		int TileX, int TileY, FBuiltNavigationTile& Tile)
 	{
@@ -172,8 +269,15 @@ namespace
 			return true;
 		}
 
-		if (!rcErodeWalkableArea(&Context, Config.walkableRadius, *Compact) ||
-			!rcBuildDistanceField(&Context, *Compact) ||
+		if (!rcErodeWalkableArea(&Context, Config.walkableRadius, *Compact))
+		{
+			return Fail("Erosion or Watershed Regions");
+		}
+
+		// 같은 영역끼리면 Recast가 mergeRegionArea 미만 구역을 이웃에 합친다. 영역이 다르면 못 합치므로 여기서 먼저 맞춘다.
+		AbsorbSmallAreaPatches(*Compact, Config.mergeRegionArea, Config.borderSize);
+
+		if (!rcBuildDistanceField(&Context, *Compact) ||
 			!rcBuildRegions(&Context, *Compact, Config.borderSize, Config.minRegionArea, Config.mergeRegionArea))
 		{
 			return Fail("Erosion or Watershed Regions");

@@ -38,6 +38,7 @@ public:
 	}
 
 	const char* GetEditorTypeName() const override { return "PhysicsAsset"; }
+	FString GetPreviewMeshAssetPath() const override { return MeshPath; }
 
 	void OnRenderSceneOverlay(const struct FSceneView& View) override;
 	void OnRenderForegroundOverlay(const struct FSceneView& View) override;
