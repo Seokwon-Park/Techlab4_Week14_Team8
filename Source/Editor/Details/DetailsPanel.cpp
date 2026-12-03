@@ -8,6 +8,8 @@
 #include "imgui_internal.h"
 #include "Editor/HitoriEd/EditorDragDrop.h"
 #include "Editor/HitoriEd/LevelUndoHistory.h"
+#include "Editor/HitoriEd/EditorUndo.h"
+#include "AI/Navigation/NavigationSubsystem.h"
 #include "Editor/HitoriEd/EditorActorUtils.h"
 #include "Editor/EditorUI/ComponentTypeInfo.h"
 #include <algorithm>
@@ -1732,18 +1734,49 @@ namespace
 		return bChanged;
 	}
 
+	USceneComponent* GetNavigationTransformTarget(UObject* Object, const FProperty& Property,
+		const std::optional<FBox>* PendingBounds)
+	{
+		auto* Component = PendingBounds && Property.Name == "Transform" ? Cast<USceneComponent>(Object) : nullptr;
+		const UWorld* World = Component ? Component->GetWorld() : nullptr;
+		return World && World->GetWorldType() == EWorldType::Editor ? Component : nullptr;
+	}
+
+	void AccumulateNavigationBounds(std::optional<FBox>& Pending, const std::optional<FBox>& Bounds)
+	{
+		if (!Bounds)
+		{
+			return;
+		}
+		if (Pending)
+		{
+			Pending->Expand(*Bounds);
+		}
+		else
+		{
+			Pending = Bounds;
+		}
+	}
+
 	// UClass에 등록된 프로퍼티 한 줄. 구조체 멤버 하나가 바뀌어도 객체에는 바깥 프로퍼티(구조체)가 바뀌었다고 알린다.
 	// (UE는 FPropertyChangedEvent에 MemberProperty와 안쪽 Property를 따로 담는다)
-	void DrawProperty(UObject* Object, const FProperty& Property, ImFont* CustomFont)
+	void DrawProperty(UObject* Object, const FProperty& Property, ImFont* CustomFont, std::optional<FBox>* PendingBounds = nullptr)
 	{
+		auto* Target = GetNavigationTransformTarget(Object, Property, PendingBounds);
+		const auto Before = Target ? EditorUndoUtils::GetNavigationBounds(*Target) : std::nullopt;
 		if (DrawPropertyRow(Object, Object, Property, CustomFont))
 		{
 			Object->PostEditChangeProperty(Property);
+			if (Target)
+			{
+				AccumulateNavigationBounds(*PendingBounds, Before);
+				AccumulateNavigationBounds(*PendingBounds, EditorUndoUtils::GetNavigationBounds(*Target));
+			}
 		}
 	}
 
 	// 클래스 계층을 따라 올라가며 각 단계의 프로퍼티를 표시
-	void DrawProperties(UObject* Object, ImFont* CustomFont)
+	void DrawProperties(UObject* Object, ImFont* CustomFont, std::optional<FBox>* PendingBounds = nullptr)
 	{
 		if (!Object)
 		{
@@ -1796,7 +1829,7 @@ namespace
 
 					const bool bReadOnly = Property->HasAnyFlags(CPF_EditConst);
 					if (bReadOnly) ImGui::BeginDisabled();
-					DrawProperty(Object, *Property, CustomFont);
+					DrawProperty(Object, *Property, CustomFont, PendingBounds);
 					if (bReadOnly) ImGui::EndDisabled();
 				}
 			}
@@ -1948,7 +1981,8 @@ namespace
 		}
 	}
 
-	void DrawMultiObjectProperties(const TArray<UObject*>& Objects, ImFont* CustomFont)
+	void DrawMultiObjectProperties(const TArray<UObject*>& Objects, ImFont* CustomFont,
+		std::optional<FBox>* PendingBounds = nullptr)
 	{
 		if (Objects.IsEmpty()) return;
 		UClass* CommonClass = FindCommonBaseClass(Objects);
@@ -1995,6 +2029,8 @@ namespace
 					if (bReadOnly) ImGui::BeginDisabled();
 					if (!bAllEqual) ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, true);
 
+					auto* FirstTarget = GetNavigationTransformTarget(Objects[0], *Property, PendingBounds);
+					const auto Before = FirstTarget ? EditorUndoUtils::GetNavigationBounds(*FirstTarget) : std::nullopt;
 					const bool bChanged = DrawPropertyRow(Objects[0], Objects[0], *Property, CustomFont);
 
 					if (!bAllEqual)
@@ -2007,11 +2043,34 @@ namespace
 
 					if (bChanged)
 					{
+						if (FirstTarget)
+						{
+							AccumulateNavigationBounds(*PendingBounds, Before);
+							for (int32 i = 1; i < Objects.Num(); ++i)
+							{
+								if (auto* Target = GetNavigationTransformTarget(Objects[i], *Property, PendingBounds))
+								{
+									AccumulateNavigationBounds(*PendingBounds, EditorUndoUtils::GetNavigationBounds(*Target));
+								}
+							}
+						}
+
 						Objects[0]->PostEditChangeProperty(*Property);
 						for (int32 i = 1; i < Objects.Num(); ++i)
 						{
 							CopyPropertyValue(*Property, Objects[0], Objects[i]);
 							Objects[i]->PostEditChangeProperty(*Property);
+						}
+
+						if (FirstTarget)
+						{
+							for (UObject* Object : Objects)
+							{
+								if (auto* Target = GetNavigationTransformTarget(Object, *Property, PendingBounds))
+								{
+									AccumulateNavigationBounds(*PendingBounds, EditorUndoUtils::GetNavigationBounds(*Target));
+								}
+							}
 						}
 					}
 				}
@@ -2429,6 +2488,24 @@ void FDetailsPanel::DrawShadowPreview()
 }
 
 
+void FDetailsPanel::FlushNavigationRebuild()
+{
+	if (!PendingNavigationBounds || ImGui::IsAnyItemActive() || ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		return;
+	}
+
+	const FBox Bounds = *PendingNavigationBounds;
+	PendingNavigationBounds.reset();
+	if (World && World->GetWorldType() == EWorldType::Editor)
+	{
+		if (auto* Navigation = World->GetSubsystem<FNavigationSubsystem>())
+		{
+			Navigation->RebuildTilesInBounds(Bounds);
+		}
+	}
+}
+
 void FDetailsPanel::OnRender()
 {
 	ImGui::SetNextWindowSize(ImVec2(400, 200), ImGuiCond_FirstUseEver);
@@ -2473,11 +2550,12 @@ void FDetailsPanel::OnRender()
 					ImGui::SeparatorText(std::format("Component Properties ({})", CommonRootClass->Name).c_str());
 				else
 					ImGui::SeparatorText("Component Properties");
-				DrawMultiObjectProperties(RootObjects, CustomFont);
+				DrawMultiObjectProperties(RootObjects, CustomFont, &PendingNavigationBounds);
 				ImGui::PopID();
 			}
 
 			GPropertyFilter = nullptr;
+			FlushNavigationRebuild();
 			FLevelUndoHistory::NotePanelInteraction();
 			ImGui::End();
 			return;
@@ -2521,7 +2599,7 @@ void FDetailsPanel::OnRender()
 		{
 			ImGui::PushID(TargetComponent);
 			ImGui::SeparatorText("Component Properties");
-			DrawProperties(TargetComponent, CustomFont);
+			DrawProperties(TargetComponent, CustomFont, &PendingNavigationBounds);
 			if (auto* Component = Cast<USkinnedMeshComponent>(TargetComponent))
 			{
 				ImGui::TextUnformatted("Skeletal Mesh");
@@ -2568,6 +2646,7 @@ void FDetailsPanel::OnRender()
 	}
 	// 프로퍼티 값, 이름, 에셋 슬롯, 부모 바꾸기 등 이 패널의 편집은 모두 여기서 잡는다.
 	// 실제로 바뀌었는지는 실행 취소 기록이 확정할 때 월드를 비교해 가린다.
+	FlushNavigationRebuild();
 	FLevelUndoHistory::NotePanelInteraction();
 	ImGui::End();
 }
