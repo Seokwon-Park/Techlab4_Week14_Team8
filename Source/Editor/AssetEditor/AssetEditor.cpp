@@ -102,6 +102,23 @@ void FAssetEditor::Close()
 	}
 }
 
+bool FAssetEditor::ConfirmClose()
+{
+	if (bCloseConfirmed || !IsDirty())
+	{
+		return true;
+	}
+
+	EditorManager.PromptSaveBeforeClose(*this);
+	return false;
+}
+
+void FAssetEditor::CloseWithoutPrompt()
+{
+	bCloseConfirmed = true;
+	Close();
+}
+
 void FAssetEditor::Shutdown()
 {
 	if (bShutdown)

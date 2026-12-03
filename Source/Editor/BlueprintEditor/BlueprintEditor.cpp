@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "Editor/BlueprintEditor/BlueprintEditor.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 #include "Editor/BlueprintEditor/BlueprintEditorTab.h"
 
 #include <algorithm>
@@ -144,8 +145,7 @@ bool FBlueprintEditor::Save()
 	if (!FBlueprint::SaveBlueprint(File, BlueprintClass->Super, Defaults, Error, ComponentTemplate ? nullptr : &Graphs))
 	{
 		HTR_LOG(Error, "Blueprint: failed to save {} ({})", GetAssetPath(), Error);
-		const std::wstring Message = FPaths::FromUtf8("Failed to save blueprint.\n" + Error).wstring();
-		MessageBoxW(GetActiveWindow(), Message.c_str(), L"Save Blueprint", MB_OK | MB_ICONERROR);
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Blueprint", "Failed to save blueprint.\n" + Error);
 		return false;
 	}
 
@@ -155,20 +155,6 @@ bool FBlueprintEditor::Save()
 	FLevelUndoHistory::MarkDirty();
 	HTR_LOG(Info, "Blueprint saved: {}", GetAssetPath());
 	return true;
-}
-
-bool FBlueprintEditor::ConfirmClose()
-{
-	if (!bDirty)
-		return true;
-
-	const std::wstring Message = FPaths::FromUtf8("Save changes to " + BlueprintClass->Name + " before closing?").wstring();
-	const int Result = MessageBoxW(GetActiveWindow(), Message.c_str(), L"Blueprint", MB_YESNOCANCEL | MB_ICONQUESTION);
-	if (Result == IDCANCEL)
-		return false;
-	if (Result == IDYES)
-		return Save();
-	return true;   // 저장하지 않고 닫는다
 }
 
 void FBlueprintEditor::DeleteComponent(UActorComponent* Component)

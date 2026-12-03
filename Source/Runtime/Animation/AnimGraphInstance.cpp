@@ -3,6 +3,7 @@
 #include "AnimNode_SequencePlayer.h"
 #include "AnimNode_BlendSpacePlayer.h"
 #include "AnimNode_TwoWayBlend.h"
+#include "AnimNode_AimOffset.h"
 #include "AnimSequence.h"
 #include "AnimSequenceFile.h"
 #include "BlendSpace1D.h"
@@ -10,6 +11,7 @@
 #include "Asset/AssetUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include <cmath>
 #include <atomic>
 
@@ -67,6 +69,10 @@ void UAnimGraphInstance::ClearGraph()
 	for (UBlendSpace1D* BlendSpace : OwnedBlendSpaces)
 		delete BlendSpace;
 	OwnedBlendSpaces.Empty();
+
+	for (UAimOffsetBlendSpace* AimOffset : OwnedAimOffsets)
+		delete AimOffset;
+	OwnedAimOffsets.Empty();
 
 	// 시퀀스 소멸자가 소유한 Notify 객체도 지운다
 	for (UAnimSequence* Sequence : OwnedSequences)
@@ -137,6 +143,44 @@ UBlendSpace1D* UAnimGraphInstance::LoadBlendSpace(const FString& Path)
 	return BlendSpace;
 }
 
+UAimOffsetBlendSpace* UAnimGraphInstance::LoadAimOffset(const FString& Path)
+{
+	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
+	UAimOffsetBlendSpace* AimOffset = NewObject<UAimOffsetBlendSpace>(this);
+
+	FString Error;
+	if (!BlendSpaceFile::Read(std::filesystem::path(FilePath.empty() ? Path : FilePath), *AimOffset, Error))
+	{
+		HTR_LOG(Error, "[AnimGraph] Aim Offset load failed: {} ({})", Path, Error);
+		delete AimOffset;
+		return nullptr;
+	}
+
+	// LoadBlendSpace와 같이 시퀀스를 이 인스턴스 것으로 바꾼다 (NotifyState가 상태를 가질 수 있다).
+	bool bLoaded = true;
+	for (int32 Index = 0; Index < AimOffset->GetSampleData().Num(); ++Index)
+	{
+		const UAnimSequence* Shared = AimOffset->GetSampleData()[Index].Animation;
+		bLoaded &= AimOffset->SetSampleAnimation(Index, LoadSequence(Shared->GetAssetPath()));
+	}
+	if (const UAnimSequence* Shared = AimOffset->GetBasePoseOverride())
+	{
+		AimOffset->SetBasePose(LoadSequence(Shared->GetAssetPath()));
+		bLoaded &= AimOffset->GetBasePoseOverride() != nullptr;
+	}
+	AimOffset->SetPreviewBasePose(nullptr);   // 에디터 미리보기에서만 쓴다
+
+	if (!bLoaded)
+	{
+		HTR_LOG(Warning, "[AnimGraph] Failed to create per-instance Aim Offset samples: {}", Path);
+		delete AimOffset;
+		return nullptr;
+	}
+
+	OwnedAimOffsets.Add(AimOffset);
+	return AimOffset;
+}
+
 bool UAnimGraphInstance::OwnsSequence(const UAnimSequence* Sequence) const
 {
 	return Sequence && OwnedSequences.Find(const_cast<UAnimSequence*>(Sequence)) != -1;
@@ -188,6 +232,26 @@ int32 UAnimGraphInstance::AddTwoWayBlend(int32 NodeA, int32 NodeB, const FString
 
 	if (!AlphaVariable.empty())
 		Bindings.Add({ Index, EBindingTarget::TwoWayBlendAlpha, AlphaVariable });
+	return Index;
+}
+
+int32 UAnimGraphInstance::AddAimOffset(int32 BaseNode, UAimOffsetBlendSpace* AimOffset, const FString& YawVariable,
+	const FString& PitchVariable, const FString& AlphaVariable)
+{
+	if (!IsValidNode(BaseNode) || !AimOffset)
+		return INDEX_NONE;
+
+	auto Node = std::make_unique<FAnimNode_AimOffset>();
+	Node->BasePose.SetLinkNode(Nodes[BaseNode].get());
+	Node->BlendSpace = AimOffset;
+	const int32 Index = AddNode(std::move(Node));
+
+	if (!YawVariable.empty())
+		Bindings.Add({ Index, EBindingTarget::AimOffsetYaw, YawVariable });
+	if (!PitchVariable.empty())
+		Bindings.Add({ Index, EBindingTarget::AimOffsetPitch, PitchVariable });
+	if (!AlphaVariable.empty())
+		Bindings.Add({ Index, EBindingTarget::AimOffsetAlpha, AlphaVariable });
 	return Index;
 }
 
@@ -431,6 +495,15 @@ void UAnimGraphInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 		if (const ACharacter* Character = Cast<ACharacter>(Pawn))
 			SetBool(IsFallingVariable, Character->IsFalling());
+
+		if (const APlayerController* Controller = Pawn->GetController())
+		{
+			// 보는 방향을 캐릭터 기준으로 옮긴 뒤 각도를 잰다. FRotator의 Pitch 부호(이 엔진은 아래가 +)에 기대지 않는다.
+			const FVector View = Controller->ControlRotation.Quaternion().GetForwardVector();
+			const FVector Aim = Pawn->GetActorRotation().Quaternion().UnitInverse().RotateVector(View);
+			SetFloat(AimYawVariable, FMath::RadiansToDegrees(std::atan2(Aim.Y, Aim.X)));
+			SetFloat(AimPitchVariable, FMath::RadiansToDegrees(std::atan2(Aim.Z, std::sqrt(Aim.X * Aim.X + Aim.Y * Aim.Y))));
+		}
 	}
 
 	for (const FVariableBinding& Binding : Bindings)
@@ -445,6 +518,18 @@ void UAnimGraphInstance::NativeUpdateAnimation(float DeltaSeconds)
 		case EBindingTarget::TwoWayBlendAlpha:
 			if (auto* Blend = GetNode<FAnimNode_TwoWayBlend>(Binding.NodeIndex))
 				Blend->Alpha = Value;
+			break;
+		case EBindingTarget::AimOffsetYaw:
+			if (auto* AimOffset = GetNode<FAnimNode_AimOffset>(Binding.NodeIndex))
+				AimOffset->X = Value;
+			break;
+		case EBindingTarget::AimOffsetPitch:
+			if (auto* AimOffset = GetNode<FAnimNode_AimOffset>(Binding.NodeIndex))
+				AimOffset->Y = Value;
+			break;
+		case EBindingTarget::AimOffsetAlpha:
+			if (auto* AimOffset = GetNode<FAnimNode_AimOffset>(Binding.NodeIndex))
+				AimOffset->Alpha = Value;
 			break;
 		}
 	}

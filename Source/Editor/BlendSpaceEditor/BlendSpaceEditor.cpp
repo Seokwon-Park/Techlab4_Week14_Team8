@@ -80,6 +80,20 @@ bool FBlendSpaceEditor::Save()
         return false;
     }
 
+    bDirty = false;
     Message = "BlendSpace saved.";
     return true;
+}
+
+void FBlendSpaceEditor::DiscardChanges()
+{
+    // 캐시된 객체를 레벨과 공유하므로 저장하지 않은 편집을 남기지 않는다
+    const FString FilePath = FAssetUtils::ResolveAssetFilePath(GetAssetPath());
+    FString Error;
+    if (!BlendSpace || !BlendSpaceFile::Read(FilePath.empty() ? GetAssetPath() : FilePath, *BlendSpace, Error))
+    {
+        HTR_LOG(Warning, "Failed to revert BlendSpace: {} ({})", GetAssetPath(), Error);
+        return;
+    }
+    bDirty = false;
 }

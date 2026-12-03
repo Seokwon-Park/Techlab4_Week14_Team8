@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "Editor/HitoriEd/EditorFileUtils.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 
 #include "Core/EngineLog.h"
 #include <commdlg.h>
@@ -8,6 +9,7 @@
 #include "Engine/Level.h"
 #include "Landscape/Landscape.h"
 #include "Editor/Asset/FbxImporter/FbxImporter.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
  
 FString FEditorFileUtils::CurrentScenePath = "";
 
@@ -31,14 +33,33 @@ void FEditorFileUtils::ImportFbx(EFbxImportMode Mode)
 
 	// 파일 선택의 UTF-16 경로를 Importer가 받는 UTF-8로 변환한다.
 	const auto Utf8 = std::filesystem::path(FilePath).generic_u8string();
-	FFbxImportResult Result;
-	FString Error;
-	if (!FFbxImporter::ImportToAssets(FString(Utf8.begin(), Utf8.end()), Mode, Result, Error))
+	auto Import = [Source = FString(Utf8.begin(), Utf8.end()), Mode](const FString& SkeletonPath)
 	{
-		HTR_LOG(Error, "FBX Import failed: {}", Error);
-		MessageBoxW(Dialog.hwndOwner, L"FBX를 가져오지 못했습니다. Output Log에서 오류를 확인하세요.", L"FBX Import", MB_OK | MB_ICONERROR);
+		FFbxImportResult Result;
+		FString Error;
+		if (!FFbxImporter::ImportToAssets(Source, Mode, Result, Error, SkeletonPath))
+		{
+			HTR_LOG(Error, "FBX Import failed: {}", Error);
+			EditorDialogs::ShowMessage(EEditorDialogType::Error, "FBX Import", Error);
+		}
+		// 성공·skip·경고는 Importer가 기록하므로 여기서 다시 출력하지 않는다.
+	};
+
+	// 이미 있는 스켈레톤을 고르면 그 스켈레톤의 애니메이션을 새 메시가 함께 쓴다 (Unreal 임포트 창의 Skeleton 항목)
+	const TArray<FString> Skeletons = Mode == EFbxImportMode::Skeletal ? SkeletonAssetUtils::FindSkeletonPaths() : TArray<FString>();
+	if (Skeletons.IsEmpty())
+	{
+		Import(FString());
+		return;
 	}
-	// 성공·skip·경고는 Importer가 기록하므로 여기서 다시 출력하지 않는다.
+	TArray<FString> Choices;
+	Choices.Add("Automatic (keep current or create new)");
+	Choices.Append(Skeletons);
+	EditorDialogs::ShowChoice("Import Skeletal Mesh", "Skeleton to use. Meshes that share a skeleton share its animations.",
+		Choices, "Import", [Import, Skeletons](int32 Choice)
+		{
+			Import(Choice > 0 ? Skeletons[Choice - 1] : FString());
+		});
 }
 
 bool FEditorFileUtils::NewScene(UWorld* World)
@@ -57,10 +78,12 @@ bool FEditorFileUtils::NewScene(UWorld* World)
 
 // [B] Landscape 모드에서 고친 지형 높이를 각 지형의 HeightmapPath 파일에 쓴다.
 // 높이는 .scene에 들어가지 않고 하이트맵 파일에 있으므로, 씬을 저장할 때 같이 써야 다음에 열 때 남아 있다.
-static void SaveModifiedTerrains(UWorld* World)
+// 하나라도 쓰지 못하면 false. 고친 표시가 남아 저장하지 않은 레벨로 보인다.
+static bool SaveModifiedTerrains(UWorld* World)
 {
 	if (!World || !World->GetPersistentLevel())
-		return;
+		return true;
+	bool bAllSaved = true;
 	for (AActor* Actor : World->GetPersistentLevel()->GetActors())
 	{
 		ALandscape* Terrain = Cast<ALandscape>(Actor);
@@ -70,15 +93,18 @@ static void SaveModifiedTerrains(UWorld* World)
 		if (!Terrain->SaveHeightmapIfModified(Error))
 		{
 			HTR_LOG(Error, "Failed to save heightmap of {}: {}", Terrain->GetName(), Error);
-			MessageBoxW(GetActiveWindow(), L"지형 하이트맵을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
+			EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Failed", "Failed to save the landscape heightmap. See Output Log.");
+			bAllSaved = false;
 		}
 		// Landscape Paint로 칠한 SplatMap
 		if (!Terrain->SaveSplatMapIfModified(Error))
 		{
 			HTR_LOG(Error, "Failed to save splat map of {}: {}", Terrain->GetName(), Error);
-			MessageBoxW(GetActiveWindow(), L"지형 SplatMap을 저장하지 못했습니다.\nOutput Log를 확인하세요.", L"저장 실패", MB_OK | MB_ICONERROR);
+			EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Failed", "Failed to save the landscape splat map. See Output Log.");
+			bAllSaved = false;
 		}
 	}
+	return bAllSaved;
 }
 
 bool FEditorFileUtils::SaveScene(UWorld* World)
@@ -95,18 +121,12 @@ bool FEditorFileUtils::SaveScene(UWorld* World)
 	{
 		HTR_LOG(Error, "Failed to save scene: {}", CurrentScenePath);
 
-		MessageBoxW(
-			GetActiveWindow(),
-			L"씬을 저장하지 못했습니다.\n경로와 쓰기 권한을 확인하세요.",
-			L"저장 실패",
-			MB_OK | MB_ICONERROR
-		);
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Failed",
+			"Failed to save the level. Check the path and write permission.");
 		return false;
 	}
 	HTR_LOG(Info, "Save Scene : {}", CurrentScenePath);
-	SaveModifiedTerrains(World);
-
-	return true;
+	return SaveModifiedTerrains(World);
 }
 
 bool FEditorFileUtils::SaveSceneAs(UWorld* World)
@@ -125,12 +145,8 @@ bool FEditorFileUtils::SaveSceneAs(UWorld* World)
 	{
 		HTR_LOG(Error, "Failed to save scene: {}", FilePath);
 
-		MessageBoxW(
-			GetActiveWindow(),
-			L"씬을 저장하지 못했습니다.\n경로와 쓰기 권한을 확인하세요.",
-			L"저장 실패",
-			MB_OK | MB_ICONERROR
-		);
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Failed",
+			"Failed to save the level. Check the path and write permission.");
 
 		return false;
 	}
@@ -138,9 +154,7 @@ bool FEditorFileUtils::SaveSceneAs(UWorld* World)
 	CurrentScenePath = FilePath;
 
 	HTR_LOG(Info, "Save Scene As : {}", CurrentScenePath);
-	SaveModifiedTerrains(World);
-
-	return true;
+	return SaveModifiedTerrains(World);
 }
 
 bool FEditorFileUtils::LoadScene(UWorld* World)

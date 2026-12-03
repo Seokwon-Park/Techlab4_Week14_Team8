@@ -31,9 +31,6 @@ public:
 
 	void OnRender(bool bPassthruCentralNode = false);
 
-	// 닫을 수 있는 탭마다 ConfirmClose(저장할지 묻기)를 부른다. 하나라도 취소하면 false.
-	bool ConfirmCloseAllTabs();
-
 private:
 	void DrawTabs();
 

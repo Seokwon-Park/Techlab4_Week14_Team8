@@ -98,6 +98,8 @@ public:
 
 protected:
 	bool InitializePreview();                // Mesh 검증, 프리뷰 씬 생성, 컴포넌트·본 목록·포커스
+	// 이미 만든 프리뷰 씬에 메시를 띄운다. 다른 메시가 있으면 바꾼다. 그릴 수 없는 메시면 그대로 두고 false
+	bool ShowPreviewMesh(USkeletalMesh* InMesh);
 	void ShutdownResources() override;       // 선택·컴포넌트·Mesh 정리 후 FAssetEditor::ShutdownResources
 
 	virtual void TickBeforeWorld(float DeltaTime) {}

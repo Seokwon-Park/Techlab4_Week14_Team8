@@ -29,9 +29,8 @@ public:
 	void Tick(float DeltaTime) override;
 	void OnRenderPreview() override {}
 	bool IsDirty() const override { return bDirty; }
-	bool ConfirmClose() override;
 
-	bool Save();
+	bool Save() override;
 	// 디스크 내용으로 되돌린다
 	void Revert();
 

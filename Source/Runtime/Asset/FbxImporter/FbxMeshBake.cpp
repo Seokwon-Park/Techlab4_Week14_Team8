@@ -7,13 +7,15 @@
 #include <algorithm>
 #include <Windows.h>
 #include "Core/Misc/Guid.h"
+#include "Core/Misc/Paths.h"
 
 namespace
 {
 	constexpr uint32 Magic = 0x58424648; // HFBX, little endian
 	// 장면 전체의 축 변환으로 Bone Local 축과 Bind 행렬 표현이 달라져 기존 출력은 다시 굽는다.
+	constexpr uint32 SkeletonPathVersion = 8;
 	constexpr uint32 ClothBindingsVersion = 7;
-	constexpr uint32 Version = ClothBindingsVersion;
+	constexpr uint32 Version = SkeletonPathVersion;
 	constexpr uint32 SceneAxisConversionVersion = 6;
 	constexpr uint32 QuaternionBoneRotationVersion = 5;
 	constexpr uint32 EulerBoneRotationVersion = 4; // 본 회전을 FRotator로 저장한 마지막 버전. 그대로 읽어 변환한다
@@ -205,6 +207,10 @@ namespace
 			{
 				return false;
 			}
+			if (FileVersion >= SkeletonPathVersion && !In.String(D.SkeletalMesh.SkeletonPath))
+			{
+				return false;
+			}
 			D.SkeletalMesh.SourcePath = D.Source.Path;
 		}
 		return In.Remaining == 0;
@@ -251,6 +257,18 @@ bool FFbxMeshBake::IsBakedPath(const FString& Path)
 	return End == ".fbx.bin";
 }
 
+bool FFbxMeshBake::IsSkeletalMeshFile(const FString& FilePath)
+{
+	if (!IsBakedPath(FilePath))
+	{
+		return false;
+	}
+	std::ifstream File(FPaths::FromUtf8(FilePath), std::ios::binary);
+	uint32 Header[3] = {};   // Magic, Version, Kind
+	return File.read(reinterpret_cast<char*>(Header), sizeof(Header))
+		&& Header[0] == Magic && Header[2] == static_cast<uint32>(EFbxMeshKind::Skeletal);
+}
+
 bool FFbxMeshBake::Read(const FString& Path, FFbxBakedMesh& OutData, FString& OutError)
 {
 	OutData = {};
@@ -259,7 +277,7 @@ bool FFbxMeshBake::Read(const FString& Path, FFbxBakedMesh& OutData, FString& Ou
 	FFbxBakedMesh D;
 	uint32 M = 0, V = 0;
 	if (!In.Pod(M) || M != Magic || !In.Pod(V)) { OutError = "FBX binary: invalid header: " + Path; return false; }
-	if (V != Version && V != SceneAxisConversionVersion	&& V != QuaternionBoneRotationVersion && V != EulerBoneRotationVersion)
+	if (V != Version && V != ClothBindingsVersion && V != SceneAxisConversionVersion	&& V != QuaternionBoneRotationVersion && V != EulerBoneRotationVersion)
 	{
 		OutError = "FBX binary: unsupported version " + std::to_string(V) + " (expected " + std::to_string(Version) + "); reimport the source FBX: " + Path;
 		return false;
@@ -308,6 +326,7 @@ bool FFbxMeshBake::Write(const FString& Path, const FFbxBakedMesh& D, FString& O
 			Out.String(B.Name); Out.Pod(B.ParentIndex); Out.Pod(B.LocalBindPose.Location); Out.Pod(B.LocalBindPose.Rotation); Out.Pod(B.LocalBindPose.Scale); Out.Pod(B.InverseBindPose.M);
 		}
 		Out.WriteClothBindings(D.SkeletalMesh.ClothSectionBindings);
+		Out.String(D.SkeletalMesh.SkeletonPath);
 	}
 	Out.Stream.flush();
 	Out.Stream.close();

@@ -8,6 +8,7 @@
 
 class UAnimSequence;
 class UBlendSpace1D;
+class UAimOffsetBlendSpace;
 
 enum class EAnimGraphCompare : uint8
 {
@@ -44,6 +45,11 @@ public:
 	// 매 프레임 자동으로 채우는 변수: 소유 Character가 공중이면 true (UE IsFalling, 절벽에서 떨어질 때도 켜진다)
 	static constexpr const char* IsFallingVariable = "IsFalling";
 
+	// 매 프레임 자동으로 채우는 변수: 캐릭터 정면에서 컨트롤러가 보는 방향까지의 각도 (도, 오른쪽 +, 위 +). Aim Offset 입력용.
+	// PlayerController가 빙의한 Pawn만 채운다. 그 밖에는 손대지 않으므로 AI나 Lua가 SetFloat으로 넣으면 된다.
+	static constexpr const char* AimYawVariable = "AimYaw";
+	static constexpr const char* AimPitchVariable = "AimPitch";
+
 	virtual ~UAnimGraphInstance() override;
 
 	// 노드/상태/변수/콜백/소유 에셋을 전부 지운다. 바인드 포즈로 돌아간다.
@@ -56,6 +62,7 @@ public:
 	UAnimSequence* LoadSequence(const FString& Path);
 	UBlendSpace1D* CreateBlendSpace();
 	UBlendSpace1D* LoadBlendSpace(const FString& Path);
+	UAimOffsetBlendSpace* LoadAimOffset(const FString& Path);
 	bool OwnsSequence(const UAnimSequence* Sequence) const;
 	bool OwnsBlendSpace(const UBlendSpace1D* BlendSpace) const;
 
@@ -63,6 +70,9 @@ public:
 	int32 AddSequencePlayer(UAnimSequence* Sequence, bool bLooping, float PlayRate = 1.0f);
 	int32 AddBlendSpacePlayer(UBlendSpace1D* BlendSpace, const FString& XVariable, float PlayRate = 1.0f);
 	int32 AddTwoWayBlend(int32 NodeA, int32 NodeB, const FString& AlphaVariable);
+	// BaseNode의 포즈 위에 조준을 더한다 (UE AimOffset Player). 변수 이름이 비면 노드의 상수 값을 쓴다.
+	int32 AddAimOffset(int32 BaseNode, UAimOffsetBlendSpace* AimOffset, const FString& YawVariable, const FString& PitchVariable,
+		const FString& AlphaVariable = FString());
 	int32 AddStateMachine();
 
 	bool IsValidNode(int32 NodeIndex) const { return NodeIndex >= 0 && NodeIndex < Nodes.Num(); }
@@ -123,7 +133,7 @@ protected:
 	virtual void HandleNamedNotify(const FName& NotifyName) override;
 
 private:
-	enum class EBindingTarget : uint8 { BlendSpaceX, TwoWayBlendAlpha };
+	enum class EBindingTarget : uint8 { BlendSpaceX, TwoWayBlendAlpha, AimOffsetYaw, AimOffsetPitch, AimOffsetAlpha };
 
 	// 매 프레임 변수 값을 노드 입력에 써 넣는다
 	struct FVariableBinding
@@ -156,6 +166,7 @@ private:
 
 	TArray<UAnimSequence*> OwnedSequences;
 	TArray<UBlendSpace1D*> OwnedBlendSpaces;
+	TArray<UAimOffsetBlendSpace*> OwnedAimOffsets;
 
 	uint32 Generation = 0;
 };

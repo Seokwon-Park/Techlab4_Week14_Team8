@@ -20,6 +20,24 @@ TUniquePtr<IEditorTab> FPhysicalMaterialEditor::CreateTab()
 	return MakeUnique<FPhysicalMaterialEditorTab>(*this);
 }
 
+bool FPhysicalMaterialEditor::InitializeResources()
+{
+	FString Error;
+	return Material && PhysicalMaterialFile::SaveToBytes(*Material, SavedBytes, Error);
+}
+
+void FPhysicalMaterialEditor::DiscardChanges()
+{
+	// 캐시된 객체를 게임과 공유하므로 저장하지 않은 편집을 남기지 않는다
+	FString Error;
+	if (!PhysicalMaterialFile::LoadFromBytes(SavedBytes, *Material, Error))
+	{
+		HTR_LOG(Warning, "Failed to revert physical material '{}': {}", GetAssetPath(), Error);
+		return;
+	}
+	bDirty = false;
+}
+
 bool FPhysicalMaterialEditor::Save()
 {
 	if (!Material)
@@ -34,6 +52,7 @@ bool FPhysicalMaterialEditor::Save()
 	}
 
 	bDirty = false;
+	PhysicalMaterialFile::SaveToBytes(*Material, SavedBytes, Error);
 	HTR_LOG(Info, "Saved physical material: {}", GetAssetPath());
 	return true;
 }

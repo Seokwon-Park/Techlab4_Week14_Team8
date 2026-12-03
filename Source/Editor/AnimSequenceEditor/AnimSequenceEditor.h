@@ -53,18 +53,13 @@ public:
     bool HasUnsavedRootMotionChanges() const;
 
     // .anim.bin(v3)에 덮어쓴다. 임시 파일에 먼저 써서 실패해도 원본이 깨지지 않는다.
-    bool Save();
+    bool Save() override;
     // 파일에서 다시 읽어 저장하지 않은 편집을 버린다. 이 시퀀스는 AssetManager 캐시를 공유하므로
     // 버리지 않고 닫으면 편집 내용이 메모리에 남아 런타임에도 보인다.
     bool RevertToSaved();
     const FString& GetSaveMessage() const { return SaveMessage; }
 
-    // 저장 안 한 변경이 있으면 닫기를 미루고 확인 창을 띄운다
-    bool ConfirmClose() override;
-    bool IsUnsavedPromptRequested() const { return bUnsavedPromptRequested; }
-    void ClearUnsavedPromptRequest() { bUnsavedPromptRequested = false; }
-    // 확인 창의 선택 결과로 닫는다 (다시 묻지 않는다)
-    void CloseWithoutPrompt();
+    void DiscardChanges() override { RevertToSaved(); }
 
     // ---- 실행 취소 (Notify/트랙 편집) ----
     // 매 프레임 끝에 부른다. 조작 중(드래그, 입력 중)이 아니고 편집이 있었으면 이전 상태를 Undo 스택에 넣는다.
@@ -120,8 +115,6 @@ private:
     FRootMotionSettings SavedRootMotionSettings;
 
     FString SaveMessage;
-    bool  bUnsavedPromptRequested = false;
-    bool  bCloseConfirmed = false;
 
     // ---- 미리보기 Notify ----
     // 진행 중인 NotifyState는 포인터 대신 Guid로 기억한다. 재생 중에 Notify를 편집/삭제해도

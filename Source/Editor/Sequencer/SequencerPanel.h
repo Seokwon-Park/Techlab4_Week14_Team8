@@ -36,6 +36,11 @@ public:
 	// 에디터 월드에서 Camera Cut 카메라를 뷰포트에 태우는 방법 (EditorEngine이 넣어 준다)
 	void SetPilotCameraHandler(std::function<void(UCameraComponent*)> Handler) { PilotCamera = std::move(Handler); }
 
+	// 마지막으로 저장(또는 열기·새로 만들기)한 뒤 시퀀스가 바뀌었는가
+	bool HasUnsavedChanges() const;
+	bool SaveSequence();
+	FString GetSequencePath() const { return AssetPath; }
+
 private:
 	enum class ERowType : uint8 { Binding, Track, Channel };
 	struct FRow
@@ -60,7 +65,6 @@ private:
 
 	void BuildRows(TArray<FRow>& OutRows) const;
 	void NewSequence();
-	void SaveSequence();
 	void LoadSequence();
 	void PlaceSequenceActor();
 	void AddActorBinding(AActor& Actor);
@@ -95,6 +99,7 @@ private:
 	int32 SecondsToDisplayFrame(float Seconds) const;
 
 	ULevelSequence* Sequence = nullptr;
+	FString SavedText;                   // 저장된 상태의 JSON. 지금 상태와 비교해 변경을 판단한다
 	ULevelSequencePlayer* Player = nullptr;
 	UWorld* World = nullptr;
 	bool bWorldIsEditor = true;

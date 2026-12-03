@@ -144,11 +144,11 @@ void FUIEditor::OnRenderPreview()
 	RenderCommand::EndRenderPass();
 }
 
-void FUIEditor::Save()
+bool FUIEditor::Save()
 {
 	if (!Root || FilePath.empty())
 	{
-		return;
+		return false;
 	}
 
 	FWidgetAssetData Asset;
@@ -158,11 +158,12 @@ void FUIEditor::Save()
 	if (!FWidgetSerializer::SaveAsset(Asset, FilePath))
 	{
 		HTR_LOG(Error, "Cannot save widget asset: {}", FilePath);
-		return;
+		return false;
 	}
 
 	FWidgetAssetCache::Invalidate(FilePath);   // 다음 CreateWidget이 새 파일을 읽는다
 	bDirty = false;
+	return true;
 }
 
 void FUIEditor::SetParentClassName(const FString& Name)

@@ -472,6 +472,11 @@ int32 FAnimBlueprintEditor::AddPoseNode(EAnimBlueprintNodeType Type, const FAnim
         Node.Name = "State Machine";
         break;
 
+    case EAnimBlueprintNodeType::AimOffset:
+        Node.Name = "Aim Offset";
+        Node.InputPosePinId = BlueprintData.AllocateId();
+        break;
+
     case EAnimBlueprintNodeType::TwoWayBlend:
         Node.Name = "Two Way Blend";
         Node.InputPosePinId = BlueprintData.AllocateId();
@@ -564,6 +569,7 @@ bool FAnimBlueprintEditor::ResolvePoseConnection(int32 FirstPinId, int32 SecondP
 
     if (TargetNode->Type != EAnimBlueprintNodeType::OutputPose 
         && TargetNode->Type != EAnimBlueprintNodeType::StateResult 
+        && TargetNode->Type != EAnimBlueprintNodeType::AimOffset
         && TargetNode->Type != EAnimBlueprintNodeType::TwoWayBlend)
     {
         return false;
@@ -633,7 +639,8 @@ bool FAnimBlueprintEditor::CanRemoveNode(int32 NodeId)
         {
             return Node.Type == EAnimBlueprintNodeType::SequencePlayer 
                 || Node.Type == EAnimBlueprintNodeType::BlendSpacePlayer 
-                || Node.Type == EAnimBlueprintNodeType::TwoWayBlend 
+                || Node.Type == EAnimBlueprintNodeType::AimOffset
+                || Node.Type == EAnimBlueprintNodeType::TwoWayBlend
                 || Node.Type == EAnimBlueprintNodeType::StateMachine 
                 || Node.Type == EAnimBlueprintNodeType::State || Node.Type == EAnimBlueprintNodeType::AnyState;
         }
@@ -846,9 +853,12 @@ bool FAnimBlueprintEditor::RenameVariable(const FString& PreviousName, const FSt
 
                 for (FAnimBlueprintNode& Node : Graph.Nodes)
                 {
-                    if (Node.FloatInput.Variable == PreviousName)
+                    for (FAnimBlueprintFloatInput* Input : { &Node.FloatInput, &Node.PitchInput, &Node.AlphaInput })
                     {
-                        Node.FloatInput.Variable = Name;
+                        if (Input->Variable == PreviousName)
+                        {
+                            Input->Variable = Name;
+                        }
                     }
 
                     for (FAnimBlueprintStateEvent* Event : { &Node.OnEnter, &Node.OnExit })
@@ -900,10 +910,13 @@ void FAnimBlueprintEditor::RemoveVariable(const FString& Name)
 
         for (FAnimBlueprintNode& Node : Graph.Nodes)
         {
-            if (Node.FloatInput.Variable == Name)
+            for (FAnimBlueprintFloatInput* Input : { &Node.FloatInput, &Node.PitchInput, &Node.AlphaInput })
             {
-                Node.FloatInput.Variable.clear();
-                Node.FloatInput.bUseVariable = false;
+                if (Input->Variable == Name)
+                {
+                    Input->Variable.clear();
+                    Input->bUseVariable = false;
+                }
             }
 
             for (FAnimBlueprintStateEvent* Event : { &Node.OnEnter, &Node.OnExit })
@@ -1077,7 +1090,7 @@ void FAnimBlueprintEditor::ActivateGraphNode(int32 NodeId)
     const FString* Path = nullptr;
     if (Node->Type == EAnimBlueprintNodeType::SequencePlayer)
         Path = &Node->SequencePath;
-    else if (Node->Type == EAnimBlueprintNodeType::BlendSpacePlayer)
+    else if (Node->Type == EAnimBlueprintNodeType::BlendSpacePlayer || Node->Type == EAnimBlueprintNodeType::AimOffset)
         Path = &Node->BlendSpacePath;
 
     if (!Path)
@@ -1429,36 +1442,4 @@ bool FAnimBlueprintEditor::Save()
     AnimBlueprintFile::ToJson(BlueprintData, SavedSnapshot, Error);
     SaveMessage = "AnimBlueprint saved.";
     return true;
-}
-
-void FAnimBlueprintEditor::Close()
-{
-    if (IsCloseRequested())
-    {
-        return;
-    }
-
-    if (HasUnsavedChanges())
-    {
-        const int Choice = MessageBoxW(GetActiveWindow(), L"Save changes to this Animation Blueprint before closing?", L"Unsaved Animation Blueprint", MB_YESNOCANCEL | MB_ICONQUESTION);
-
-        if (Choice == IDCANCEL || (Choice == IDYES && !Save()))
-        {
-            return;
-        }
-    }
-
-    FAssetEditor::Close();
-}
-
-void FAnimBlueprintEditor::HandleTabClose(IEditorTab& Tab)
-{
-    Close();
-
-    // The tab container removes a tab before delivering its close callback.
-    if (!IsCloseRequested())
-    {
-        EditorManager.AddEditorTab(&Tab);
-        EditorManager.ActivateEditorTab(&Tab);
-    }
 }

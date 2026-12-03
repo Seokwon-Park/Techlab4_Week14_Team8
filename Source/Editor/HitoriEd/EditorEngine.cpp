@@ -1,6 +1,8 @@
 #include "EnginePCH.h"
 
 #include "Editor/HitoriEd/EditorEngine.h"
+#include "Editor/EditorUI/EditorDialogs.h"
+#include "Core/CoreGlobals.h"
 #include "Editor/HitoriEd/Editor.h"
 #include "Editor/ProjectBrowser/ProjectThumbnail.h"
 #include "Engine/Viewport.h"
@@ -184,6 +186,9 @@ bool UEditorEngine::InitEditor()
 // 에디터 탭 관리자와 레벨 에디터 탭을 만들고 메뉴 동작과 출력 로그를 연결한다.
 void UEditorEngine::InitLevelEditorTab()
 {
+	// 창 닫기(X 버튼, Alt+F4, 작업 표시줄)는 바로 끝내지 않고 요청으로 받아 저장 여부를 묻는다 (Tick).
+	MainWindow->SetQuitOnClose(false);
+
 	EditorManager = MakeUnique<FEditorManager>(*this);
 	LevelEditorTab = &EditorManager->GetLevelEditorTab();
 
@@ -652,15 +657,21 @@ void UEditorEngine::InitCommands()
 // 입력·창 메시지는 FEngineLoop가 먼저 처리하고 Present는 호출 직후에 한다.
 void UEditorEngine::Tick(const float DeltaTime)
 {
+	// 메인 창 닫기 요청 처리
+	if (MainWindow->ConsumeCloseRequest())
+		RequestCloseEditor([] { RequestEngineExit("main window closed"); });
 	// PIE 창 닫기 요청 처리
 	if (PIEWindow && PIEWindow->ConsumeCloseRequest())
 		RequestEndPlayMap();
 	// 에디터 단축키 (UE와 같은 키: Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Alt+S, Alt+P, Pause).
 	// Stop(Esc)은 PIE 입력 처리에서 따로 받으므로 여기서 빼서 두 번 실행되지 않게 한다.
-	EditorCommandUI::ProcessShortcuts({ &NewScene, &OpenSceneCommand, &Play, &Simulate, &Pause, &Resume });
+	// 확인 창이 떠 있으면 뒤의 레벨이 바뀌지 않도록 단축키를 받지 않는다.
+	const bool bDialogOpen = EditorDialogs::IsOpen() || PendingEditorClose;
+	if (!bDialogOpen)
+		EditorCommandUI::ProcessShortcuts({ &NewScene, &OpenSceneCommand, &Play, &Simulate, &Pause, &Resume });
 	// 에셋 에디터 탭도 Ctrl+Z, Ctrl+S를 쓰므로 레벨 에디터 탭에 포커스가 있을 때만 레벨을 저장하고 되돌린다.
 	{
-		if (IsLevelEditorFocused())
+		if (!bDialogOpen && IsLevelEditorFocused())
 			EditorCommandUI::ProcessShortcuts({ &Save, &SaveAs, &UndoCommand, &RedoCommand, &CopyCommand, &PasteCommand, &DuplicateCommand, &ToggleNavigationCommand });
 	}
 
@@ -675,11 +686,11 @@ void UEditorEngine::Tick(const float DeltaTime)
 	Packager.Tick();
 	FStatOverlay::Tick(DeltaTime);
 
-	if (!ImGui::GetIO().WantTextInput && FInputSystem::IsKeyPressed(EKeyCode::Delete))
+	if (!bDialogOpen && !ImGui::GetIO().WantTextInput && FInputSystem::IsKeyPressed(EKeyCode::Delete))
 		DeleteSelectedActors();
 
 	// F: 선택한 액터로 카메라를 옮긴다. 우클릭 비행 중이거나 수식키를 누르고 있으면 다른 조작이므로 넘긴다.
-	if (!ImGui::GetIO().WantTextInput && IsLevelEditorFocused() &&
+	if (!bDialogOpen && !ImGui::GetIO().WantTextInput && IsLevelEditorFocused() &&
 		FInputSystem::IsKeyPressed(EKeyCode::F) && !FInputSystem::IsMouseDown(EMouseButton::Right) &&
 		!ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyAlt && !ImGui::GetIO().KeyShift)
 		FocusSelection();
@@ -970,7 +981,86 @@ void UEditorEngine::Tick(const float DeltaTime)
 	// 프로파일러 반영
 	FStatRegistry::EndFrame();
 
+	// 이번 프레임의 편집까지 확정된 뒤에 저장할 것이 있는지 본다.
+	TickCloseRequest();
 	EditorManager->LateTick();
+}
+
+bool UEditorEngine::IsSceneDirty() const
+{
+	if (UndoHistory.IsDirty())
+		return true;
+	ULevel* Level = EditorWorld ? EditorWorld->GetPersistentLevel() : nullptr;
+	if (!Level)
+		return false;
+	for (AActor* Actor : Level->GetActors())
+	{
+		const ALandscape* Terrain = Cast<ALandscape>(Actor);
+		if (Terrain && (Terrain->AreHeightsModified() || Terrain->IsSplatModified()))
+			return true;
+	}
+	return false;
+}
+
+void UEditorEngine::RequestCloseEditor(std::function<void()> OnProceed)
+{
+	// 최소화된 채 작업 표시줄에서 닫으면 확인 창이 보이지 않으므로 창을 먼저 되살린다.
+	const HWND Handle = MainWindow->GetHandle();
+	if (IsIconic(Handle))
+		ShowWindow(Handle, SW_RESTORE);
+	SetForegroundWindow(Handle);
+
+	// 이미 묻고 있으면 그 창의 답을 기다린다.
+	if (PendingEditorClose || EditorDialogs::IsOpen())
+		return;
+
+	// PIE 중에는 레벨을 저장할 수 없고 마우스도 게임이 잡고 있다. UE처럼 플레이를 먼저 끝낸다.
+	bPlaySessionRequested = false;
+	if (PlayWorld)
+		RequestEndPlayMap();
+
+	// 입력 중이던 칸은 여기서 끝내고, 패널이 그 값을 반영해 변경으로 표시할 때까지 몇 프레임 기다린 뒤 묻는다.
+	ImGui::ClearActiveID();
+	PendingEditorClose = std::move(OnProceed);
+	PendingEditorCloseFrames = 3;
+}
+
+void UEditorEngine::TickCloseRequest()
+{
+	if (!PendingEditorClose || --PendingEditorCloseFrames > 0)
+		return;
+	// 드래그가 끝나야 편집이 기록된다. 마우스가 눌린 채로 남는 경우를 대비해 무한정 기다리지는 않는다.
+	constexpr int32 MaxWaitFrames = 120;
+	if (PendingEditorCloseFrames > -MaxWaitFrames && (PlayWorld || ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+		return;
+
+	std::function<void()> OnProceed = std::move(PendingEditorClose);
+	PendingEditorClose = nullptr;
+	EditorManager->PromptSaveAll(std::move(OnProceed));
+}
+
+void UEditorEngine::CollectUnsavedLevelItems(TArray<FUnsavedAssetItem>& OutItems)
+{
+	if (IsSceneDirty())
+	{
+		const std::filesystem::path ScenePath(FEditorFileUtils::CurrentScenePath);
+		FUnsavedAssetItem Item;
+		Item.Name = ScenePath.empty() ? FString("Untitled") : FPaths::ToUtf8(ScenePath.filename());
+		Item.TypeName = "Level";
+		Item.Path = FPaths::ToUtf8(ScenePath);
+		Item.Save = [this] { return SaveLevel(); };
+		OutItems.Add(std::move(Item));
+	}
+
+	if (SequencerPanel && SequencerPanel->HasUnsavedChanges())
+	{
+		FUnsavedAssetItem Item;
+		Item.Path = SequencerPanel->GetSequencePath();
+		Item.Name = FPaths::ToUtf8(FPaths::FromUtf8(Item.Path).filename());
+		Item.TypeName = "LevelSequence";
+		Item.Save = [this] { return SequencerPanel->SaveSequence(); };
+		OutItems.Add(std::move(Item));
+	}
 }
 
 
@@ -1520,6 +1610,9 @@ void UEditorEngine::OnSceneOpened()
 {
 	ResetSceneSelection();
 	LevelUndo.Reset(EditorWorld);
+	// 앞 씬의 편집 기록이 남으면 방금 연 씬이 변경된 것으로 보인다.
+	UndoHistory.Clear();
+	UndoHistory.MarkSaved();
 	LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;
 
 	LevelEditorTab->OnLevelLoaded.Broadcast(FEditorFileUtils::CurrentScenePath);
@@ -1920,18 +2013,25 @@ void UEditorEngine::ApplyLevelSnapshot(const TArray<uint8>& Snapshot)
 // 공통 파일 유틸리티로 현재 씬을 저장한다.
 void UEditorEngine::SaveCurrentScene()
 {
+	SaveLevel();
+}
+
+bool UEditorEngine::SaveLevel()
+{
 	if (IsPlaying())
 	{
 		HTR_LOG(Warning, "Cannot save during PIE. Stop the play session first.");
-		return;
+		return false;
 	}
+	const bool bSaved = FEditorFileUtils::SaveScene(EditorWorld);
 	// 처음 저장하면 경로가 생기지만 같은 씬이므로 실행 취소 기록은 그대로 둔다.
-	if (FEditorFileUtils::SaveScene(EditorWorld))
-	{
-		LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;
-		UndoHistory.MarkSaved();
-		CaptureProjectThumbnail(false);
-	}
+	// 지형 파일만 실패해도 씬 경로는 이미 정해졌으므로 성공 여부와 상관없이 맞춘다.
+	LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;
+	if (!bSaved)
+		return false;
+	UndoHistory.MarkSaved();
+	CaptureProjectThumbnail(false);
+	return true;
 }
 
 void UEditorEngine::CaptureProjectThumbnail(bool bReport)
@@ -1967,9 +2067,10 @@ void UEditorEngine::SaveSceneAs()
 		return;
 	}
 	// 다른 이름으로 저장해도 같은 씬이므로 실행 취소 기록은 그대로 둔다.
-	if (FEditorFileUtils::SaveSceneAs(EditorWorld))
+	const bool bSaved = FEditorFileUtils::SaveSceneAs(EditorWorld);
+	LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;
+	if (bSaved)
 	{
-		LevelUndoScenePath = FEditorFileUtils::CurrentScenePath;
 		UndoHistory.MarkSaved();
 		CaptureProjectThumbnail(false);
 	}
