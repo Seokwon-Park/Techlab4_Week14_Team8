@@ -368,6 +368,7 @@ private:
 	FName GizmoDragActorName = NAME_None;
 	FName GizmoDragComponentName = NAME_None;
 	FTransform GizmoDragStartTransform;
+	std::optional<FBox> GizmoDragStartNavigationBounds;
 	// 메뉴와 단축키는 요청만 남기고, 패널을 다 그린 뒤 TickLevelUndo가 처리한다.
 	// UI를 그리는 도중에 월드를 지우면 뒤에 그릴 패널이 지워진 액터를 읽기 때문이다. -1 Undo, 1 Redo.
 	int32 PendingLevelHistoryStep = 0;
