@@ -35,7 +35,7 @@ public:
 	void Activate();
 
 	// Editor를 종료합니다.
-	virtual void Close();
+	void Close();
 
 	// Editor를 정리합니다.
 	void Shutdown();
@@ -62,8 +62,20 @@ public:
 	// 저장하지 않은 변경이 있는지. 탭 이름에 *가 붙는다.
 	virtual bool IsDirty() const { return false; }
 
-	// 닫아도 되면 true. false면 닫기를 미루고, 파생 에디터가 확인 UI를 띄운 뒤 다시 Close를 부른다.
-	virtual bool ConfirmClose() { return true; }
+	// 에셋을 파일에 저장한다. 실패하거나 취소하면 false (저장 확인 창이 닫히지 않고 남는다).
+	// IsDirty를 재정의한 에디터는 이 함수도 재정의해야 한다.
+	virtual bool Save() { return false; }
+
+	// 저장하지 않고 닫을 때 편집을 되돌린다. 레벨이나 게임과 같은 에셋 객체를 바로 고치는 에디터가 재정의한다.
+	virtual void DiscardChanges() {}
+
+	// 저장 확인 창을 띄우기 직전에 부른다. 저장할 수 없는 상태(시뮬레이션 등)를 끝내는 자리다.
+	virtual void OnPromptSave() {}
+
+	// 닫아도 되면 true. 저장하지 않은 변경이 있으면 저장 확인 창을 띄우고 false를 돌려준다.
+	// 창에서 저장 또는 저장 안 함을 고르면 CloseWithoutPrompt로 닫힌다.
+	bool ConfirmClose();
+	void CloseWithoutPrompt();
 
 protected:
 	void SetAssetPath(const FString& InAssetPath);
@@ -91,6 +103,7 @@ private:
 	bool bInitialized = false;
 	bool bShutdown = false;
 	bool bCloseRequested = false;
+	bool bCloseConfirmed = false;
 };
 
 // 에셋 에디터 미리보기 뷰포트의 클라이언트. 미리보기 씬을 그리고 그 위에 에디터가 주는 선과 기즈모를 올린다.

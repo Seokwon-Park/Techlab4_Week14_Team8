@@ -3,7 +3,9 @@
 #include "Core/Misc/Paths.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceFile.h"
+#include "Animation/Skeleton.h"
 #include "Asset/AssetManager.h"
+#include "Asset/AssetUtils.h"
 
 #include <algorithm>
 #include <array>
@@ -1404,6 +1406,51 @@ namespace
 		}
 	};
 
+	// 임포트한 본을 담을 스켈레톤을 정한다. 디스크와 캐시는 바꾸지 않고 저장할 내용만 OutSkeleton에 만든다.
+	bool PrepareSkeleton(const FString& RequestedPath, const FString& PreviousPath, const std::filesystem::path& MeshPath,
+		const TArray<FBoneInfo>& Bones, USkeleton& OutSkeleton, FString& OutError)
+	{
+		const FString OwnPath = FAssetUtils::GetAssetKey(SkeletonFile::GetDefaultPath(Utf8Path(MeshPath)));
+		const FString Stored = RequestedPath.empty() ? PreviousPath : RequestedPath;
+		const FString Found = SkeletonFile::Resolve(Stored, Utf8Path(MeshPath), Utf8Path(MeshPath));
+		if (Found.empty() && !RequestedPath.empty())
+		{
+			OutError = "FBX: skeleton not found: " + RequestedPath;
+			return false;
+		}
+		OutSkeleton.SetAssetPath(Found.empty() ? OwnPath : Found);
+
+		TArray<FSkeletonBone> Existing;
+		if (!Found.empty())
+		{
+			// 열려 있는 에디터의 저장하지 않은 편집도 잃지 않도록 캐시의 내용에서 시작한다
+			const USkeleton* Loaded = UAssetManager::LoadSkeleton(Found);
+			if (!Loaded)
+			{
+				OutError = "FBX: cannot load skeleton: " + Found;
+				return false;
+			}
+			Existing = Loaded->GetBones();
+			if (!OutSkeleton.SetBones(Existing, OutError)) return false;
+		}
+
+		FString Reason;
+		if (OutSkeleton.MergeBones(Bones, Reason)) return true;
+		if (OutSkeleton.GetAssetPath() != OwnPath)
+		{
+			OutError = "FBX: bones do not match the skeleton " + Found + ": " + Reason;
+			return false;
+		}
+
+		// 이 메시 전용 스켈레톤이면 바뀐 계층으로 다시 만들고, 이름이 같은 본의 설정만 이어받는다
+		if (!OutSkeleton.SetBones({}, OutError) || !OutSkeleton.MergeBones(Bones, OutError)) return false;
+		for (const FSkeletonBone& Bone : Existing)
+		{
+			OutSkeleton.SetBoneTranslationRetargetingMode(OutSkeleton.FindBoneIndex(Bone.Name), Bone.TranslationRetargetingMode, false);
+		}
+		return true;
+	}
+
 	bool RegisterImported(const TArray<FString>& Paths, bool bChanged, TArray<FString>& Warnings, FString& Error)
 	{
 		for (const auto& Path : Paths)
@@ -1425,7 +1472,8 @@ namespace
 	}
 }
 
-bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbxImportResult& OutResult, FString& OutError)
+bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbxImportResult& OutResult, FString& OutError,
+	const FString& SkeletonPath)
 {
 	OutResult = {};
 	OutError.clear();
@@ -1471,7 +1519,10 @@ bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbx
 		FFbxBakedMesh Previous;
 		FString ReadError;
 		const bool bReadPrevious = FFbxMeshBake::Read(Utf8Path(Primary), Previous, ReadError);
-		if (!bTestAnimationImport && bReadPrevious && SameSource(Source, Previous.Source)
+		const FString RequestedSkeleton = Mode == EFbxImportMode::Skeletal ? FAssetUtils::GetAssetKey(SkeletonPath) : FString();
+		const bool bSkeletonUnchanged = RequestedSkeleton.empty()
+			|| RequestedSkeleton == SkeletonFile::Resolve(Previous.SkeletalMesh.SkeletonPath, Utf8Path(SkeletalPath), Utf8Path(SkeletalPath));
+		if (!bTestAnimationImport && bReadPrevious && bSkeletonUnchanged && SameSource(Source, Previous.Source)
 			&& Previous.Kind == (Mode == EFbxImportMode::Static ? EFbxMeshKind::Static : EFbxMeshKind::Skeletal))
 		{
 			bool Complete = Mode != EFbxImportMode::Static || Previous.Source.Outputs == static_cast<uint32>(EFbxMeshKind::Static);
@@ -1545,10 +1596,16 @@ bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbx
 		if (!Importer.ReadMeshData(Warnings, OutError)) { OutResult.Warnings.Append(Warnings); return false; }
 		OutResult.Warnings.Append(Warnings);
 		TArray<FFbxBakedMesh> Outputs;
+		std::unique_ptr<USkeleton> Skeleton;
 		if (Mode == EFbxImportMode::Skeletal)
 		{
 			if (!Importer.ReadSkeletonData(Warnings, OutError)) { OutResult.Warnings.Append(Warnings); return false; }
 			OutResult.Warnings.Append(Warnings);
+			Skeleton.reset(NewObject<USkeleton>());
+			if (!PrepareSkeleton(RequestedSkeleton, Previous.SkeletalMesh.SkeletonPath, SkeletalPath, Importer.GetBones(), *Skeleton, OutError)) return false;
+			const auto SkeletonTemp = Staged.Folder / "skeleton.tmp";
+			if (!SkeletonFile::Write(SkeletonTemp, *Skeleton, OutError)) return false;
+			Staged.Files.Add({ SkeletonTemp, PathOf(FAssetUtils::ResolveAssetFilePath(Skeleton->GetAssetPath())) });
 			Source.Outputs |= FFbxSourceInfo::AnimationChecked;
 			// 스택이 없으면 TArray가 비어 있고, 있으면 ImportAnimations가 모든 스택을 시퀀스로 만든다.
 			// 애니메이션 임포트가 실패해도 메시는 저장할 수 있어야 하므로 경고만 남기고 계속한다.
@@ -1581,6 +1638,8 @@ bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbx
 				const auto Target = Folder / File;
 				const auto Temp = Staged.Folder / ("animation_" + std::to_string(SequenceIndex) + ".tmp");
 				Sequence.SetPreviewMeshPath(Utf8Path(SkeletalPath)); // 애님 시퀀스 뷰어가 이 메시로 미리보기한다
+				Sequence.SetSkeletonPath(Skeleton->GetAssetPath());
+				Sequence.SetRetargetSource(Importer.GetBones());
 
 				// 재임포트: 기존 파일의 루트 모션 설정을 이어받는다 (Unreal도 재임포트 때 에셋 설정을 유지한다)
 				if (std::filesystem::exists(Target))
@@ -1637,6 +1696,7 @@ bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbx
 			FFbxBakedMesh Skeletal;
 			Skeletal.Kind = EFbxMeshKind::Skeletal;
 			if (!Importer.BuildSkeletalMesh(Skeletal.SkeletalMesh, Warnings, OutError)) { OutResult.Warnings.Append(Warnings); return false; }
+			Skeletal.SkeletalMesh.SkeletonPath = Skeleton->GetAssetPath();
 			// 정점 대응이 유지된 경우의 기존 Cloth 바인딩 보존
 			if (bReadPrevious && Previous.Kind == EFbxMeshKind::Skeletal
 				&& !Previous.SkeletalMesh.ClothSectionBindings.IsEmpty())
@@ -1717,6 +1777,16 @@ bool FFbxImporter::ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbx
 		}
 		if (Source.Size != std::filesystem::file_size(SourcePath) || Source.ModifiedTime != std::filesystem::last_write_time(SourcePath).time_since_epoch().count()) { OutError = "FBX: source changed during Import; retry"; return false; }
 		if (!Staged.Commit(OutError)) return false;
+		if (Skeleton)
+		{
+			// 이미 로드된 스켈레톤은 저장한 내용으로 바꾸고, 새로 생겼으면 기다리던 에셋에 연결한다
+			if (USkeleton* Loaded = UAssetManager::LoadSkeleton(Skeleton->GetAssetPath()))
+			{
+				Loaded->SetBones(Skeleton->GetBones(), OutError);
+				Loaded->SetDirty(false);
+			}
+			UAssetManager::RelinkSkeletons();
+		}
 		OutResult.Paths = std::move(Paths);
 		if (Source.Outputs & FFbxSourceInfo::AnimationOutput)
 		{

@@ -72,11 +72,6 @@ bool FStaticMeshEditor::InitializeResources()
 	return true;
 }
 
-TUniquePtr<IEditorTab> FStaticMeshEditor::CreateTab()
-{
-	return MakeUnique<FStaticMeshEditorTab>(*this);
-}
-
 void FStaticMeshEditor::FocusMesh()
 {
 	if (!ViewportClient)
@@ -229,6 +224,13 @@ namespace
 	}
 }
 
+TUniquePtr<IEditorTab> FStaticMeshEditor::CreateTab()
+{
+	// 저장하지 않고 닫을 때 돌아갈 상태
+	SerializeBodySetupBytes(Mesh->GetBodySetup(), SavedCollision);
+	return MakeUnique<FStaticMeshEditorTab>(*this);
+}
+
 void FStaticMeshEditor::PushCollisionUndo()
 {
 	if (!Mesh) return;
@@ -348,6 +350,17 @@ void FStaticMeshEditor::ClearCollision()
 	bDirty = true;
 }
 
+void FStaticMeshEditor::DiscardChanges()
+{
+	// 레벨의 메시와 같은 BodySetup을 고치므로 저장하지 않은 편집을 남기지 않는다
+	if (!Mesh || !DeserializeBodySetupBytes(Mesh->GetBodySetup(), SavedCollision))
+	{
+		HTR_LOG(Warning, "Failed to revert collision: {}", GetAssetPath());
+		return;
+	}
+	bDirty = false;
+}
+
 bool FStaticMeshEditor::SaveBodySetup()
 {
 	if (!Mesh) return false;
@@ -358,6 +371,7 @@ bool FStaticMeshEditor::SaveBodySetup()
 		return false;
 	}
 	bDirty = false;
+	SerializeBodySetupBytes(Mesh->GetBodySetup(), SavedCollision);
 	HTR_LOG(Info, "Saved collision .bodysetup: {}", Mesh->GetBodySetupFilePath());
 	return true;
 }

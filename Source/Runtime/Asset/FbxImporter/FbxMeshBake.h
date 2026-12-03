@@ -31,6 +31,8 @@ class FFbxMeshBake
 {
 public:
 	static bool IsBakedPath(const FString& Path);
+	// 파일 앞부분만 읽어 스켈레탈 메시인지 본다
+	static bool IsSkeletalMeshFile(const FString& FilePath);
 	static bool Read(const FString& Path, FFbxBakedMesh& OutData, FString& OutError);
 	static bool Write(const FString& Path, const FFbxBakedMesh& Data, FString& OutError);
 	static bool WriteAtomically(const FString& Path, const FFbxBakedMesh& Data, FString& OutError);

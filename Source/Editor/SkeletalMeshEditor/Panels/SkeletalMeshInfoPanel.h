@@ -12,5 +12,15 @@ protected:
 	void DrawContent() override;
 
 private:
+	// 연결된 스켈레톤과 교체 목록
+	void DrawSkeleton(class USkeletalMesh& Mesh);
+
+	struct FSkeletonChoice
+	{
+		FString Path;
+		FString Reason;   // 비어 있으면 고를 수 있다
+	};
+	TArray<FSkeletonChoice> SkeletonChoices;   // 콤보를 열 때마다 다시 훑는다
+	FString SkeletonMessage;
 	char SearchBuffer[128] = {};
 };

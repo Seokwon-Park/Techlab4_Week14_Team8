@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "PhysicsAssetEditor.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 #include "Physics/PhysicsLock.h"
 #include "Core/Misc/Paths.h"
 #include "PhysicsAssetEditorTab.h"
@@ -160,31 +161,6 @@ bool FPhysicsAssetEditor::Save()
 	}
 	bDirty = false;
 	HTR_LOG(Info, "Saved physics asset: {}", FilePath);
-	return true;
-}
-
-bool FPhysicsAssetEditor::ConfirmClose()
-{
-	// RevertFromDisk가 바디 배열을 바꾸기 전에 인스턴스와 짝이 끊기지 않게 먼저 멈춘다
-	StopSimulation();
-	if (!bDirty)
-	{
-		return true;
-	}
-
-	const int Result = MessageBoxW(GetActiveWindow(), L"Save changes to this physics asset?",
-		L"Physics Asset", MB_YESNOCANCEL | MB_ICONQUESTION);
-	if (Result == IDCANCEL)
-	{
-		return false;
-	}
-	if (Result == IDYES)
-	{
-		return Save();
-	}
-
-	// 메시와 공유하는 객체라 저장 안 한 편집이 남으면 레벨 시뮬레이션에 그대로 쓰인다
-	RevertFromDisk();
 	return true;
 }
 
@@ -482,11 +458,11 @@ void FPhysicsAssetEditor::RegenerateAllBodies(bool bConfirm)
 		return;
 	}
 
-	const int Result = !bConfirm ? IDOK : MessageBoxW(GetActiveWindow(),
-		L"Delete all bodies and constraints and generate them again?\nShape, constraint and collision edits will be lost.",
-		L"Physics Asset", MB_OKCANCEL | MB_ICONWARNING);
-	if (Result != IDOK)
+	if (bConfirm)
 	{
+		EditorDialogs::ShowConfirm(EEditorDialogType::Warning, "Physics Asset",
+			"Delete all bodies and constraints and generate them again?\nShape, constraint and collision edits will be lost.",
+			"Regenerate", [this] { RegenerateAllBodies(false); });
 		return;
 	}
 

@@ -1,5 +1,9 @@
 #include "EnginePCH.h"
 #include "Editor/SkeletalMeshEditor/SkeletalMeshEditor.h"
+#include "Animation/Skeleton.h"
+#include "Core/Misc/Paths.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 #include "SkeletalMeshEditorTab.h"
 #include "Editor/AssetEditor/EditorManager.h"
 #include "Asset/AssetUtils.h"
@@ -415,6 +419,40 @@ void FSkeletalMeshEditor::OnRenderLine(FLineBatcher& LineBatcher)
 void FSkeletalMeshEditor::OpenPhysicsAssetEditor()
 {
 	EditorManager.OpenPhysicsAssetEditor(GetAssetPath(), Mesh);
+}
+
+bool FSkeletalMeshEditor::IsDirty() const
+{
+	const USkeleton* Skeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
+	return Skeleton && Skeleton->IsDirty();
+}
+
+bool FSkeletalMeshEditor::Save()
+{
+	USkeleton* Skeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		return false;
+	}
+
+	FString Error;
+	if (!SkeletonAssetUtils::SaveSkeleton(*Skeleton, Error))
+	{
+		HTR_LOG(Error, "{}", Error);
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Skeleton", Error);
+		return false;
+	}
+	return true;
+}
+
+void FSkeletalMeshEditor::DiscardChanges()
+{
+	USkeleton* Skeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
+	FString Error;
+	if (Skeleton && !SkeletonAssetUtils::RevertSkeleton(*Skeleton, Error))
+	{
+		HTR_LOG(Warning, "Failed to revert skeleton: {}", Error);
+	}
 }
 
 void FSkeletalMeshEditor::OpenAnimationAsset(const FString& InAssetPath)

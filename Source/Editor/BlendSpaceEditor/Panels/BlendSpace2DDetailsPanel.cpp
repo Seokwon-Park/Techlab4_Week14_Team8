@@ -7,6 +7,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/BlendSpace2D.h"
+#include "Animation/AimOffsetBlendSpace.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor/EditorUI/EditorStyle.h"
 
@@ -35,6 +36,8 @@ void FBlendSpace2DDetailsPanel::DrawContent()
 	if (!Editor.GetMessage().empty())
 		ImGui::TextWrapped("%s", Editor.GetMessage().c_str());
 
+	if (Editor.GetAimOffset() && ImGui::CollapsingHeader("Aim Offset", ImGuiTreeNodeFlags_DefaultOpen))
+		DrawAimOffset();
 	if (ImGui::CollapsingHeader("Axis Settings", ImGuiTreeNodeFlags_DefaultOpen))
 	{
 		DrawAxis(0);
@@ -46,6 +49,52 @@ void FBlendSpace2DDetailsPanel::DrawContent()
 		ImGui::TextWrapped("%s", SampleMessage.c_str());
 	if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen))
 		DrawPreview();
+}
+
+bool FBlendSpace2DDetailsPanel::DrawPoseSelector(const char* Label, const char* NoneLabel, UAnimSequence* Current, UAnimSequence*& OutAnimation)
+{
+	bool bChanged = false;
+	if (!ImGui::BeginCombo(Label, Current ? AnimationName(Current).c_str() : NoneLabel))
+		return false;
+	if (ImGui::Selectable(NoneLabel, !Current) && Current)
+	{
+		OutAnimation = nullptr;
+		bChanged = true;
+	}
+	for (const FString& Path : Editor.GetAnimationPaths())
+	{
+		if (!ImGui::Selectable(FileName(Path).c_str(), Current && Current->GetAssetPath() == Path))
+			continue;
+		SampleMessage.clear();
+		if (UAnimSequence* Sequence = Editor.LoadCompatibleAnimation(Path, SampleMessage))
+		{
+			OutAnimation = Sequence;
+			bChanged = true;
+		}
+	}
+	ImGui::EndCombo();
+	return bChanged;
+}
+
+void FBlendSpace2DDetailsPanel::DrawAimOffset()
+{
+	UAimOffsetBlendSpace* AimOffset = Editor.GetAimOffset();
+	UAnimSequence* Picked = nullptr;
+	if (DrawPoseSelector("Base Pose", "Sample at (0, 0)", AimOffset->GetBasePoseOverride(), Picked))
+	{
+		AimOffset->SetBasePose(Picked);
+		Editor.NotifyBlendSpaceChanged();
+	}
+	ImGui::SetItemTooltip("Straight-ahead aim pose. Each sample adds its difference from the first frame of this pose.");
+	if (!AimOffset->GetBasePose())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "Choose a Base Pose or place a sample at (0, 0).");
+
+	if (DrawPoseSelector("Preview Base Pose", "Same as Base Pose", AimOffset->GetPreviewBasePoseOverride(), Picked))
+	{
+		AimOffset->SetPreviewBasePose(Picked);
+		Editor.NotifyBlendSpaceChanged();
+	}
+	ImGui::SetItemTooltip("Animation under the aim in this preview only. In game the Aim Offset node's pose input is used.");
 }
 
 void FBlendSpace2DDetailsPanel::DrawAxis(int32 Axis)

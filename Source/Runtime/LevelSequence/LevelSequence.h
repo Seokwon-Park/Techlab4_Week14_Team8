@@ -34,6 +34,8 @@ public:
 	const FString* FindBoundActorName(const FGuid& ObjectId) const;
 
 	// UE는 .uasset 직렬화. 여기서는 JSON 내용의 .sequence 파일 (.widget처럼 전용 확장자. AssetManager는 .json을 폰트 아틀라스로 읽는다)
+	// 파일에 쓸 JSON 글. 에디터가 저장한 뒤 바뀌었는지 비교할 때도 쓴다
+	FString ToJsonText() const;
 	bool SaveToFile(const FString& Path) const;
 	bool LoadFromFile(const FString& Path);
 	const FString& GetAssetPath() const { return AssetPath; }

@@ -20,6 +20,10 @@ private:
 	void DrawAxis(int32 Axis);
 	void DrawSamples();
 	void DrawPreview();
+	// Aim Offset 전용: 기준 포즈와 미리보기 포즈
+	void DrawAimOffset();
+	// 시퀀스 하나를 고르는 콤보. 바뀌면 true이고 OutAnimation에 고른 것이 들어간다 (None이면 nullptr)
+	bool DrawPoseSelector(const char* Label, const char* NoneLabel, class UAnimSequence* Current, class UAnimSequence*& OutAnimation);
 	FString SampleMessage;
 	bool bLoop = true;
 };

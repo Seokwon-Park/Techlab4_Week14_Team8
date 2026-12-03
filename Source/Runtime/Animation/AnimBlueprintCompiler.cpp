@@ -7,6 +7,7 @@
 #include "AnimNode_SequencePlayer.h"
 #include "AnimNode_BlendSpacePlayer.h"
 #include "AnimNode_TwoWayBlend.h"
+#include "AnimNode_AimOffset.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Render/SkeletalMesh.h"
 #include "UObject/UObjectGlobals.h"
@@ -30,7 +31,7 @@ namespace
         const FAnimBlueprintGraph* FindGraph(int32 Id) const;
         bool SetError(int32 NodeId, const FString& Message);
         bool ValidateSequence(UAnimSequence* Sequence, int32 NodeId);
-        bool ValidateFloatInput(const FAnimBlueprintNode& Node);
+        bool ValidateFloatInput(int32 NodeId, const FAnimBlueprintFloatInput& Input, bool bAlpha);
         int32 BuildPoseInput(const FAnimBlueprintGraph& Graph, int32 NodeId, int32 PinId, UAnimGraphInstance& Instance, TArray<int32>& Visiting, TMap<int32, TArray<int32>>& NodeIndices);
         int32 BuildPoseNode(const FAnimBlueprintGraph& Graph, int32 NodeId, UAnimGraphInstance& Instance, TArray<int32>& Visiting, TMap<int32, TArray<int32>>& NodeIndices);
         int32 BuildPoseGraph(const FAnimBlueprintGraph& Graph, EAnimBlueprintNodeType ResultType, UAnimGraphInstance& Instance, TArray<int32>& Visiting, TMap<int32, TArray<int32>>& NodeIndices);
@@ -94,20 +95,18 @@ namespace
         return true;
     }
 
-    bool FAnimBlueprintCompiler::ValidateFloatInput(const FAnimBlueprintNode& Node)
+    bool FAnimBlueprintCompiler::ValidateFloatInput(int32 NodeId, const FAnimBlueprintFloatInput& Input, bool bAlpha)
     {
-        const FAnimBlueprintFloatInput& Input = Node.FloatInput;
-
         if (!Input.bUseVariable)
         {
             if (!std::isfinite(Input.Constant))
             {
-                return SetError(Node.Id, "The input constant must be finite.");
+                return SetError(NodeId, "The input constant must be finite.");
             }
 
-            if (Node.Type == EAnimBlueprintNodeType::TwoWayBlend && (Input.Constant < 0.0f || Input.Constant > 1.0f))
+            if (bAlpha && (Input.Constant < 0.0f || Input.Constant > 1.0f))
             {
-                return SetError(Node.Id, "Alpha must be between zero and one.");
+                return SetError(NodeId, "Alpha must be between zero and one.");
             }
 
             return true;
@@ -121,7 +120,7 @@ namespace
             }
         }
 
-        return SetError(Node.Id, "Select a valid Float variable for the input.");
+        return SetError(NodeId, "Select a valid Float variable for the input.");
     }
 
     int32 FAnimBlueprintCompiler::BuildPoseInput(const FAnimBlueprintGraph& Graph, int32 NodeId, int32 PinId, UAnimGraphInstance& Instance, TArray<int32>& Visiting, TMap<int32, TArray<int32>>& NodeIndices)
@@ -229,7 +228,7 @@ namespace
 
         case EAnimBlueprintNodeType::BlendSpacePlayer:
         {
-            if (!ValidateFloatInput(*Node))
+            if (!ValidateFloatInput(NodeId, Node->FloatInput, false))
             {
                 return INDEX_NONE;
             }
@@ -266,9 +265,67 @@ namespace
             break;
         }
 
+        case EAnimBlueprintNodeType::AimOffset:
+        {
+            if (!ValidateFloatInput(NodeId, Node->FloatInput, false) || !ValidateFloatInput(NodeId, Node->PitchInput, false)
+                || !ValidateFloatInput(NodeId, Node->AlphaInput, true))
+            {
+                return INDEX_NONE;
+            }
+
+            if (Node->BlendSpacePath.empty())
+            {
+                SetError(NodeId, "Select an Aim Offset asset.");
+                return INDEX_NONE;
+            }
+
+            UAimOffsetBlendSpace* AimOffset = Instance.LoadAimOffset(Node->BlendSpacePath);
+
+            if (!AimOffset || AimOffset->GetSampleData().IsEmpty())
+            {
+                SetError(NodeId, "The Aim Offset could not be loaded or has no samples.");
+                return INDEX_NONE;
+            }
+
+            if (!AimOffset->GetBasePose())
+            {
+                SetError(NodeId, "The Aim Offset needs a Base Pose, or a sample at (0, 0).");
+                return INDEX_NONE;
+            }
+
+            if (!ValidateSequence(AimOffset->GetBasePose(), NodeId))
+            {
+                return INDEX_NONE;
+            }
+
+            for (const FBlendSample& Sample : AimOffset->GetSampleData())
+            {
+                if (!ValidateSequence(Sample.Animation, NodeId))
+                {
+                    return INDEX_NONE;
+                }
+            }
+
+            const int32 BaseNode = BuildPoseInput(Graph, NodeId, Node->InputPosePinId, Instance, Visiting, NodeIndices);
+
+            if (BaseNode == INDEX_NONE)
+            {
+                return INDEX_NONE;
+            }
+
+            auto VariableOf = [](const FAnimBlueprintFloatInput& Input) { return Input.bUseVariable ? Input.Variable : FString(); };
+            RuntimeIndex = Instance.AddAimOffset(BaseNode, AimOffset, VariableOf(Node->FloatInput), VariableOf(Node->PitchInput), VariableOf(Node->AlphaInput));
+
+            FAnimNode_AimOffset* Player = Instance.GetNode<FAnimNode_AimOffset>(RuntimeIndex);
+            Player->X = Node->FloatInput.Constant;
+            Player->Y = Node->PitchInput.Constant;
+            Player->Alpha = Node->AlphaInput.Constant;
+            break;
+        }
+
         case EAnimBlueprintNodeType::TwoWayBlend:
         {
-            if (!ValidateFloatInput(*Node))
+            if (!ValidateFloatInput(NodeId, Node->FloatInput, true))
             {
                 return INDEX_NONE;
             }

@@ -12,6 +12,7 @@
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Editor/EditorUI/EditorStyle.h"
 #include "Animation/AnimBlueprintFile.h"
+#include "Animation/Skeleton.h"
 #include "Animation/AnimBlueprintData.h"
 #include "Animation/AnimSequenceFile.h"
 #include "Asset/AssetUtils.h"
@@ -159,16 +160,32 @@ void FSkeletalPreviewEditor::FocusMesh()
 	ViewportClient->FocusOnBounds(Bound);
 }
 
+namespace
+{
+	bool HasPreviewGeometry(const USkeletalMesh* Mesh)
+	{
+		if (!Mesh) return false;
+		const auto& LODs = Mesh->GetRenderData().LODRenderData;
+		return !LODs.IsEmpty() && !LODs[0].BindVertices.IsEmpty() && !LODs[0].Indices.IsEmpty();
+	}
+}
+
 bool FSkeletalPreviewEditor::InitializePreview()
 {
-	if (!Mesh) return false;
-	const auto& LODs = Mesh->GetRenderData().LODRenderData;
-	if (LODs.IsEmpty() || LODs[0].BindVertices.IsEmpty() || LODs[0].Indices.IsEmpty()) return false;
+	return HasPreviewGeometry(Mesh)
+		&& FAssetEditor::InitializeResources()                   // 프리뷰 씬·뷰포트 클라이언트
+		&& ShowPreviewMesh(Mesh);
+}
 
-	if (!FAssetEditor::InitializeResources()) return false;      // 프리뷰 씬·뷰포트 클라이언트
-
-	MeshComponent = Cast<USkeletalMeshComponent>(PreviewScene.AddComponent(USkeletalMeshComponent::StaticClass()));
-	if (!MeshComponent) return false;
+bool FSkeletalPreviewEditor::ShowPreviewMesh(USkeletalMesh* InMesh)
+{
+	if (!HasPreviewGeometry(InMesh)) return false;
+	if (!MeshComponent)
+	{
+		MeshComponent = Cast<USkeletalMeshComponent>(PreviewScene.AddComponent(USkeletalMeshComponent::StaticClass()));
+		if (!MeshComponent) return false;
+	}
+	Mesh = InMesh;
 	MeshComponent->SetSkeletalMesh(Mesh);
 	MeshComponent->SetRelativeScale3D(FVector(PreviewScale, PreviewScale, PreviewScale));
 	MeshComponent->RefreshBoneTransformsNow();
@@ -610,8 +627,7 @@ bool FSkeletalPreviewEditor::CanOpenEditorMode(ESkeletalEditorMode Mode) const
 	switch (Mode)
 	{
 	case ESkeletalEditorMode::Skeleton:
-		// 별도 스켈레톤 에디터는 없다. 본 계층은 Skeletal Mesh 에디터의 Skeleton Tree에서 본다
-		return false;
+		return Mesh && Mesh->GetSkeleton();
 	case ESkeletalEditorMode::Physics:
 		return Mesh && !GetPreviewMeshAssetPath().empty();
 	default:
@@ -630,6 +646,10 @@ void FSkeletalPreviewEditor::OpenEditorMode(ESkeletalEditorMode Mode)
 
 	switch (Mode)
 	{
+	case ESkeletalEditorMode::Skeleton:
+		EditorManager.OpenSkeletonEditor(Mesh->GetSkeleton()->GetAssetPath(), Mesh);
+		break;
+
 	case ESkeletalEditorMode::Mesh:
 		EditorManager.OpenEditor(MeshPath);
 		break;
@@ -743,7 +763,7 @@ void FSkeletalPreviewEditor::DrawEditorModeBar(ESkeletalEditorMode ActiveMode, b
 			else if (!bEnabled)
 			{
 				ImGui::SetTooltip(Mode == ESkeletalEditorMode::Skeleton
-					? "%s is not available. Use the Skeleton Tree in the Skeletal Mesh Editor."
+					? "%s is not available. Create or assign a skeleton in Asset Details of the Skeletal Mesh Editor."
 					: "%s is not available for this asset.", Info.Name);
 			}
 			else

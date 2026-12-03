@@ -4,6 +4,8 @@
 #include "Animation/BonePose.h"
 #include "AnimSequence.generated.h"
 
+class USkeleton;
+
 // 디버그: root 고정을 건너뛴다. 루트 모션은 그대로 캡슐을 움직이므로 메시가 2배로 이동하는 문제를 재현한다
 // Settings > Debug Draw (PIE) > Skip Root Lock
 extern bool GDebugSkipRootLock;
@@ -39,7 +41,16 @@ public:
 	void GetAnimationPose(float Time, FCompactPose& OutPose, const TArray<FBoneInfo>& RefSkeleton, bool bExtractRootMotion = true) const;
 	const FString& GetClipName() const { return ClipName; }
 
-	// 루트 모션 설정. .anim.bin(Version 5)에 저장된다. 뷰어 Details에서 바꾸고 Save로 저장한다
+	// 이 애니메이션이 속한 스켈레톤. 본별 이동값 리타게팅 설정을 여기서 읽는다. 없으면 nullptr이고 리타게팅하지 않는다
+	USkeleton* GetSkeleton() const { return Skeleton; }
+	const FString& GetSkeletonPath() const { return SkeletonPath; }
+	void SetSkeletonPath(const FString& InPath) { SkeletonPath = InPath; }
+	// SkeletonPath(비어 있으면 미리보기 메시의 기본 스켈레톤)를 찾아 연결한다
+	void ResolveSkeleton();
+	// 애니메이션을 만든 메시의 기본 포즈에서 트랙마다 뼈 위치를 기억한다. AnimationScaled의 원본 길이로 쓴다 (Unreal RetargetSourceAssetReferencePose)
+	void SetRetargetSource(const TArray<FBoneInfo>& SourceBones);
+
+	// 루트 모션 설정. .anim.bin에 저장된다. 뷰어 Details에서 바꾸고 Save로 저장한다
 	bool GetEnableRootMotion() const { return bEnableRootMotion; }
 	void SetEnableRootMotion(bool bEnable) { bEnableRootMotion = bEnable; }
 	bool GetForceRootLock() const { return bForceRootLock; }
@@ -59,7 +70,13 @@ private:
 	// 루트 모션에 쓸 root 트랙. "root" 이름을 먼저 찾고, 없으면 첫 트랙. 트랙이 없으면 nullptr.
 	const FBoneAnimationTrack* FindRootTrack() const;
 
+	// 스켈레톤의 본 설정에 따라 애니메이션의 이동값을 재생하는 메시에 맞춘다
+	FVector RetargetTranslation(const FVector& Location, int32 TrackIndex, const FBoneInfo& TargetBone) const;
+
 	FString ClipName;
+	FString SkeletonPath;
+	USkeleton* Skeleton = nullptr;
+	TArray<FVector> RetargetSourceLocations; // 트랙과 같은 순서. v5 이하 파일은 비어 있고 스켈레톤의 기본 포즈를 대신 쓴다
 	bool bEnableRootMotion = false;  // 켜면 root 이동을 추출해 Actor 이동으로 넘긴다
 	bool bForceRootLock = false;     // 루트 모션 추출 여부와 관계없이 선택한 기준으로 root를 고정한다
 	ERootMotionRootLock RootMotionRootLock = ERootMotionRootLock::AnimFirstFrame;

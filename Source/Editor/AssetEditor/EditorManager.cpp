@@ -2,9 +2,12 @@
 #include "Editor/BlueprintEditor/BlueprintEditor.h"
 #include "Engine/Blueprint.h"
 #include "Editor/AssetEditor/EditorManager.h"
+#include "Editor/EditorUI/EditorDialogs.h"
+#include "Editor/HitoriEd/EditorEngine.h"
 #include "Editor/ProjectBrowser/HomeTab.h"
 #include "Editor/StaticMeshEditor/StaticMeshEditor.h"
 #include "Editor/SkeletalMeshEditor/SkeletalMeshEditor.h"
+#include "Editor/SkeletonEditor/SkeletonEditor.h"
 #include "Asset/AssetManager.h"
 #include "Asset/AssetUtils.h"
 #include "Asset/FbxImporter/FbxMeshBake.h"
@@ -40,7 +43,7 @@ FEditorManager::FEditorManager(UEditorEngine& InEditorEngine)
 	, LevelEditorTab(MakeUnique<FLevelEditorTab>())
 {
 	// UE처럼 탭 줄 맨 왼쪽에 집 아이콘 Home 탭(프로젝트 브라우저 화면)을 둔다. 시작할 때는 레벨 탭을 앞에 둔다.
-	HomeTab = MakeUnique<FHomeTab>(TabContainer, LevelEditorTab.get());
+	HomeTab = MakeUnique<FHomeTab>(EditorEngine, LevelEditorTab.get());
 	TabContainer.AddTab(HomeTab.get());
 	TabContainer.AddTab(LevelEditorTab.get());
 	TabContainer.ActivateTab(LevelEditorTab.get());
@@ -76,6 +79,81 @@ FAssetEditor* FEditorManager::FindEditor(const FString& Path) const
 	return nullptr;
 }
 
+bool FEditorManager::HasEditor(const FAssetEditor* Editor) const
+{
+	for (const auto& Existing : Editors)
+	{
+		if (Existing.get() == Editor)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+FUnsavedAssetItem FEditorManager::MakeUnsavedItem(FAssetEditor& Editor) const
+{
+	Editor.OnPromptSave();
+
+	FUnsavedAssetItem Item;
+	Item.Name = FPaths::ToUtf8(FPaths::FromUtf8(Editor.GetAssetPath()).filename());
+	Item.TypeName = Editor.GetEditorTypeName();
+	Item.Path = Editor.GetAssetPath();
+	// 창이 떠 있는 동안 에디터가 없어졌으면 저장할 것도 없다
+	Item.Save = [this, Target = &Editor] { return !HasEditor(Target) || Target->Save(); };
+	return Item;
+}
+
+void FEditorManager::PromptSaveBeforeClose(FAssetEditor& Editor)
+{
+	// 어떤 에셋을 묻는지 보이도록 그 탭을 앞으로 가져온다
+	Editor.Activate();
+
+	FAssetEditor* Target = &Editor;
+	FUnsavedAssetItem Item = MakeUnsavedItem(Editor);
+	Item.Discard = [this, Target]
+	{
+		if (HasEditor(Target))
+		{
+			Target->DiscardChanges();
+		}
+	};
+
+	TArray<FUnsavedAssetItem> Items;
+	Items.Add(std::move(Item));
+	EditorDialogs::ShowUnsavedAssets("Unsaved Changes", "Save changes to this asset before closing?", std::move(Items),
+		[this, Target]
+		{
+			if (HasEditor(Target))
+			{
+				Target->CloseWithoutPrompt();
+			}
+		}, false);
+}
+
+void FEditorManager::PromptSaveAll(std::function<void()> OnProceed)
+{
+	// 종료하면 메모리의 편집도 사라지므로 되돌리기(Discard)는 넣지 않는다
+	TArray<FUnsavedAssetItem> Items;
+	EditorEngine.CollectUnsavedLevelItems(Items);
+	for (auto& Editor : Editors)
+	{
+		if (!Editor->IsCloseRequested() && Editor->IsDirty())
+		{
+			Items.Add(MakeUnsavedItem(*Editor));
+		}
+	}
+
+	if (Items.IsEmpty())
+	{
+		OnProceed();
+		return;
+	}
+
+	EditorDialogs::ShowUnsavedAssets("Save Changes", "These assets have unsaved changes. Save them before closing the editor?",
+		std::move(Items), std::move(OnProceed), true);
+}
+
 void FEditorManager::CreateEditor(const FString& AssetPath)
 {
 	// 이미 열려 있는 에디터가 있으면 활성화
@@ -94,8 +172,7 @@ void FEditorManager::CreateEditor(const FString& AssetPath)
         if (!AnimBlueprintFile::Read(FPaths::FromUtf8(FilePath.empty() ? AssetPath : FilePath), Data, Error))
         {
             HTR_LOG(Warning, "Failed to open AnimBlueprint: {} ({})", AssetPath, Error);
-            const std::wstring Message = FPaths::FromUtf8(Error).wstring();
-            MessageBoxW(GetActiveWindow(), Message.c_str(), L"Open Animation Blueprint", MB_OK | MB_ICONERROR);
+            EditorDialogs::ShowMessage(EEditorDialogType::Error, "Open Animation Blueprint", Error);
             return;
         }
 
@@ -104,7 +181,7 @@ void FEditorManager::CreateEditor(const FString& AssetPath)
         if (!Editor->Initialize())
         {
             Editor->Shutdown();
-            MessageBoxW(GetActiveWindow(), L"Cannot initialize the preview mesh. See Output Log.", L"Open Animation Blueprint", MB_OK | MB_ICONERROR);
+            EditorDialogs::ShowMessage(EEditorDialogType::Error, "Open Animation Blueprint", "Cannot initialize the preview mesh. See Output Log.");
             return;
         }
 
@@ -133,7 +210,13 @@ void FEditorManager::CreateEditor(const FString& AssetPath)
 		return;
 	}
 
-	if (BlendSpaceFile::IsBlendSpace2DPath(AssetPath))
+	if (SkeletonFile::IsSkeletonPath(AssetPath))
+	{
+		CreateSkeletonEditor({ AssetPath, nullptr });
+		return;
+	}
+
+	if (BlendSpaceFile::IsBlendSpace2DPath(AssetPath) || BlendSpaceFile::IsAimOffsetPath(AssetPath))
 	{
 		UBlendSpace2D* BlendSpace = UAssetManager::LoadBlendSpace2D(AssetPath);
 		if (!BlendSpace)
@@ -385,6 +468,9 @@ void FEditorManager::RenderPreview()
 void FEditorManager::LateTick()
 {
 	// ImGui의 분리 창까지 렌더링한 뒤 호출한다. 이번 프레임 텍스처 참조도 끝난 시점이다.
+	// 확인 창에서 고른 저장·되돌리기·닫기를 먼저 처리한다. 닫힌 탭은 다음 프레임에 빠지고 에디터는 아래에서 정리된다.
+	EditorDialogs::ProcessResults();
+
 	for (int32 Index = Editors.Num() - 1; Index >= 0; --Index)
 	{
 		if (Editors[Index]->IsCloseRequested())
@@ -418,6 +504,14 @@ void FEditorManager::LateTick()
 	{
 		CreatePhysicsAssetEditor(Request);
 	}
+
+	TArray<FPendingSkeletonOpen> SkeletonRequests = std::move(PendingSkeletonOpens);
+	PendingSkeletonOpens = {};
+
+	for (const FPendingSkeletonOpen& Request : SkeletonRequests)
+	{
+		CreateSkeletonEditor(Request);
+	}
 }
 
 void FEditorManager::Shutdown()
@@ -428,10 +522,12 @@ void FEditorManager::Shutdown()
 	}
 
 	bShuttingDown = true;
+	EditorDialogs::Clear();   // 남은 콜백이 지워질 에디터를 가리킨다
 	
 	PendingOpens.Empty();
 	PendingAnimBlueprintPreviews.Empty();
 	PendingPhysicsAssetOpens.Empty();
+	PendingSkeletonOpens.Empty();
 
 	for (auto& Editor : Editors)
 	{
@@ -459,6 +555,7 @@ FEditorManager::~FEditorManager() = default;
 void FEditorManager::DrawEditorUI()
 {
     TabContainer.OnRender();
+    EditorDialogs::Draw();
 }
 
 void FEditorManager::OpenAnimBlueprintPreview(const FString& PreviewMeshPath)
@@ -509,6 +606,48 @@ void FEditorManager::OpenPhysicsAssetEditor(const FString& MeshPath, USkeletalMe
 
 	// UI를 그리는 도중에 부르므로 생성은 LateTick으로 미룬다
 	PendingPhysicsAssetOpens.Add({ MeshPath, Mesh });
+}
+
+void FEditorManager::OpenSkeletonEditor(const FString& SkeletonPath, USkeletalMesh* PreviewMesh)
+{
+	const FString Path = FAssetUtils::GetAssetKey(SkeletonPath);
+	if (bShuttingDown || Path.empty())
+	{
+		return;
+	}
+
+	// UI를 그리는 도중에 부르므로 생성은 LateTick으로 미룬다
+	PendingSkeletonOpens.Add({ Path, PreviewMesh });
+}
+
+void FEditorManager::CreateSkeletonEditor(const FPendingSkeletonOpen& Request)
+{
+	if (FAssetEditor* Existing = FindEditor(Request.SkeletonPath))
+	{
+		Existing->Activate();
+		if (FSkeletonEditor* SkeletonEditor = dynamic_cast<FSkeletonEditor*>(Existing))
+		{
+			SkeletonEditor->SetPreviewMesh(Request.PreviewMesh);
+		}
+		return;
+	}
+
+	USkeleton* Skeleton = UAssetManager::LoadSkeleton(Request.SkeletonPath);
+	if (!Skeleton)
+	{
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Open Skeleton", "Cannot load this skeleton. See Output Log.");
+		return;
+	}
+
+	TUniquePtr<FAssetEditor> Editor = MakeUnique<FSkeletonEditor>(EditorEngine, *this, Request.SkeletonPath, *Skeleton, Request.PreviewMesh);
+	if (!Editor->Initialize())
+	{
+		Editor->Shutdown();
+		HTR_LOG(Warning, "Skeleton editor initialization failed: {}", Request.SkeletonPath);
+		return;
+	}
+	Editors.Add(std::move(Editor));
+	HTR_LOG(Info, "Opened skeleton editor: {}", Request.SkeletonPath);
 }
 
 void FEditorManager::OpenPhysicsAssetFile(const FString& AssetPath)

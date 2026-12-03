@@ -1,5 +1,8 @@
 #include "EnginePCH.h"
 #include "SkeletalMeshInfoPanel.h"
+#include "Animation/Skeleton.h"
+#include "Asset/AssetManager.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Editor/EditorUI/EditorStyle.h"
 #include "Editor/SkeletalMeshEditor/SkeletalMeshEditor.h"
@@ -162,6 +165,11 @@ void FSkeletalMeshInfoPanel::DrawContent()
 		}
 	}
 
+	if (Visible("Skeleton") && Category("Skeleton"))
+	{
+		DrawSkeleton(*Mesh);
+	}
+
 	// Physics: 연결된 Physics Asset
 	if (Visible("Physics") && Category("Physics"))
 	{
@@ -181,5 +189,71 @@ void FSkeletalMeshInfoPanel::DrawContent()
 			}
 			ImGui::EndTable();
 		}
+	}
+}
+
+void FSkeletalMeshInfoPanel::DrawSkeleton(USkeletalMesh& Mesh)
+{
+	const USkeleton* Skeleton = Mesh.GetSkeleton();
+	if (BeginPropertyTable("Skeleton"))
+	{
+		PropertyLabel("Skeleton");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##Skeleton", Skeleton ? Skeleton->GetAssetPath().c_str() : "None"))
+		{
+			if (ImGui::IsWindowAppearing())
+			{
+				SkeletonChoices.Empty();
+				for (const FString& Path : SkeletonAssetUtils::FindSkeletonPaths())
+				{
+					FSkeletonChoice Choice{ Path, {} };
+					const USkeleton* Candidate = UAssetManager::LoadSkeleton(Path);
+					if (!Candidate)
+					{
+						Choice.Reason = "Cannot load this skeleton.";
+					}
+					else
+					{
+						Candidate->CanMergeBones(Mesh.GetRefSkeleton(), Choice.Reason);
+					}
+					SkeletonChoices.Add(std::move(Choice));
+				}
+			}
+			for (const FSkeletonChoice& Choice : SkeletonChoices)
+			{
+				const bool bCurrent = Skeleton && Skeleton->GetAssetPath() == Choice.Path;
+				ImGui::BeginDisabled(!Choice.Reason.empty());
+				if (ImGui::Selectable(Choice.Path.c_str(), bCurrent) && !bCurrent)
+				{
+					SkeletonMessage.clear();
+					SkeletonAssetUtils::AssignSkeleton(Mesh, Choice.Path, SkeletonMessage);
+				}
+				ImGui::EndDisabled();
+				if (!Choice.Reason.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				{
+					ImGui::SetTooltip("%s", Choice.Reason.c_str());
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		if (Skeleton)
+		{
+			PropertyInt("Skeleton Bones", Skeleton->GetBones().Num());
+		}
+		else
+		{
+			PropertyLabel("");
+			if (ImGui::Button("Create Skeleton", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				SkeletonMessage.clear();
+				SkeletonAssetUtils::CreateSkeleton(Mesh, SkeletonMessage);
+			}
+		}
+		ImGui::EndTable();
+	}
+	if (!SkeletonMessage.empty())
+	{
+		ImGui::TextWrapped("%s", SkeletonMessage.c_str());
 	}
 }

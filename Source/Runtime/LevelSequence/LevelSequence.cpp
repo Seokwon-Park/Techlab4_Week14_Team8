@@ -65,9 +65,9 @@ const FString* ULevelSequence::FindBoundActorName(const FGuid& ObjectId) const
 	return nullptr;
 }
 
-bool ULevelSequence::SaveToFile(const FString& Path) const
+FString ULevelSequence::ToJsonText() const
 {
-	if (!MovieScene) return false;
+	if (!MovieScene) return {};
 	nlohmann::json Root;
 	Root["Type"] = "LevelSequence";
 	nlohmann::json Scene;
@@ -78,13 +78,19 @@ bool ULevelSequence::SaveToFile(const FString& Path) const
 	for (const FLevelSequenceBindingReference& Reference : BindingReferences)
 		References.push_back({ { "Guid", Reference.ObjectId.ToString() }, { "Actor", Reference.ActorName } });
 	Root["BindingReferences"] = std::move(References);
+	return Root.dump(2);
+}
 
+bool ULevelSequence::SaveToFile(const FString& Path) const
+{
+	if (!MovieScene) return false;
 	std::error_code Error;
 	const fs::path FilePath(Path);
 	if (FilePath.has_parent_path()) fs::create_directories(FilePath.parent_path(), Error);
 	std::ofstream File(FilePath);
 	if (!File) return false;
-	File << Root.dump(2);
+	File << ToJsonText();
+	File.close();   // 버퍼까지 다 써진 뒤의 성공 여부를 돌려준다
 	AssetPath = Path;
 	return static_cast<bool>(File);
 }

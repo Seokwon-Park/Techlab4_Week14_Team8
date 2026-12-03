@@ -191,24 +191,6 @@ float FAnimSequenceEditor::GetNotifyFlash(const FGuid& Guid) const
     return 0.0f;
 }
 
-bool FAnimSequenceEditor::ConfirmClose()
-{
-    if (!IsDirty() || bCloseConfirmed)
-    {
-        return true;
-    }
-
-    // 탭이 다음 프레임에 확인 창을 연다
-    bUnsavedPromptRequested = true;
-    return false;
-}
-
-void FAnimSequenceEditor::CloseWithoutPrompt()
-{
-    bCloseConfirmed = true;
-    Close();
-}
-
 bool FAnimSequenceEditor::InitializeResources()
 {
     if (!Sequence || !Sequence->GetDataModel())
