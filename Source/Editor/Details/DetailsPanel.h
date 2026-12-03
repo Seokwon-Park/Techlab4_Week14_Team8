@@ -1,9 +1,11 @@
 #pragma once
 
 #include <format>
+#include <optional>
 #include "Editor/EditorUI/EditorPanel.h"
 
 #include "Engine/World.h"
+#include "Math/Box.h"
 
 struct FTransform;
 class FImGuiRenderer;
@@ -45,7 +47,14 @@ public:
 	void SetSelectionCallback(DetailsSelectionCallback InCallback) { Callback = InCallback; }
 	void SetDeleteComponentCallback(DetailsDeleteComponentCallback InCallback) { DeleteCallback = InCallback; }
 
-	void SetWorld(UWorld* InWorld) { World = InWorld; }
+	void SetWorld(UWorld* InWorld)
+	{
+		if (World != InWorld)
+		{
+			PendingNavigationBounds.reset();
+		}
+		World = InWorld;
+	}
 	const ULightComponent* GetSelectedLight() const;
 	void SetShadowPreviewQuery(FShadowPreviewQuery InQuery) { QueryShadowPreview = std::move(InQuery); }
 	void SetImGuiRenderer(FImGuiRenderer* InRenderer) { ImGuiRenderer = InRenderer; }
@@ -53,6 +62,8 @@ public:
 	ImFont* GetCustomFont() { return CustomFont; }
 
 private:
+	void FlushNavigationRebuild();
+	std::optional<FBox> PendingNavigationBounds;
 	void DrawShadowPreview();
 	FShadowPreviewQuery QueryShadowPreview;
 	FImGuiRenderer* ImGuiRenderer = nullptr;
