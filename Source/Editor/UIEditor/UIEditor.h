@@ -25,7 +25,7 @@ public:
 	// 편집 명령
 	////////////////////////////////////////////////////////////
 
-	void Save();
+	bool Save() override;
 	void Undo();
 	void Redo();
 	bool CanUndo() const { return !UndoStack.IsEmpty(); }
@@ -70,7 +70,7 @@ public:
 	void SetParentClassName(const FString& Name);
 
 	const FString& GetFilePath() const { return FilePath; }
-	bool IsDirty() const { return bDirty; }
+	bool IsDirty() const override { return bDirty; }
 
 protected:
 	TUniquePtr<IEditorTab> CreateTab() override;

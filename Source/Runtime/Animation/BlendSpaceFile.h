@@ -17,4 +17,7 @@ namespace BlendSpaceFile
     bool Read(const std::filesystem::path& Path, UBlendSpace2D& BlendSpace, FString& OutError);
     bool Write(const std::filesystem::path& Path, UBlendSpace2D& BlendSpace, FString& OutError);
     bool IsBlendSpace2DPath(const FString& Path);
+
+    // Aim Offset (.aimoffset). UBlendSpace2D를 상속하므로 위의 2D Read/Write를 그대로 쓴다.
+    bool IsAimOffsetPath(const FString& Path);
 }

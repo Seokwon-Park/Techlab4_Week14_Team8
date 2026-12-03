@@ -50,39 +50,6 @@ void FMaterialEditorTab::BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2&
 	ImGui::DockBuilderFinish(InDockSpaceId);
 }
 
-void FMaterialEditorTab::DrawUnsavedPromptModal()
-{
-	const FString PopupId = "Unsaved Material Changes###MatUnsaved_" + MaterialEditor.GetAssetPath();
-	if (MaterialEditor.ConsumeUnsavedPromptRequest())
-		ImGui::OpenPopup(PopupId.c_str());
-
-	if (ImGui::BeginPopupModal(PopupId.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-	{
-		ImGui::Text("Material '%s' has unsaved changes.", MaterialEditor.GetAssetPath().c_str());
-		ImGui::TextUnformatted("Do you want to save before closing?");
-		ImGui::Spacing();
-
-		if (ImGui::Button("Save", ImVec2(90.0f, 0.0f)))
-		{
-			if (MaterialEditor.Save())
-				MaterialEditor.CloseWithoutPrompt();
-			ImGui::CloseCurrentPopup();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Don't Save", ImVec2(90.0f, 0.0f)))
-		{
-			MaterialEditor.CloseWithoutPrompt();
-			ImGui::CloseCurrentPopup();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(90.0f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		ImGui::EndPopup();
-	}
-}
-
 void FMaterialEditorTab::OnRender(bool bActive)
 {
 	MaterialEditor.SetViewportState(0, 0, {});
@@ -93,6 +60,4 @@ void FMaterialEditorTab::OnRender(bool bActive)
 		MaterialEditor.Save();
 
 	FDockedAssetEditorTab::OnRender(bActive);
-	if (bActive)
-		DrawUnsavedPromptModal();
 }

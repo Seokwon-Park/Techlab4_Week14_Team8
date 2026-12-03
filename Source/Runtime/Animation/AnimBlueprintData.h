@@ -22,7 +22,8 @@ enum class EAnimBlueprintNodeType : uint8
     Entry,
     State,
     StateResult,
-    AnyState
+    AnyState,
+    AimOffset
 };
 
 enum class EAnimBlueprintVariableType : uint8
@@ -97,6 +98,11 @@ struct FAnimBlueprintNode
     FString SequencePath;
     FString BlendSpacePath;
     FAnimBlueprintFloatInput FloatInput;
+
+    // AimOffset 노드 전용. 에셋 경로는 BlendSpacePath, Yaw는 FloatInput을 쓴다.
+    FAnimBlueprintFloatInput PitchInput;
+    FAnimBlueprintFloatInput AlphaInput = { false, FString(), 1.0f };
+
     bool bLooping = true;
     bool bResetOnEntry = true;
     float PlayRate = 1.0f;

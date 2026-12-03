@@ -488,6 +488,18 @@ namespace LuaBindingsDetail
 					UAnimGraphInstance& Graph = DerefEditableGraph(R);
 					return MakeNodeRef(R, Graph.AddTwoWayBlend(NodeIndexIn(Graph, A), NodeIndexIn(Graph, B), AlphaVariable), "TwoWayBlend");
 				},
+			// Base 포즈 위에 Aim Offset(.aimoffset)을 더한다. Yaw, Pitch를 Float 변수에 바인딩한다.
+			// 변수 "AimYaw", "AimPitch"는 플레이어가 조종하는 Pawn이면 자동으로 채워진다. Options = { Alpha = "변수 이름" }
+			"AimOffset", [](const FLuaAnimGraphRef& R, const FLuaAnimNodeRef& Base, const std::string& Path, const std::string& YawVariable,
+				const std::string& PitchVariable, sol::optional<sol::table> Options)
+				{
+					UAnimGraphInstance& Graph = DerefEditableGraph(R);
+					const int32 BaseNode = NodeIndexIn(Graph, Base);
+					UAimOffsetBlendSpace* AimOffset = Graph.LoadAimOffset(Path);
+					if (!AimOffset) throw sol::error("Aim Offset load failed: " + Path);
+					const std::string AlphaVariable = Options ? Options->get_or<std::string>("Alpha", "") : std::string();
+					return MakeNodeRef(R, Graph.AddAimOffset(BaseNode, AimOffset, YawVariable, PitchVariable, AlphaVariable), "AimOffset");
+				},
 			"StateMachine", [](const FLuaAnimGraphRef& R)
 				{
 					return MakeNodeRef(R, DerefEditableGraph(R).AddStateMachine(), "StateMachine");

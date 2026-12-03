@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "AnimSequenceDetailsPanel.h"
+#include "Animation/Skeleton.h"
 #include "Editor/AnimSequenceEditor/AnimSequenceEditor.h"
 #include "Editor/Details/PropertyEditor.h"
 #include "Animation/AnimSequence.h"
@@ -67,6 +68,10 @@ void FAnimSequenceDetailsPanel::DrawContent()
 
     // 바꾸면 Unsaved changes로 표시되고, 타임라인의 Save(Ctrl+S)로 .anim.bin에 저장한다.
     // 저장 전에도 같은 시퀀스를 쓰는 미리보기·게임에 바로 적용된다 (AssetManager 캐시 공유)
+
+    ImGui::SeparatorText("Skeleton");
+    const USkeleton* Skeleton = Sequence->GetSkeleton();
+    ImGui::TextWrapped("%s", Skeleton ? Skeleton->GetAssetPath().c_str() : "None");
 
     ImGui::SeparatorText("Preview Mesh");
     ImGui::TextWrapped("%s", Sequence->GetPreviewMeshPath().c_str());

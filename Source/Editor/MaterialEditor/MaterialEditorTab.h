@@ -16,7 +16,6 @@ protected:
 	void BuildDefaultLayout(ImGuiID InDockSpaceId, const ImVec2& Size) override;
 
 private:
-	void DrawUnsavedPromptModal();
 
 	FMaterialEditor& MaterialEditor;
 };

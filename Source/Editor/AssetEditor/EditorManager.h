@@ -1,9 +1,13 @@
 #pragma once
 
+#include <functional>
+
 #include "Containers/Array.h"
 #include "Editor/AssetEditor/AssetEditor.h"
 #include "Editor/EditorUI/EditorTabContainer.h"
 #include "Editor/LevelEditor/LevelEditorTab.h"
+
+struct FUnsavedAssetItem;
 
 class FEditorManager
 {
@@ -46,10 +50,23 @@ public:
 
 	void OpenPhysicsAssetEditor(const FString& MeshPath, class USkeletalMesh* Mesh);
 
+	// 스켈레톤 에디터를 PreviewMesh를 띄운 채로 연다. 이미 열려 있으면 그 탭의 메시를 바꾼다
+	void OpenSkeletonEditor(const FString& SkeletonPath, class USkeletalMesh* PreviewMesh);
+
+	// 이 에디터를 닫기 전에 저장할지 묻는다. 취소가 아니면 에디터를 닫는다.
+	void PromptSaveBeforeClose(FAssetEditor& Editor);
+
+	// 저장하지 않은 레벨, 시퀀스, 열린 에셋을 한 창에 모아 묻는다. 취소가 아니면(또는 저장할 것이 없으면) OnProceed를 부른다.
+	// 에디터 종료와 프로젝트 전환은 UEditorEngine::RequestCloseEditor를 거쳐 여기로 온다.
+	void PromptSaveAll(std::function<void()> OnProceed);
+
 	// 이 경로를 연 에디터. 없으면 nullptr.
 	FAssetEditor* FindEditor(const FString& Path) const;
 
 private:
+	bool HasEditor(const FAssetEditor* Editor) const;
+	FUnsavedAssetItem MakeUnsavedItem(FAssetEditor& Editor) const;
+
 	// 에디터를 생성합니다. 이미 열려 있는 에디터가 있으면 활성화합니다.
 	void CreateEditor(const FString& AssetPath);
 
@@ -77,4 +94,12 @@ private:
 	void CreatePhysicsAssetEditor(const FPendingPhysicsAssetOpen& Request);
 	void OpenPhysicsAssetFile(const FString& AssetPath);
 	TArray<FPendingPhysicsAssetOpen> PendingPhysicsAssetOpens;
+
+	struct FPendingSkeletonOpen
+	{
+		FString SkeletonPath;
+		class USkeletalMesh* PreviewMesh = nullptr;
+	};
+	void CreateSkeletonEditor(const FPendingSkeletonOpen& Request);
+	TArray<FPendingSkeletonOpen> PendingSkeletonOpens;
 };

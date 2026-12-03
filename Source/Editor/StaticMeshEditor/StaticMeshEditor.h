@@ -40,6 +40,8 @@ public:
 	void UndoCollision();
 	void RedoCollision();
 	bool SaveBodySetup();
+	bool Save() override { return SaveBodySetup(); }
+	void DiscardChanges() override;
 	void MarkDirty() { bDirty = true; }
 	
 
@@ -88,6 +90,8 @@ private:
 	bool bInitialFocusPending = true;
 	bool bShowCollision = true;
 	bool bDirty = false;
+	// 마지막으로 저장한(또는 연) 충돌 설정. 저장하지 않고 닫으면 이 값으로 되돌린다
+	TArray<uint8> SavedCollision;
 	TArray<TArray<uint8>> CollisionUndoStack;
 	TArray<TArray<uint8>> CollisionRedoStack;
 };

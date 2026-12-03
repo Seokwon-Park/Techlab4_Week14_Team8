@@ -15,11 +15,10 @@ public:
     ~FAnimBlueprintEditor() override;
     FAnimBlueprintEditor(UEditorEngine& InEditorEngine, FEditorManager& InEditorManager, const FString& InAssetPath, FAnimBlueprintData InData);
     void RequestSave();
-    bool Save();
+    bool Save() override;
     bool HasUnsavedChanges() const;
+    bool IsDirty() const override { return HasUnsavedChanges(); }
     const FString& GetSaveMessage() const;
-    void Close() override;
-    void HandleTabClose(IEditorTab& Tab);
 
     const char* GetEditorTypeName() const override { return "AnimBlueprint"; }
 

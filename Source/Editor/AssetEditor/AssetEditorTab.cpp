@@ -31,6 +31,7 @@ bool FAssetEditorTab::GetTabIcon(EEditorIcon& OutIcon, ImU32& OutColor) const
 	static const FTypeIcon TypeIcons[] = {
 		{ "StaticMesh",     EEditorIcon::Local,        IM_COL32(63, 196, 214, 255) },
 		{ "SkeletalMesh",   EEditorIcon::SkeletalMesh, IM_COL32(236, 92, 178, 255) },
+		{ "Skeleton",       EEditorIcon::SkeletalMesh, IM_COL32(105, 181, 205, 255) },
 		{ "AnimSequence",   EEditorIcon::Animation,    IM_COL32(86, 170, 232, 255) },
 		{ "BlendSpace",     EEditorIcon::Animation,    IM_COL32(232, 176, 64, 255) },
 		{ "AnimBlueprint",  EEditorIcon::Animation,    IM_COL32(230, 120, 50, 255) },

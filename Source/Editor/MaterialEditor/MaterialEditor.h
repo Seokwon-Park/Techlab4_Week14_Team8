@@ -30,7 +30,6 @@ public:
 
 	const char* GetEditorTypeName() const override { return "Material"; }
 	bool IsDirty() const override { return bDirty; }
-	bool ConfirmClose() override;
 
 	void FocusPreviewMesh();
 	void SetViewportState(uint32 Width, uint32 Height, const FViewportCameraInput& Input);
@@ -43,9 +42,8 @@ public:
 	void SetCameraSpeed(float InSpeed) { CameraSpeed = FMath::Clamp(InSpeed, 0.1f, 100.0f); }
 
 	void MarkDirty();
-	bool Save();
-	void CloseWithoutPrompt();
-	bool ConsumeUnsavedPromptRequest();
+	bool Save() override;
+	void DiscardChanges() override;
 
 protected:
 	TUniquePtr<IEditorTab> CreateTab() override;
@@ -53,6 +51,7 @@ protected:
 	void ShutdownResources() override;
 
 private:
+	void CaptureSavedState();
 	UStaticMesh* ResolvePreviewMesh(EMaterialPreviewShape Shape) const;
 
 	UMaterialInterface* Material = nullptr;
@@ -67,6 +66,6 @@ private:
 	bool bInitialFocusPending = true;
 
 	bool bDirty = false;
-	bool bCloseConfirmed = false;
-	bool bUnsavedPromptRequested = false;
+	// 마지막으로 저장한(또는 연) 상태. 저장하지 않고 닫으면 이 값으로 되돌린다
+	TArray<uint8> SavedBytes;
 };

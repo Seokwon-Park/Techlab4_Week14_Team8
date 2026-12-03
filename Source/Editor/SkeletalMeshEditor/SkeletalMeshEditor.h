@@ -20,6 +20,11 @@ public:
 
 	const char* GetEditorTypeName() const override { return "SkeletalMesh"; }
 	FString GetPreviewMeshAssetPath() const override { return GetAssetPath(); }
+
+	// 이 에디터가 저장하는 것은 메시에 연결된 스켈레톤이다. Cloth 바인딩은 ApplyClothBinding이 바로 저장한다.
+	bool IsDirty() const override;
+	bool Save() override;
+	void DiscardChanges() override;
 	const FGizmo* GetPreviewGizmo() const override { return !bClothPaintMode && BoneGizmo.GetTarget() ? &BoneGizmo : nullptr; }
 	void OnRenderLine(FLineBatcher& LineBatcher) override;
 

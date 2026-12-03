@@ -7,6 +7,7 @@
 #include <filesystem>
 
 #include "Editor/AnimBlueprintEditor/AnimBlueprintEditor.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
 #include "Animation/AnimSequenceFile.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetUtils.h"
@@ -82,12 +83,20 @@ void FAnimBlueprintDetailsPanel::DrawSelection()
         switch (Node->Type)
         {
         case EAnimBlueprintNodeType::SequencePlayer:
-            DrawAssetSelector(Node->SequencePath, false);
+            DrawAssetSelector(Node->SequencePath, EAssetKind::Sequence);
             break;
 
         case EAnimBlueprintNodeType::BlendSpacePlayer:
-            DrawAssetSelector(Node->BlendSpacePath, true);
+            DrawAssetSelector(Node->BlendSpacePath, EAssetKind::BlendSpace);
             DrawFloatInput("Blend Input X", Node->FloatInput, false);
+            break;
+
+        case EAnimBlueprintNodeType::AimOffset:
+            DrawAssetSelector(Node->BlendSpacePath, EAssetKind::AimOffset);
+            DrawFloatInput("Yaw", Node->FloatInput, false);
+            DrawFloatInput("Pitch", Node->PitchInput, false);
+            DrawFloatInput("Alpha", Node->AlphaInput, true);
+            ImGui::TextWrapped("Float variables named AimYaw and AimPitch are filled automatically for the player's pawn.");
             break;
 
         case EAnimBlueprintNodeType::TwoWayBlend:
@@ -170,10 +179,10 @@ void FAnimBlueprintDetailsPanel::DrawSelection()
     }
 }
 
-void FAnimBlueprintDetailsPanel::DrawAssetSelector(FString& AssetPath, bool bBlendSpace)
+void FAnimBlueprintDetailsPanel::DrawAssetSelector(FString& AssetPath, EAssetKind Kind)
 {
     const FString SelectedName = AssetPath.empty() ? "None" : std::filesystem::path(AssetPath).filename().generic_string();
-    DrawFieldLabel(bBlendSpace ? "Blend Space" : "Sequence");
+    DrawFieldLabel(Kind == EAssetKind::AimOffset ? "Aim Offset" : Kind == EAssetKind::BlendSpace ? "Blend Space" : "Sequence");
     const bool bOpen = ImGui::BeginCombo("##AnimationAsset", SelectedName.c_str());
 
     if (ImGui::IsItemHovered() && !AssetPath.empty())
@@ -188,7 +197,7 @@ void FAnimBlueprintDetailsPanel::DrawAssetSelector(FString& AssetPath, bool bBle
 
     if (ImGui::IsWindowAppearing())
     {
-        RefreshAssetList(bBlendSpace);
+        RefreshAssetList(Kind);
     }
 
     if (ImGui::Selectable("None", AssetPath.empty()))
@@ -226,16 +235,27 @@ void FAnimBlueprintDetailsPanel::DrawAssetSelector(FString& AssetPath, bool bBle
     }
     else if (AssetPaths.empty())
     {
-        ImGui::TextUnformatted(bBlendSpace ? "No .blendspace files in the preview mesh folder." : "No .anim.bin files in the preview mesh folder.");
+        ImGui::TextUnformatted(Kind == EAssetKind::AimOffset ? "No .aimoffset files in the preview mesh folder."
+            : Kind == EAssetKind::BlendSpace ? "No .blendspace files in the preview mesh folder." : "No animations for the preview mesh.");
     }
 
     ImGui::EndCombo();
 }
 
-void FAnimBlueprintDetailsPanel::RefreshAssetList(bool bBlendSpace)
+void FAnimBlueprintDetailsPanel::RefreshAssetList(EAssetKind Kind)
 {
     AssetPaths.clear();
     AssetListMessage.clear();
+
+    // 시퀀스는 스켈레톤이 같으면 다른 폴더의 것도 고를 수 있다
+    if (const USkeletalMesh* Mesh = Editor.GetMesh(); Mesh && Kind == EAssetKind::Sequence)
+    {
+        for (const FString& Path : SkeletonAssetUtils::FindAnimationsForMesh(*Mesh))
+        {
+            AssetPaths.push_back(Path);
+        }
+        return;
+    }
 
     const FString& PreviewMeshPath = Editor.GetBlueprintData().PreviewMeshPath;
     FString FilePath = FAssetUtils::ResolveAssetFilePath(PreviewMeshPath);
@@ -262,7 +282,8 @@ void FAnimBlueprintDetailsPanel::RefreshAssetList(bool bBlendSpace)
         if (It->is_regular_file(Error))
         {
             const FString Path = It->path().generic_string();
-            const bool bMatches = bBlendSpace ? BlendSpaceFile::IsBlendSpacePath(Path) : AnimSequenceFile::IsAnimSequencePath(Path);
+            const bool bMatches = Kind == EAssetKind::AimOffset ? BlendSpaceFile::IsAimOffsetPath(Path)
+                : Kind == EAssetKind::BlendSpace ? BlendSpaceFile::IsBlendSpacePath(Path) : AnimSequenceFile::IsAnimSequencePath(Path);
 
             if (bMatches)
             {

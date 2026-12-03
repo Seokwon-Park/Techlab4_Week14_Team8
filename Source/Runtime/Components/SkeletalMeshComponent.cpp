@@ -504,7 +504,7 @@ void USkeletalMeshComponent::SerializeSingleAnimation(FStructuredArchive::FRecor
 		return;
 
 	// AssetManager 캐시로 불러온다 (디테일 패널이 고를 때와 같은 객체)
-	UAnimationAsset* Loaded = BlendSpaceFile::IsBlendSpace2DPath(Path)
+	UAnimationAsset* Loaded = (BlendSpaceFile::IsBlendSpace2DPath(Path) || BlendSpaceFile::IsAimOffsetPath(Path))
 		? static_cast<UAnimationAsset*>(UAssetManager::LoadBlendSpace2D(Path))
 		: BlendSpaceFile::IsBlendSpacePath(Path)
 		? static_cast<UAnimationAsset*>(UAssetManager::LoadBlendSpace(Path))

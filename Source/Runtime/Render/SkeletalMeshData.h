@@ -71,6 +71,7 @@ struct FSkeletalMeshData
 	TArray<FBoneInfo> Bones;
 	FBox BindAABB;
 	FString SourcePath;
+	FString SkeletonPath; // Content 기준 .skeleton 경로. 비어 있으면 메시 옆의 Name.skeleton
 	TArray<FClothSectionBinding> ClothSectionBindings;
 
 	static bool ValidateClothSectionBindings(const TArray<FClothSectionBinding>& Bindings,

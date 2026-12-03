@@ -7,8 +7,9 @@
 #include "Render/RenderDevice.h"
 #include "Core/Misc/Paths.h"
 #include "Editor/EditorUI/EditorIcons.h"
-#include "Editor/EditorUI/EditorTabContainer.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 #include "Editor/EditorUI/EditorTitleBar.h"
+#include "Editor/HitoriEd/EditorEngine.h"
 
 namespace fs = std::filesystem;
 
@@ -43,8 +44,8 @@ namespace
 	}
 }
 
-FHomeTab::FHomeTab(FEditorTabContainer& InContainer, IEditorTab* InMenuSource)
-	: Container(InContainer)
+FHomeTab::FHomeTab(UEditorEngine& InEditorEngine, IEditorTab* InMenuSource)
+	: EditorEngine(InEditorEngine)
 	, MenuSource(InMenuSource)
 {
 	View.Init();
@@ -90,20 +91,20 @@ void FHomeTab::SwitchToProject(const fs::path& ProjectFile)
 		return;
 	}
 
-	const std::wstring Message = L"Open " + ProjectFile.stem().wstring() +
-		L"?\n\nThe editor restarts with this project. Save the current level first if it has changes you want to keep.";
-	if (MessageBoxW(GetActiveWindow(), Message.c_str(), L"Open Project", MB_OKCANCEL | MB_ICONQUESTION) != IDOK)
-		return;
-	// 열린 에셋 편집기(BP, 파티클 등)마다 저장할지 묻는다. 하나라도 취소하면 그대로 둔다.
-	if (!Container.ConfirmCloseAllTabs())
-		return;
-
-	FString Error;
-	if (!LaunchEditor(ProjectFile, Error))
+	const FString Message = "Open " + FPaths::ToUtf8(ProjectFile.stem()) + "?\n\nThe editor restarts with this project.";
+	EditorDialogs::ShowConfirm(EEditorDialogType::Question, "Open Project", Message, "Open", [this, ProjectFile]
 	{
-		View.SetError(Error);
-		return;
-	}
-	RecentProjects::Add(ProjectFile);
-	RequestEngineExit("switching project");
+		// 저장하지 않은 레벨과 에셋이 있으면 묻는다. 취소하면 그대로 둔다.
+		EditorEngine.RequestCloseEditor([this, ProjectFile]
+		{
+			FString Error;
+			if (!LaunchEditor(ProjectFile, Error))
+			{
+				View.SetError(Error);
+				return;
+			}
+			RecentProjects::Add(ProjectFile);
+			RequestEngineExit("switching project");
+		});
+	});
 }

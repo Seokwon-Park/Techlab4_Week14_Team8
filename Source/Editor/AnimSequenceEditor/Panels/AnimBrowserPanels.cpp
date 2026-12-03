@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "AnimBrowserPanels.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
 #include "Editor/SkeletalMeshEditor/Panels/BoneHierarchyPanel.h"
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Editor/EditorUI/EditorStyle.h"
@@ -8,6 +9,7 @@
 #include "Asset/AssetManager.h"
 #include "Asset/AssetUtils.h"
 #include "Core/Misc/Paths.h"
+#include "Render/SkeletalMesh.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -16,11 +18,9 @@
 
 namespace
 {
-    // 미리보기 메시 경로는 표기가 달라도 같은 파일이면 같게 본다.
-    FString ResolveMeshPath(const FString& Path)
+    const USkeletalMesh* FindMesh(const FString& Path)
     {
-        const FString Resolved = FAssetUtils::ResolveAssetFilePath(Path);
-        return Resolved.empty() ? Path : Resolved;
+        return Cast<USkeletalMesh>(UAssetManager::FindLoadedAsset(FAssetUtils::GetAssetKey(Path)));
     }
 
     FString FormatAssetDisplayName(const std::filesystem::path& FilePath)
@@ -65,16 +65,16 @@ void FAnimAssetBrowserView::Refresh(const FString& PreviewMeshPath)
     namespace fs = std::filesystem;
 
     bScanned = true;
+    const USkeletalMesh* Mesh = FindMesh(PreviewMeshPath);
     LastPreviewMeshPath = PreviewMeshPath;
+    LastSkeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
     Entries.Empty();
 
-    if (PreviewMeshPath.empty())
+    if (!Mesh)
     {
         return;
     }
-    const FString CurrentMesh = ResolveMeshPath(PreviewMeshPath);
 
-    // 같은 미리보기 메시로 임포트한 애니메이션 = Unreal의 "같은 스켈레톤" 필터
     std::error_code Ec;
     const fs::path ContentRoot = FPaths::ProjectContentDir();
     for (fs::recursive_directory_iterator It(ContentRoot, fs::directory_options::skip_permission_denied, Ec), End;
@@ -90,7 +90,7 @@ void FAnimAssetBrowserView::Refresh(const FString& PreviewMeshPath)
             continue;
         }
         const UAnimSequence* Sequence = UAssetManager::LoadAnimSequence(Path);
-        if (!Sequence || ResolveMeshPath(Sequence->GetPreviewMeshPath()) != CurrentMesh)
+        if (!Sequence || !SkeletonAssetUtils::IsAnimationForMesh(*Sequence, *Mesh))
         {
             continue;
         }
@@ -120,7 +120,8 @@ void FAnimAssetBrowserView::Refresh(const FString& PreviewMeshPath)
 
 bool FAnimAssetBrowserView::Draw(const FString& PreviewMeshPath, const FString& CurrentAnimPath, bool bShowDirtyNotice, FString& OutOpenedPath)
 {
-    if (!bScanned || LastPreviewMeshPath != PreviewMeshPath)
+    const USkeletalMesh* Mesh = FindMesh(PreviewMeshPath);
+    if (!bScanned || LastPreviewMeshPath != PreviewMeshPath || LastSkeleton != (Mesh ? Mesh->GetSkeleton() : nullptr))
     {
         Refresh(PreviewMeshPath);
     }
@@ -268,10 +269,8 @@ bool FAnimAssetBrowserView::Draw(const FString& PreviewMeshPath, const FString& 
 
 void FAnimAssetBrowserPanel::DrawContent()
 {
-    const UAnimSequence* Current = Editor.GetSequence();
-    const FString PreviewMesh = Current ? Current->GetPreviewMeshPath() : FString();
     FString OpenedPath;
-    if (BrowserView.Draw(PreviewMesh, Editor.GetAssetPath(), Editor.IsDirty(), OpenedPath))
+    if (BrowserView.Draw(Editor.GetPreviewMeshAssetPath(), Editor.GetAssetPath(), Editor.IsDirty(), OpenedPath))
     {
         Editor.OpenFromAssetBrowser(OpenedPath);
     }

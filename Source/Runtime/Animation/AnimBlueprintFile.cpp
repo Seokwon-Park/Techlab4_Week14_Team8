@@ -111,6 +111,20 @@ namespace
         return Value;
     }
 
+    json WriteFloatInput(const FAnimBlueprintFloatInput& Value)
+    {
+        return { { "bUseVariable", Value.bUseVariable }, { "Variable", Value.Variable }, { "Constant", Value.Constant } };
+    }
+
+    FAnimBlueprintFloatInput ReadFloatInput(const json& Object)
+    {
+        FAnimBlueprintFloatInput Value;
+        Value.bUseVariable = Object.at("bUseVariable").get<bool>();
+        Value.Variable = Object.at("Variable").get<FString>();
+        Value.Constant = Object.at("Constant").get<float>();
+        return Value;
+    }
+
     json WriteNode(const FAnimBlueprintNode& Value)
     {
         json Object;
@@ -129,7 +143,13 @@ namespace
         Object["PlayRate"] = Value.PlayRate;
         Object["ChildGraphId"] = Value.ChildGraphId;
         Object["Position"] = { { "X", Value.Position.X }, { "Y", Value.Position.Y } };
-        Object["FloatInput"] = { { "bUseVariable", Value.FloatInput.bUseVariable }, { "Variable", Value.FloatInput.Variable }, { "Constant", Value.FloatInput.Constant } };
+        Object["FloatInput"] = WriteFloatInput(Value.FloatInput);
+
+        if (Value.Type == EAnimBlueprintNodeType::AimOffset)
+        {
+            Object["PitchInput"] = WriteFloatInput(Value.PitchInput);
+            Object["AlphaInput"] = WriteFloatInput(Value.AlphaInput);
+        }
 
         if (Value.Type == EAnimBlueprintNodeType::State)
         {
@@ -144,7 +164,7 @@ namespace
     {
         FAnimBlueprintNode Value;
         Value.Id = ReadInt(Object, "Id");
-        Value.Type = ReadEnum<EAnimBlueprintNodeType>(Object, "Type", 8);
+        Value.Type = ReadEnum<EAnimBlueprintNodeType>(Object, "Type", static_cast<int32>(EAnimBlueprintNodeType::AimOffset));
         Value.Name = Object.at("Name").get<FString>();
         Value.InputPosePinId = ReadInt(Object, "InputPosePinId");
         Value.SecondInputPosePinId = ReadInt(Object, "SecondInputPosePinId");
@@ -160,10 +180,14 @@ namespace
         const json& Position = Object.at("Position");
         Value.Position.X = Position.at("X").get<float>();
         Value.Position.Y = Position.at("Y").get<float>();
-        const json& Input = Object.at("FloatInput");
-        Value.FloatInput.bUseVariable = Input.at("bUseVariable").get<bool>();
-        Value.FloatInput.Variable = Input.at("Variable").get<FString>();
-        Value.FloatInput.Constant = Input.at("Constant").get<float>();
+        Value.FloatInput = ReadFloatInput(Object.at("FloatInput"));
+
+        if (Value.Type == EAnimBlueprintNodeType::AimOffset)
+        {
+            Value.PitchInput = ReadFloatInput(Object.at("PitchInput"));
+            Value.AlphaInput = ReadFloatInput(Object.at("AlphaInput"));
+        }
+
         Value.OnEnter = ReadStateEvent(Object, "OnEnter");
         Value.OnExit = ReadStateEvent(Object, "OnExit");
         return Value;
@@ -524,7 +548,7 @@ bool AnimBlueprintFile::Validate(const FAnimBlueprintData& Data, FString& OutErr
 
         for (const FAnimBlueprintNode& Node : Graph.Nodes)
         {
-            if (!AddId(Node.Id) || !std::isfinite(Node.Position.X) || !std::isfinite(Node.Position.Y) || !std::isfinite(Node.PlayRate) || Node.PlayRate < 0.0f || !std::isfinite(Node.FloatInput.Constant))
+            if (!AddId(Node.Id) || !std::isfinite(Node.Position.X) || !std::isfinite(Node.Position.Y) || !std::isfinite(Node.PlayRate) || Node.PlayRate < 0.0f || !std::isfinite(Node.FloatInput.Constant) || !std::isfinite(Node.PitchInput.Constant) || !std::isfinite(Node.AlphaInput.Constant))
             {
                 return Fail("Node ID, position or playback setting is invalid.");
             }
@@ -540,6 +564,10 @@ bool AnimBlueprintFile::Validate(const FAnimBlueprintData& Data, FString& OutErr
             case EAnimBlueprintNodeType::SequencePlayer:
             case EAnimBlueprintNodeType::BlendSpacePlayer:
             case EAnimBlueprintNodeType::StateMachine:
+                Required[2] = true;
+                break;
+            case EAnimBlueprintNodeType::AimOffset:
+                Required[0] = true;
                 Required[2] = true;
                 break;
             case EAnimBlueprintNodeType::TwoWayBlend:

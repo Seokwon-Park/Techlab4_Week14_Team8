@@ -45,10 +45,9 @@ public:
 
 	const char* GetEditorTypeName() const override { return "Blueprint"; }
 	bool IsDirty() const override { return bDirty; }
-	bool ConfirmClose() override;
 
 	// 템플릿 상태를 .bp에 쓴다. 실패하면 로그와 메시지 창을 띄운다.
-	bool Save();
+	bool Save() override;
 
 	// 템플릿 액터 전체가 화면에 들어오게 카메라를 옮긴다.
 	void FocusTemplate();

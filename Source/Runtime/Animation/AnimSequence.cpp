@@ -1,9 +1,11 @@
 #include "EnginePCH.h"
+#include "Asset/AssetManager.h"
 #include "Asset/AssetUtils.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceFile.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimationRuntime.h"
+#include "Animation/Skeleton.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include <algorithm>
@@ -14,7 +16,7 @@
 namespace
 {
 	constexpr uint32 AnimSequenceMagic = 0x4D494E41; // ANIM
-	constexpr uint32 AnimSequenceVersion = 5;        // 2: 미리보기 메시 경로, 3: Notify, 4: 루트 모션 설정, 5: Root Lock 기준
+	constexpr uint32 AnimSequenceVersion = 6;        // 2: 미리보기 메시 경로, 3: Notify, 4: 루트 모션 설정, 5: Root Lock 기준, 6: 스켈레톤
 	constexpr int64 BytesPerBoneKey = 10 * sizeof(float);
 
 	void SerializeName(FArchive& Ar, FString& Name)
@@ -120,6 +122,11 @@ void UAnimSequence::Serialize(FArchive& Ar)
 	{
 		Ar << RootLockMode;
 	}
+	FString SavedSkeletonPath = bLoading ? FString{} : SkeletonPath;
+	if (Version >= 6)
+	{
+		SerializeName(Ar, SavedSkeletonPath);
+	}
 	if (Ar.IsError() || RootLockMode > static_cast<uint8>(ERootMotionRootLock::Zero))
 	{
 		Ar.SetError();
@@ -132,6 +139,25 @@ void UAnimSequence::Serialize(FArchive& Ar)
 	{
 		Ar.SetError();
 		return;
+	}
+
+	// v6: 트랙마다 원본 메시의 뼈 위치. 기록이 없으면 0개
+	TArray<FVector> SourceLocations;
+	if (Version >= 6)
+	{
+		if (!bLoading && RetargetSourceLocations.Num() == TrackCount)
+		{
+			SourceLocations = RetargetSourceLocations;
+		}
+		int32 SourceCount = SourceLocations.Num();
+		Ar << SourceCount;
+		if (Ar.IsError() || (SourceCount != 0 && SourceCount != TrackCount))
+		{
+			Ar.SetError();
+			return;
+		}
+		SourceLocations.SetNum(SourceCount);
+		SerializeKeys(Ar, SourceLocations);
 	}
 
 	TArray<FBoneAnimationTrack> LoadedTracks;
@@ -189,6 +215,8 @@ void UAnimSequence::Serialize(FArchive& Ar)
         }
         Initialize(std::move(Name), std::move(LoadedTracks), Rate, Length);
         SetPreviewMeshPath(std::move(PreviewPath));
+        SkeletonPath = std::move(SavedSkeletonPath);
+        RetargetSourceLocations = std::move(SourceLocations);
         bEnableRootMotion = bRootMotion != 0;
         bForceRootLock = bRootLock != 0;
         RootMotionRootLock = static_cast<ERootMotionRootLock>(RootLockMode);
@@ -224,6 +252,7 @@ bool AnimSequenceFile::Read(const std::filesystem::path& Path, UAnimSequence& Se
 	if (!Reader.IsError())
 	{
 		Sequence.SetAssetPath(FAssetUtils::GetAssetKey(Path.generic_string()));
+		Sequence.ResolveSkeleton();
 		return true;
 	}
 	OutError = "Animation binary: invalid or unsupported sequence data";
@@ -338,6 +367,69 @@ const FBoneAnimationTrack* UAnimSequence::FindRootTrack() const
 	return Tracks.IsEmpty() ? nullptr : &Tracks[0];
 }
 
+void UAnimSequence::ResolveSkeleton()
+{
+	const FString Path = SkeletonFile::Resolve(SkeletonPath, GetPreviewMeshPath(), GetAssetPath());
+	Skeleton = Path.empty() ? nullptr : UAssetManager::LoadSkeleton(Path);
+	if (Path.empty() && !SkeletonPath.empty())
+	{
+		HTR_LOG(Warning, "Skeleton not found for animation {}: {}", GetAssetPath(), SkeletonPath);
+	}
+}
+
+void UAnimSequence::SetRetargetSource(const TArray<FBoneInfo>& SourceBones)
+{
+	RetargetSourceLocations.Empty();
+	const UAnimDataModel* Model = GetDataModel();
+	if (!Model)
+	{
+		return;
+	}
+
+	for (const FBoneAnimationTrack& Track : Model->GetBoneAnimationTracks())
+	{
+		FVector Location(0.0f, 0.0f, 0.0f);
+		for (const FBoneInfo& Bone : SourceBones)
+		{
+			if (Bone.Name == Track.Name)
+			{
+				Location = Bone.LocalBindPose.Location;
+				break;
+			}
+		}
+		RetargetSourceLocations.Add(Location);
+	}
+}
+
+FVector UAnimSequence::RetargetTranslation(const FVector& Location, int32 TrackIndex, const FBoneInfo& TargetBone) const
+{
+	const int32 SkeletonBone = Skeleton ? Skeleton->FindBoneIndex(TargetBone.Name) : -1;
+	if (SkeletonBone < 0)
+	{
+		return Location;
+	}
+
+	const FSkeletonBone& Bone = Skeleton->GetBones()[SkeletonBone];
+	switch (Bone.TranslationRetargetingMode)
+	{
+	case EBoneTranslationRetargetingMode::Skeleton:
+		return TargetBone.LocalBindPose.Location;
+
+	case EBoneTranslationRetargetingMode::AnimationScaled:
+	{
+		const FVector& Source = TrackIndex < RetargetSourceLocations.Num()
+			? RetargetSourceLocations[TrackIndex] : Bone.RefPose.Location;
+		const float SourceLength = Source.Length();
+		// 원본 뼈 길이가 0이면 비율을 정할 수 없으므로 그대로 둔다
+		return SourceLength > KINDA_SMALL_NUMBER
+			? Location * (TargetBone.LocalBindPose.Location.Length() / SourceLength) : Location;
+	}
+
+	default:
+		return Location;
+	}
+}
+
 bool GDebugSkipRootLock = false;
 
 void UAnimSequence::GetAnimationPose(float Time, FCompactPose& OutPose, const TArray<FBoneInfo>& RefSkeleton, bool bExtractRootMotion) const
@@ -358,8 +450,10 @@ void UAnimSequence::GetAnimationPose(float Time, FCompactPose& OutPose, const TA
 
     const double Frame = static_cast<double>(FMath::Clamp(Time, 0.0f, Length)) * Rate.AsDecimal();
 
-    for (const FBoneAnimationTrack& Track : Model->GetBoneAnimationTracks())
+    const TArray<FBoneAnimationTrack>& Tracks = Model->GetBoneAnimationTracks();
+    for (int32 TrackIndex = 0; TrackIndex < Tracks.Num(); ++TrackIndex)
     {
+        const FBoneAnimationTrack& Track = Tracks[TrackIndex];
         int32 BoneIndex = -1;
         for (int32 Index = 0; Index < RefSkeleton.Num(); ++Index)
         {
@@ -397,6 +491,7 @@ void UAnimSequence::GetAnimationPose(float Time, FCompactPose& OutPose, const TA
 		};
 
         Sample(Keys.PosKeys, Bone.Location, Lerp);
+        Bone.Location = RetargetTranslation(Bone.Location, TrackIndex, RefSkeleton[BoneIndex]);
         Sample(Keys.ScaleKeys, Bone.Scale, Lerp);
         Sample(Keys.RotKeys, Bone.Rotation, [](const FQuat& A, const FQuat& B, float Alpha)
         {
@@ -427,6 +522,8 @@ void UAnimSequence::GetAnimationPose(float Time, FCompactPose& OutPose, const TA
 					break;
 				case ERootMotionRootLock::AnimFirstFrame:
 					LockTransform = SampleTrack(RootTrack->InternalTrack, 0.0);
+					LockTransform.Location = RetargetTranslation(LockTransform.Location,
+						static_cast<int32>(RootTrack - Tracks.GetData()), RefSkeleton[Index]);
 					break;
 				case ERootMotionRootLock::Zero:
 					LockTransform = FTransform::Identity;

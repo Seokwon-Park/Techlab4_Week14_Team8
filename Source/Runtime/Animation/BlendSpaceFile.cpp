@@ -108,6 +108,14 @@ bool BlendSpaceFile::IsBlendSpace2DPath(const FString& Path)
     return Extension == ".blendspace2d";
 }
 
+bool BlendSpaceFile::IsAimOffsetPath(const FString& Path)
+{
+    FString Extension = std::filesystem::path(Path).extension().string();
+    std::transform(Extension.begin(), Extension.end(), Extension.begin(),
+        [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+    return Extension == ".aimoffset";
+}
+
 bool BlendSpaceFile::IsBlendSpacePath(const FString& Path)
 {
     FString Extension = std::filesystem::path(Path).extension().string();

@@ -345,8 +345,3 @@ void FAnimBlueprintEditorTab::OnRender(bool bActive)
 
     FDockedAssetEditorTab::OnRender(bActive);
 }
-
-void FAnimBlueprintEditorTab::OnCloseRequested()
-{
-    Editor.HandleTabClose(*this);
-}

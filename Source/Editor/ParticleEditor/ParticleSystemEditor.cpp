@@ -426,19 +426,6 @@ bool FParticleSystemEditor::Save()
 	return true;
 }
 
-bool FParticleSystemEditor::ConfirmClose()
-{
-	if (!bDirty) return true;
-
-	const int Result = MessageBoxW(GetActiveWindow(), L"Save changes to this particle system?",
-		L"Particle System", MB_YESNOCANCEL | MB_ICONQUESTION);
-	if (Result == IDCANCEL) return false;
-	if (Result == IDYES) return Save();
-
-	RevertFromDisk();   // 캐시 객체가 레벨과 공유되므로, 저장 안 한 편집을 남겨 두면 안 된다
-	return true;
-}
-
 void FParticleSystemEditor::RevertFromDisk()
 {
 	CurveTracks.Reset();

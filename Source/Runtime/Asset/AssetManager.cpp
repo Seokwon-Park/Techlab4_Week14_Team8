@@ -20,8 +20,10 @@
 
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceFile.h"
+#include "Animation/Skeleton.h"
 #include "Animation/BlendSpace1D.h"
 #include "Animation/BlendSpace2D.h"
+#include "Animation/AimOffsetBlendSpace.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Asset/AssetUtils.h"
 
@@ -370,6 +372,12 @@ void UAssetManager::RefreshAssetPaths(const fs::path& OldPath, const fs::path& N
 		});
 		auto NoOp = [](auto*) {};
 		RekeyMap(Self.AnimSequenceMap, NoOp);
+		RekeyMap(Self.SkeletonMap, [&MapKey](USkeleton* Skeleton)
+		{
+			const FString Moved = MapKey(Skeleton->GetAssetPath());
+			if (!Moved.empty())
+				Skeleton->SetAssetPath(Moved);
+		});
 		RekeyMap(Self.BlendSpaceMap, NoOp);
 		RekeyMap(Self.BlendSpace2DMap, NoOp);
 		RekeyMap(Self.ParticleSystemMap, NoOp);
@@ -647,6 +655,7 @@ void UAssetManager::Shutdown()
 	Get().AssetMap.Empty();
 	Get().SoundMap.Empty();
 	Get().AnimSequenceMap.Empty();
+	Get().SkeletonMap.Empty();
 	Get().BlendSpaceMap.Empty();
 	Get().BlendSpace2DMap.Empty();
 }
@@ -775,6 +784,8 @@ URenderAsset* UAssetManager::LoadFbxMesh(const FString& Path, FString& OutError)
 	{
 		auto* Mesh = NewObject<USkeletalMesh>();
 		if (!Mesh->Build(std::move(Data.SkeletalMesh), OutError)) return nullptr;
+		Mesh->SetPath(Key);
+		Mesh->ResolveSkeleton();
 		Asset = Mesh;
 	}
 	if (!Asset) { OutError = "FBX binary: mesh resource creation failed: " + Path; return nullptr; }
@@ -802,6 +813,42 @@ UAnimSequence* UAssetManager::LoadAnimSequence(const FString& Path)
 
 	Get().AnimSequenceMap[Key] = Sequence;
 	return Sequence;
+}
+
+USkeleton* UAssetManager::LoadSkeleton(const FString& Path)
+{
+	// 절대 경로로 불러도 같은 객체를 돌려준다
+	const FString Key = FAssetUtils::GetAssetKey(Path);
+	if (USkeleton** Found = Get().SkeletonMap.Find(Key))
+	{
+		return *Found;
+	}
+
+	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
+	USkeleton* Skeleton = NewObject<USkeleton>();
+	FString Error;
+	if (!SkeletonFile::Read(FPaths::FromUtf8(FilePath.empty() ? Path : FilePath), *Skeleton, Error))
+	{
+		HTR_LOG(Warning, "Failed to load skeleton: {} ({})", Path, Error);
+		delete Skeleton;
+		return nullptr;
+	}
+
+	Get().SkeletonMap[Key] = Skeleton;
+	return Skeleton;
+}
+
+void UAssetManager::RelinkSkeletons()
+{
+	for (const auto& [Key, Asset] : Get().AssetMap)
+	{
+		if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(Asset))
+			Mesh->ResolveSkeleton();
+	}
+	for (const auto& [Key, Sequence] : Get().AnimSequenceMap)
+	{
+		Sequence->ResolveSkeleton();
+	}
 }
 
 bool UAssetManager::ReorientStaticMesh(UStaticMesh& Mesh, const std::function<FVector(const FVector&)>& Rotate)
@@ -1003,7 +1050,9 @@ UBlendSpace2D* UAssetManager::LoadBlendSpace2D(const FString& Path)
 	}
 
 	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
-	UBlendSpace2D* BlendSpace = NewObject<UBlendSpace2D>();
+	UBlendSpace2D* BlendSpace = BlendSpaceFile::IsAimOffsetPath(Path)
+		? NewObject<UAimOffsetBlendSpace>()
+		: NewObject<UBlendSpace2D>();
 
 	FString Error;
 	if (!BlendSpaceFile::Read(std::filesystem::path(FilePath.empty() ? Path : FilePath), *BlendSpace, Error))

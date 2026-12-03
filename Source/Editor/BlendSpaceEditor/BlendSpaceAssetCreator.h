@@ -25,4 +25,5 @@ private:
     std::filesystem::path CreateDirectory;
     bool bOpenDialog = false;
     bool bCreate2D = false;   // Create BlendSpace 2D로 열었다 (.blendspace2d)
+    bool bCreateAimOffset = false;   // Create Aim Offset으로 열었다 (.aimoffset)
 };
