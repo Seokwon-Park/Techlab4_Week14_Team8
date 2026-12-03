@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "SkeletalMeshSettingsPanel.h"
 #include "Editor/SkeletalMeshEditor/SkeletalMeshEditor.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 FSkeletalMeshSettingsPanel::FSkeletalMeshSettingsPanel(FSkeletalMeshEditor& InEditor)
 	: FSkeletalMeshEditorPanel(InEditor, "Preview Scene Settings")
@@ -31,7 +32,7 @@ void FSkeletalMeshSettingsPanel::DrawContent()
 	}
 
 	bool bShowBoneVisualizer = Editor.IsBoneVisualizerVisible();
-	if (ImGui::Checkbox("Show Bone Visualizer", &bShowBoneVisualizer))
+	if (EditorStyle::Checkbox("Show Bone Visualizer", &bShowBoneVisualizer))
 	{
 		Editor.SetBoneVisualizerVisible(bShowBoneVisualizer);
 	}
@@ -39,14 +40,14 @@ void FSkeletalMeshSettingsPanel::DrawContent()
 	if (FEditorViewportClient* Client = Editor.GetViewportClient())
 	{
 		bool bWireframe = Client->IsWireframe();
-		if (ImGui::Checkbox("Wireframe", &bWireframe))
+		if (EditorStyle::Checkbox("Wireframe", &bWireframe))
 		{
 			Client->SetViewMode(bWireframe ? VMI_Wireframe : VMI_Lit);
 		}
 	}
 
 	bool bHeatmap = Editor.IsWeightHeatmapEnabled();
-	if (ImGui::Checkbox("Weight Heatmap", &bHeatmap))
+	if (EditorStyle::Checkbox("Weight Heatmap", &bHeatmap))
 	{
 		Editor.SetWeightHeatmap(bHeatmap);
 	}

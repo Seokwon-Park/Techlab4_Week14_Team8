@@ -332,10 +332,10 @@ void FOutputLogPanel::RenderContents()
 	if (ImGui::BeginPopup("##LogFiltersPopup"))
 	{
 		EditorIcons::MenuSection("Verbosity");
-		if (ImGui::Checkbox("Messages", &bShowMessages)) bLogTextDirty = true;
-		if (ImGui::Checkbox("Warnings", &bShowWarnings)) bLogTextDirty = true;
-		if (ImGui::Checkbox("Errors", &bShowErrors)) bLogTextDirty = true;
-		if (ImGui::Checkbox("Commands", &bShowCommands)) bLogTextDirty = true;
+		if (EditorStyle::Checkbox("Messages", &bShowMessages)) bLogTextDirty = true;
+		if (EditorStyle::Checkbox("Warnings", &bShowWarnings)) bLogTextDirty = true;
+		if (EditorStyle::Checkbox("Errors", &bShowErrors)) bLogTextDirty = true;
+		if (EditorStyle::Checkbox("Commands", &bShowCommands)) bLogTextDirty = true;
 		ImGui::Separator();
 		if (ImGui::MenuItem("Show All"))
 		{
@@ -347,7 +347,7 @@ void FOutputLogPanel::RenderContents()
 
 	if (ImGui::BeginPopup("##LogSettingsPopup"))
 	{
-		ImGui::Checkbox("Auto-scroll", &AutoScroll);
+		EditorStyle::Checkbox("Auto-scroll", &AutoScroll);
 		ImGui::Separator();
 		if (ImGui::MenuItem("Copy All")) CopyToClipboard = true;
 		if (ImGui::MenuItem("Clear Log")) ClearLog();

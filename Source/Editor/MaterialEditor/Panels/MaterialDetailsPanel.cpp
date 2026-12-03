@@ -5,10 +5,13 @@
 #include "Editor/HitoriEd/EditorDragDrop.h"
 #include "Asset/AssetManager.h"
 #include "Render/Material.h"
+#include "Render/MaterialInstanceConstant.h"
 #include "Render/Texture2D.h"
 #include "UObject/UObjectIterator.h"
 
+#include <cstring>
 #include <filesystem>
+#include <functional>
 
 namespace
 {
@@ -37,15 +40,21 @@ namespace
 		ImGui::TableSetColumnIndex(1);
 	}
 
-	bool DrawMaterialTextureRow(const char* Label, const char* Id, UMaterial* Material, int32 SlotIndex)
+	// 텍스처 값 칸 (썸네일 + 콤보). OnPick이 있으면 그쪽으로 넘기고, 없으면 Material의 슬롯을 바로 바꾼다
+	bool DrawMaterialTextureValue(UMaterialInterface* Material, int32 SlotIndex,
+		const std::function<void(UTexture2D*)>& OnPick = nullptr)
 	{
 		bool bChanged = false;
 		UTexture2D* Current = Material->GetTexture(SlotIndex);
+		auto Assign = [&](UTexture2D* Texture)
+		{
+			if (OnPick) OnPick(Texture);
+			else Material->SetTexture(SlotIndex, Texture);
+		};
 		const float ThumbSize = EditorStyle::Scale(44.0f);
 		const float ItemThumbSize = EditorStyle::Scale(22.0f);
 
-		DrawPropRowLabel(Label);
-		ImGui::PushID(Id);
+		ImGui::PushID("TexValue");
 
 		if (Current && Current->GetResource() && Current->GetResource()->GetSRV())
 			ImGui::Image((ImTextureID)Current->GetResource()->GetSRV(), ImVec2(ThumbSize, ThumbSize));
@@ -59,7 +68,7 @@ namespace
 				UTexture2D* Dropped = *static_cast<UTexture2D**>(Payload->Data);
 				if (Dropped != Current)
 				{
-					Material->SetTexture(SlotIndex, Dropped);
+					Assign(Dropped);
 					Current = Dropped;
 					bChanged = true;
 				}
@@ -77,7 +86,7 @@ namespace
 		{
 			if (ImGui::Selectable("None", Current == nullptr) && Current != nullptr)
 			{
-				Material->SetTexture(SlotIndex, nullptr);
+				Assign(nullptr);
 				Current = nullptr;
 				bChanged = true;
 			}
@@ -96,7 +105,7 @@ namespace
 				ImGui::SameLine();
 				if (ImGui::Selectable(GetTextureDisplayName(TexPath).c_str(), bSelected, ImGuiSelectableFlags_None, ImVec2(0.0f, ItemThumbSize)) && !bSelected)
 				{
-					Material->SetTexture(SlotIndex, Tex);
+					Assign(Tex);
 					Current = Tex;
 					bChanged = true;
 				}
@@ -114,7 +123,7 @@ namespace
 				{
 					if (UTexture2D* Loaded = UAssetManager::GetAssetByPath<UTexture2D>(UnloadedPath))
 					{
-						Material->SetTexture(SlotIndex, Loaded);
+						Assign(Loaded);
 						Current = Loaded;
 						bChanged = true;
 					}
@@ -132,7 +141,7 @@ namespace
 		ImGui::BeginDisabled(Current == nullptr);
 		if (ImGui::Button("X", ImVec2(EditorStyle::Scale(22.0f), 0.0f)))
 		{
-			Material->SetTexture(SlotIndex, nullptr);
+			Assign(nullptr);
 			bChanged = true;
 		}
 		ImGui::EndDisabled();
@@ -146,6 +155,15 @@ namespace
 		ImGui::PopID();
 		return bChanged;
 	}
+
+	bool DrawMaterialTextureRow(const char* Label, const char* Id, UMaterialInterface* Material, int32 SlotIndex)
+	{
+		DrawPropRowLabel(Label);
+		ImGui::PushID(Id);
+		const bool bChanged = DrawMaterialTextureValue(Material, SlotIndex);
+		ImGui::PopID();
+		return bChanged;
+	}
 }
 
 FMaterialDetailsPanel::FMaterialDetailsPanel(FMaterialEditor& InEditor)
@@ -155,15 +173,29 @@ FMaterialDetailsPanel::FMaterialDetailsPanel(FMaterialEditor& InEditor)
 
 void FMaterialDetailsPanel::DrawContent()
 {
-	UMaterial* Material = Editor.GetMaterial();
-	if (!Material)
+	UMaterialInterface* Asset = Editor.GetMaterial();
+	if (!Asset)
 	{
 		ImGui::TextDisabled("No material loaded.");
 		return;
 	}
 
 	ImGui::TextDisabled("Asset: %s", Editor.GetAssetPath().c_str());
+	ImGui::TextDisabled("Class: %s", Asset->IsMaterialInstance() ? "Material Instance Constant" : "Material");
 	ImGui::Separator();
+
+	if (UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(Asset))
+	{
+		DrawInstanceContent(*Instance);
+		return;
+	}
+	if (UMaterial* Material = Cast<UMaterial>(Asset))
+		DrawMaterialContent(*Material);
+}
+
+void FMaterialDetailsPanel::DrawMaterialContent(UMaterial& MaterialRef)
+{
+	UMaterial* Material = &MaterialRef;
 
 	bool bModified = false;
 
@@ -202,13 +234,13 @@ void FMaterialDetailsPanel::DrawContent()
 			}
 
 			DrawPropRowLabel("Two Sided");
-			if (ImGui::Checkbox("##TwoSided", &Material->bTwoSided))
+			if (EditorStyle::Checkbox("##TwoSided", &Material->bTwoSided))
 				bModified = true;
 
 			if (Material->IsTranslucent() || Material->BlendMode == EMaterialBlendMode::Additive)
 			{
 				DrawPropRowLabel("Before DOF");
-				if (ImGui::Checkbox("##BeforeDOF", &Material->bRenderBeforeDOF))
+				if (EditorStyle::Checkbox("##BeforeDOF", &Material->bRenderBeforeDOF))
 					bModified = true;
 			}
 
@@ -256,7 +288,7 @@ void FMaterialDetailsPanel::DrawContent()
 			bModified |= DrawMaterialTextureRow("Normal Map", "NormalTex", Material, 1);
 
 			DrawPropRowLabel("Flip Normal Y");
-			if (ImGui::Checkbox("##FlipNormalY", &Material->bFlipNormalY))
+			if (EditorStyle::Checkbox("##FlipNormalY", &Material->bFlipNormalY))
 				bModified = true;
 
 			ImGui::BeginDisabled(Material->IsUnlit());
@@ -292,6 +324,319 @@ void FMaterialDetailsPanel::DrawContent()
 				bModified = true;
 
 			ImGui::EndTable();
+		}
+	}
+
+	if (bModified)
+		Editor.MarkDirty();
+}
+
+namespace
+{
+	// 인스턴스 에디터의 한 줄: [덮어쓰기 체크박스] 이름 | 값. 체크를 바꾸면 bToggled
+	void DrawOverrideRowLabel(const char* Label, bool bOverridden, bool& bToggled)
+	{
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		bool bChecked = bOverridden;
+		ImGui::PushID(Label);
+		if (EditorStyle::Checkbox("##Override", &bChecked))
+			bToggled = true;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(bOverridden ? "Overridden in this instance (uncheck to use parent value)" : "Check to override the parent value");
+		ImGui::PopID();
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		if (bOverridden)
+			ImGui::TextUnformatted(Label);
+		else
+			ImGui::TextDisabled("%s", Label);
+		ImGui::TableSetColumnIndex(1);
+	}
+
+	bool IsDescendantOrSelf(const UMaterialInterface* Candidate, const UMaterialInterface* Root)
+	{
+		for (const UMaterialInterface* Current = Candidate; Current; Current = Current->GetParentInterface())
+		{
+			if (Current == Root) return true;
+		}
+		return false;
+	}
+
+	FString GetMaterialName(const UMaterialInterface* Material)
+	{
+		if (!Material) return "None";
+		return Material->GetPath().empty() ? FString("(Transient)") : GetTextureDisplayName(Material->GetPath());
+	}
+}
+
+void FMaterialDetailsPanel::DrawInstanceContent(UMaterialInstanceConstant& Instance)
+{
+	bool bModified = false;
+
+	// ── 부모 / 계층 ──
+	if (ImGui::CollapsingHeader("General", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		if (BeginMaterialPropTable("##MicGeneralTable"))
+		{
+			DrawPropRowLabel("Parent");
+			UMaterialInterface* Parent = Instance.GetParent();
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::BeginCombo("##Parent", GetMaterialName(Parent).c_str()))
+			{
+				for (TObjectIterator<UMaterialInterface> It; It; ++It)
+				{
+					UMaterialInterface* Candidate = *It;
+					if (!Candidate || Candidate->GetPath().empty()) continue;
+					// 자기 자신이나 자기 자손은 부모가 될 수 없다
+					if (IsDescendantOrSelf(Candidate, &Instance)) continue;
+					const FString& Path = Candidate->GetPath();
+					ImGui::PushID(Candidate);
+					const FString Label = GetTextureDisplayName(Path) + (Candidate->IsMaterialInstance() ? "  [Instance]" : "");
+					if (ImGui::Selectable(Label.c_str(), Candidate == Parent) && Candidate != Parent)
+					{
+						if (Instance.SetParentEditorOnly(Candidate))
+							bModified = true;
+					}
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("%s", Path.c_str());
+					ImGui::PopID();
+				}
+				for (const FString& Path : UAssetManager::GetUnloadedAssetPaths(EAssetType::Material))
+				{
+					ImGui::PushID(Path.c_str());
+					if (ImGui::Selectable(GetTextureDisplayName(Path).c_str(), false))
+					{
+						UMaterialInterface* Loaded = UAssetManager::GetAssetByPath<UMaterialInterface>(Path);
+						if (Loaded && !IsDescendantOrSelf(Loaded, &Instance) && Instance.SetParentEditorOnly(Loaded))
+							bModified = true;
+					}
+					if (ImGui::IsItemHovered())
+						ImGui::SetTooltip("%s", Path.c_str());
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+
+			// UE 인스턴스 에디터의 "Hierarchy": 부모 → ... → UMaterial
+			DrawPropRowLabel("Hierarchy");
+			FString Chain;
+			int32 Depth = 0;
+			for (const UMaterialInterface* Current = Instance.GetParent(); Current && Depth < 16; Current = Current->GetParentInterface(), ++Depth)
+			{
+				if (!Chain.empty()) Chain += "  >  ";
+				Chain += GetMaterialName(Current);
+			}
+			ImGui::TextWrapped("%s", Chain.empty() ? "None" : Chain.c_str());
+
+			ImGui::EndTable();
+		}
+	}
+
+	// ── 파라미터 덮어쓰기 ──
+	if (ImGui::CollapsingHeader("Parameter Values", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		const char* CurrentGroup = nullptr;
+		bool bTableOpen = false;
+		for (const FMaterialParameterInfo& Info : UMaterialInterface::GetParameterInfos())
+		{
+			if (!CurrentGroup || strcmp(CurrentGroup, Info.Group) != 0)
+			{
+				if (bTableOpen) ImGui::EndTable();
+				CurrentGroup = Info.Group;
+				ImGui::SeparatorText(Info.Group);
+				bTableOpen = BeginMaterialPropTable(Info.Group);
+			}
+			if (!bTableOpen) continue;
+
+			ImGui::PushID(Info.Name);
+			const FString Name = Info.Name;
+			bool bToggled = false;
+			switch (Info.Type)
+			{
+			case EMaterialParameterType::Scalar:
+			{
+				const bool bOverridden = Instance.IsScalarParameterOverridden(Name);
+				DrawOverrideRowLabel(Info.Name, bOverridden, bToggled);
+				float Value = 0.0f;
+				Instance.GetScalarParameterValue(Name, Value);
+				if (bToggled)
+				{
+					if (bOverridden) Instance.ClearScalarParameterOverride(Name);
+					else Instance.SetScalarParameterValueEditorOnly(Name, Value);
+					Instance.NotifyDependentsChanged();
+					bModified = true;
+				}
+				ImGui::BeginDisabled(!Instance.IsScalarParameterOverridden(Name));
+				bool bChanged = false;
+				if (Info.bIsBool)
+				{
+					bool bValue = Value >= 0.5f;
+					if (EditorStyle::Checkbox("##Value", &bValue)) { Value = bValue ? 1.0f : 0.0f; bChanged = true; }
+				}
+				else
+				{
+					ImGui::SetNextItemWidth(-1.0f);
+					bChanged = ImGui::SliderFloat("##Value", &Value, Info.Min, Info.Max, "%.3f");
+				}
+				ImGui::EndDisabled();
+				if (bChanged)
+				{
+					Instance.SetScalarParameterValueEditorOnly(Name, Value);
+					bModified = true;
+				}
+				break;
+			}
+			case EMaterialParameterType::Vector:
+			{
+				const bool bOverridden = Instance.IsVectorParameterOverridden(Name);
+				DrawOverrideRowLabel(Info.Name, bOverridden, bToggled);
+				FVector4 Value;
+				Instance.GetVectorParameterValue(Name, Value);
+				if (bToggled)
+				{
+					if (bOverridden) Instance.ClearVectorParameterOverride(Name);
+					else Instance.SetVectorParameterValueEditorOnly(Name, Value);
+					Instance.NotifyDependentsChanged();
+					bModified = true;
+				}
+				ImGui::BeginDisabled(!Instance.IsVectorParameterOverridden(Name));
+				ImGui::SetNextItemWidth(-1.0f);
+				bool bChanged = false;
+				if (Info.bIsColor && Info.Extra >= 4) bChanged = ImGui::ColorEdit4("##Value", &Value.X);
+				else if (Info.bIsColor)               bChanged = ImGui::ColorEdit3("##Value", &Value.X);
+				else if (Info.Extra == 2)             bChanged = ImGui::DragFloat2("##Value", &Value.X, 0.01f);
+				else if (Info.Extra == 3)             bChanged = ImGui::DragFloat3("##Value", &Value.X, 0.01f);
+				else                                  bChanged = ImGui::DragFloat4("##Value", &Value.X, 0.01f);
+				ImGui::EndDisabled();
+				if (bChanged)
+				{
+					Instance.SetVectorParameterValueEditorOnly(Name, Value);
+					bModified = true;
+				}
+				break;
+			}
+			case EMaterialParameterType::Texture:
+			{
+				const bool bOverridden = Instance.IsTextureParameterOverridden(Name);
+				DrawOverrideRowLabel(Info.Name, bOverridden, bToggled);
+				if (bToggled)
+				{
+					UTexture2D* Current = nullptr;
+					Instance.GetTextureParameterValue(Name, Current);
+					if (bOverridden) Instance.ClearTextureParameterOverride(Name);
+					else Instance.SetTextureParameterValueEditorOnly(Name, Current);
+					Instance.NotifyDependentsChanged();
+					bModified = true;
+				}
+				ImGui::BeginDisabled(!Instance.IsTextureParameterOverridden(Name));
+				bModified |= DrawMaterialTextureValue(&Instance, Info.Extra,
+					[&Instance, &Name](UTexture2D* Picked) { Instance.SetTextureParameterValueEditorOnly(Name, Picked); });
+				ImGui::EndDisabled();
+				break;
+			}
+			}
+			ImGui::PopID();
+		}
+		if (bTableOpen) ImGui::EndTable();
+	}
+
+	// ── 머티리얼 속성 덮어쓰기 (UE의 Material Property Overrides) ──
+	if (ImGui::CollapsingHeader("Material Property Overrides", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		FMaterialInstanceBasePropertyOverrides Overrides = Instance.GetBasePropertyOverrides();
+		bool bBaseChanged = false;
+		if (BeginMaterialPropTable("##MicBaseProps"))
+		{
+			bool bToggled = false;
+			DrawOverrideRowLabel("Blend Mode", Overrides.bOverride_BlendMode, bToggled);
+			if (bToggled) { Overrides.bOverride_BlendMode = !Overrides.bOverride_BlendMode; Overrides.BlendMode = Instance.BlendMode; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_BlendMode);
+				const char* BlendNames[] = { "Opaque", "Masked", "Translucent", "Additive" };
+				int32 Index = static_cast<int32>(Overrides.bOverride_BlendMode ? Overrides.BlendMode : Instance.BlendMode);
+				ImGui::SetNextItemWidth(-1.0f);
+				if (ImGui::Combo("##BlendMode", &Index, BlendNames, IM_ARRAYSIZE(BlendNames)))
+				{
+					Overrides.BlendMode = static_cast<EMaterialBlendMode>(Index);
+					bBaseChanged = true;
+				}
+				ImGui::EndDisabled();
+			}
+
+			bToggled = false;
+			DrawOverrideRowLabel("Shading Model", Overrides.bOverride_ShadingModel, bToggled);
+			if (bToggled) { Overrides.bOverride_ShadingModel = !Overrides.bOverride_ShadingModel; Overrides.ShadingModel = Instance.ShadingModel; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_ShadingModel);
+				const char* ShadingNames[] = { "Default Lit", "Unlit" };
+				int32 Index = static_cast<int32>(Overrides.bOverride_ShadingModel ? Overrides.ShadingModel : Instance.ShadingModel);
+				ImGui::SetNextItemWidth(-1.0f);
+				if (ImGui::Combo("##ShadingModel", &Index, ShadingNames, IM_ARRAYSIZE(ShadingNames)))
+				{
+					Overrides.ShadingModel = static_cast<EMaterialShadingModel>(Index);
+					bBaseChanged = true;
+				}
+				ImGui::EndDisabled();
+			}
+
+			bToggled = false;
+			DrawOverrideRowLabel("Two Sided", Overrides.bOverride_TwoSided, bToggled);
+			if (bToggled) { Overrides.bOverride_TwoSided = !Overrides.bOverride_TwoSided; Overrides.TwoSided = Instance.bTwoSided; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_TwoSided);
+				bool bValue = Overrides.bOverride_TwoSided ? Overrides.TwoSided : Instance.bTwoSided;
+				if (EditorStyle::Checkbox("##TwoSided", &bValue)) { Overrides.TwoSided = bValue; bBaseChanged = true; }
+				ImGui::EndDisabled();
+			}
+
+			bToggled = false;
+			DrawOverrideRowLabel("Opacity Mask Clip Value", Overrides.bOverride_OpacityMaskClipValue, bToggled);
+			if (bToggled) { Overrides.bOverride_OpacityMaskClipValue = !Overrides.bOverride_OpacityMaskClipValue; Overrides.OpacityMaskClipValue = Instance.OpacityMaskClipValue; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_OpacityMaskClipValue);
+				float Value = Overrides.bOverride_OpacityMaskClipValue ? Overrides.OpacityMaskClipValue : Instance.OpacityMaskClipValue;
+				ImGui::SetNextItemWidth(-1.0f);
+				if (ImGui::DragFloat("##MaskClip", &Value, 0.01f, 0.0f, 1.0f, "%.3f")) { Overrides.OpacityMaskClipValue = Value; bBaseChanged = true; }
+				ImGui::EndDisabled();
+			}
+
+			bToggled = false;
+			DrawOverrideRowLabel("Sampler State", Overrides.bOverride_SamplerState, bToggled);
+			if (bToggled) { Overrides.bOverride_SamplerState = !Overrides.bOverride_SamplerState; Overrides.SamplerState = Instance.SamplerState; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_SamplerState);
+				const char* SamplerNames[] = { "Linear Clamp", "Linear Wrap", "Point Clamp", "Linear Wrap U / Clamp V" };
+				const ESamplerState SamplerValues[] = {
+					ESamplerState::LinearClamp, ESamplerState::LinearWrap, ESamplerState::PointClamp, ESamplerState::LinearWrapUClampV };
+				const ESamplerState Current = Overrides.bOverride_SamplerState ? Overrides.SamplerState : Instance.SamplerState;
+				int32 Index = 0;
+				for (int32 i = 0; i < IM_ARRAYSIZE(SamplerValues); ++i)
+				{
+					if (SamplerValues[i] == Current) { Index = i; break; }
+				}
+				ImGui::SetNextItemWidth(-1.0f);
+				if (ImGui::Combo("##Sampler", &Index, SamplerNames, IM_ARRAYSIZE(SamplerNames))) { Overrides.SamplerState = SamplerValues[Index]; bBaseChanged = true; }
+				ImGui::EndDisabled();
+			}
+
+			bToggled = false;
+			DrawOverrideRowLabel("Render Before DOF", Overrides.bOverride_RenderBeforeDOF, bToggled);
+			if (bToggled) { Overrides.bOverride_RenderBeforeDOF = !Overrides.bOverride_RenderBeforeDOF; Overrides.bRenderBeforeDOF = Instance.bRenderBeforeDOF; bBaseChanged = true; }
+			{
+				ImGui::BeginDisabled(!Overrides.bOverride_RenderBeforeDOF);
+				bool bValue = Overrides.bOverride_RenderBeforeDOF ? Overrides.bRenderBeforeDOF : Instance.bRenderBeforeDOF;
+				if (EditorStyle::Checkbox("##BeforeDOF", &bValue)) { Overrides.bRenderBeforeDOF = bValue; bBaseChanged = true; }
+				ImGui::EndDisabled();
+			}
+
+			ImGui::EndTable();
+		}
+		if (bBaseChanged)
+		{
+			Instance.SetBasePropertyOverrides(Overrides);
+			Instance.NotifyDependentsChanged();
+			bModified = true;
 		}
 	}
 

@@ -56,7 +56,7 @@ namespace
 	}
 
 	bool BuildBatch(FMeshDrawBatch& Batch, const FVertexFactory* VertexFactory,
-		UMaterial* Material, EMeshPassType Pass, const FSceneView& View, ELightingModel LightingModel,
+		UMaterialInterface* Material, EMeshPassType Pass, const FSceneView& View, ELightingModel LightingModel,
 		const void* OverrideParams = nullptr, uint32 OverrideSize = 0)
 	{
 		if (!VertexFactory || !VertexFactory->IsValid() || !Material) return false;

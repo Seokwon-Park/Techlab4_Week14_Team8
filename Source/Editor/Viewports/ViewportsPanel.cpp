@@ -34,6 +34,7 @@
 #include <cmath>
 #include <cstdio>
 #include <imgui_internal.h>
+#include "Editor/EditorUI/EditorStyle.h"
 
 
 namespace {
@@ -801,7 +802,7 @@ void FViewportsPanel::DrawViewportToolbar(int32 ViewIndex, FEditorViewportClient
 		ImGui::SetItemTooltip("Location Snap (%s: %.2g)", SnapSettings->bLocationSnap ? "On" : "Off", SnapSettings->LocationSnapSize);
 		if (ImGui::BeginPopup("##LocSnapMenu"))
 		{
-			ImGui::Checkbox("Enable Location Snap", &SnapSettings->bLocationSnap);
+			EditorStyle::Checkbox("Enable Location Snap", &SnapSettings->bLocationSnap);
 			ImGui::Separator();
 			const float Presets[] = { 0.1f, 0.25f, 0.5f, 1.0f, 5.0f, 10.0f };
 			for (float V : Presets)
@@ -828,7 +829,7 @@ void FViewportsPanel::DrawViewportToolbar(int32 ViewIndex, FEditorViewportClient
 		ImGui::SetItemTooltip("Rotation Snap (%s: %.0f deg)", SnapSettings->bRotationSnap ? "On" : "Off", SnapSettings->RotationSnapDegrees);
 		if (ImGui::BeginPopup("##RotSnapMenu"))
 		{
-			ImGui::Checkbox("Enable Rotation Snap", &SnapSettings->bRotationSnap);
+			EditorStyle::Checkbox("Enable Rotation Snap", &SnapSettings->bRotationSnap);
 			ImGui::Separator();
 			const float Presets[] = { 1.0f, 5.0f, 10.0f, 15.0f, 30.0f, 45.0f, 90.0f };
 			for (float V : Presets)
@@ -855,7 +856,7 @@ void FViewportsPanel::DrawViewportToolbar(int32 ViewIndex, FEditorViewportClient
 		ImGui::SetItemTooltip("Scale Snap (%s: %.2g)", SnapSettings->bScaleSnap ? "On" : "Off", SnapSettings->ScaleSnapSize);
 		if (ImGui::BeginPopup("##ScaleSnapMenu"))
 		{
-			ImGui::Checkbox("Enable Scale Snap", &SnapSettings->bScaleSnap);
+			EditorStyle::Checkbox("Enable Scale Snap", &SnapSettings->bScaleSnap);
 			ImGui::Separator();
 			const float Presets[] = { 0.05f, 0.1f, 0.25f, 0.5f, 1.0f };
 			for (float V : Presets)

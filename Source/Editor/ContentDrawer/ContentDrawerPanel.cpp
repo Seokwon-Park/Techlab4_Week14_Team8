@@ -19,6 +19,7 @@
 #include "Physics/PhysicalMaterialFile.h"
 #include "Render/Material.h"
 #include "Render/MaterialFile.h"
+#include "Render/MaterialInstanceConstant.h"
 #include "Engine/Blueprint.h"
 #include "GameFramework/Actor.h"
 #include "Components/ActorComponent.h"
@@ -645,6 +646,40 @@ void FContentDrawerPanel::DrawItemContextMenu(const fs::path& Path, bool bDirect
 	{
 		BlendSpaceCreator.DrawMenuItems(PathString, CurrentPath);
 		AnimBlueprintCreator.DrawMenuItems(PathString, CurrentPath);
+		ImGui::Separator();
+	}
+	// UE처럼 머티리얼 에셋에서 바로 인스턴스를 만든다 (부모 = 이 에셋, 덮어쓰기 없음)
+	if (!bDirectory && !bMulti && MaterialFile::IsMaterialPath(PathString))
+	{
+		if (ImGui::MenuItem("Create Material Instance"))
+		{
+			UMaterialInterface* Parent = UAssetManager::GetAssetByPath<UMaterialInterface>(PathString);
+			const FString Stem = Path.stem().string();
+			for (int32 Idx = 0; Parent && Idx < 1000; ++Idx)
+			{
+				const FString Name = "MI_" + Stem + (Idx == 0 ? FString() : std::to_string(Idx)) + ".mat";
+				const fs::path OutPath = Path.parent_path() / Name;
+				std::error_code Ec;
+				if (fs::exists(OutPath, Ec))
+					continue;
+				UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>();
+				Instance->SetParentEditorOnly(Parent);
+				FString Err;
+				if (UAssetManager::SaveMaterial(*Instance, OutPath.generic_string(), Err))
+				{
+					if (OnOpenMesh)
+						OnOpenMesh(OutPath.generic_string());
+				}
+				else
+				{
+					HTR_LOG(Warning, "Failed to create material instance: {}", Err);
+				}
+				delete Instance;   // 저장만 한다. 열 때 에셋 매니저가 파일에서 다시 읽는다
+				break;
+			}
+			if (!Parent)
+				HTR_LOG(Warning, "Create Material Instance: cannot load parent '{}'", PathString);
+		}
 		ImGui::Separator();
 	}
 
@@ -1886,7 +1921,7 @@ void FContentDrawerPanel::DrawCreateMenu()
 			std::error_code Ec;
 			if (!fs::exists(OutPath, Ec))
 			{
-				UMaterial* Mat = NewObject<UMaterial>();
+				UMaterialInterface* Mat = NewObject<UMaterial>();
 				FString Err;
 				if (Mat && UAssetManager::SaveMaterial(*Mat, OutPath.generic_string(), Err) && OnOpenMesh)
 					OnOpenMesh(OutPath.generic_string());

@@ -1,10 +1,11 @@
 #include "EnginePCH.h"
 #include "PhysicsAssetSettingsPanel.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 void FPhysicsAssetSettingsPanel::DrawContent()
 {
 	ImGui::SeparatorText("Show");
-	ImGui::Checkbox("Bodies", &Editor.bShowBodies);
+	EditorStyle::Checkbox("Bodies", &Editor.bShowBodies);
 	if (Editor.bShowBodies)
 	{
 		const char* DrawModes[] = { "Solid + Wireframe", "Solid", "Wireframe", "None" };
@@ -18,13 +19,13 @@ void FPhysicsAssetSettingsPanel::DrawContent()
 			ImGui::SliderFloat("Body Opacity", &Editor.BodyOpacity, 0.05f, 1.0f, "%.2f");
 		}
 	}
-	ImGui::Checkbox("Constraints", &Editor.bShowConstraints);
+	EditorStyle::Checkbox("Constraints", &Editor.bShowConstraints);
 	if (Editor.bShowConstraints)
 	{
-		ImGui::Checkbox("3D Shaded Constraints", &Editor.bShowShadedConstraints);
+		EditorStyle::Checkbox("3D Shaded Constraints", &Editor.bShowShadedConstraints);
 	}
 	bool bShowBones = Editor.IsBoneVisualizerVisible();
-	if (ImGui::Checkbox("Bones", &bShowBones))
+	if (EditorStyle::Checkbox("Bones", &bShowBones))
 	{
 		Editor.SetBoneVisualizerVisible(bShowBones);
 	}

@@ -31,7 +31,7 @@ struct FRenderPacket
 		return Mesh ? Mesh->GetVertexFactory(LODIndex) : nullptr;
 	}
 
-	UMaterial* Material = nullptr;
+	UMaterialInterface* Material = nullptr;
 	const void* MaterialParamData = nullptr;
 	float CameraToParticleDistance = 0.0f;
 	int16 TranslucencySortPriority = 0;   // 클수록 나중에 그린다
@@ -128,7 +128,7 @@ struct FStaticDrawItem
 
 struct FStaticDrawGroup
 {
-	UMaterial* Material = nullptr;
+	UMaterialInterface* Material = nullptr;
 	UStaticMesh* Mesh = nullptr;
 	uint8 LODIndex = 0;
 	std::vector<FStaticDrawItem> Items;

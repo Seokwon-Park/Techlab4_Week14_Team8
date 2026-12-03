@@ -8,6 +8,7 @@
 #include "Render/Material.h"
 #include "UObject/Casts.h"
 #include "Asset/AssetManager.h"
+#include "Render/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -159,8 +160,8 @@ UMaterialInterface* UParticleModuleRequired::GetRenderMaterial()
 
 	if (!CachedMaterial)
 	{
-		UMaterial* Base = UAssetManager::GetAssetByPath<UMaterial>("SubUVMaterial");
-		CachedMaterial = UMaterial::CreateInstance(Base);
+		UMaterialInterface* Base = UAssetManager::GetAssetByPath<UMaterialInterface>("SubUVMaterial");
+		CachedMaterial = UMaterialInstanceDynamic::Create(Base);
 		if (!CachedMaterial) return nullptr;
 		CachedMaterial->SamplerState = ESamplerState::LinearClamp;
 	}

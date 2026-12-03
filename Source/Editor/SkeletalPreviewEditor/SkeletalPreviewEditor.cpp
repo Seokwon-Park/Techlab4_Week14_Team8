@@ -8,6 +8,15 @@
 #include "Render/LineBatcher.h"                      
 #include "Math/BoxSphereBounds.h"                    
 #include "Collision/Ray.h"                           
+#include "Editor/AssetEditor/EditorManager.h"
+#include "Editor/EditorUI/EditorIcons.h"
+#include "Editor/EditorUI/EditorStyle.h"
+#include "Animation/AnimBlueprintFile.h"
+#include "Animation/AnimBlueprintData.h"
+#include "Animation/AnimSequenceFile.h"
+#include "Asset/AssetUtils.h"
+#include "Core/Misc/Paths.h"
+#include <filesystem>
 
 
 namespace
@@ -462,4 +471,291 @@ void FSkeletalPreviewEditor::BuildBoneItems()
 			BoneItems[Bone.ParentIndex].ChildBoneIndices.Add(BoneIndex);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 에디터 전환 버튼 (UE5 페르소나: Skeleton / Mesh / Animation / Blueprint / Physics)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	struct FEditorModeInfo
+	{
+		const char* Id;
+		const char* Name;
+		EEditorIcon Icon;
+		ImU32 Color;
+	};
+
+	// UE5 버튼 아이콘 색: 해골 하늘색, 메시 분홍, 애니메이션 초록, 블루프린트 노랑, 피직스 주황
+	const FEditorModeInfo& GetEditorModeInfo(ESkeletalEditorMode Mode)
+	{
+		static const FEditorModeInfo Infos[] =
+		{
+			{ "##ModeSkeleton", "Skeleton Editor", EEditorIcon::SkeletalMesh, IM_COL32(150, 215, 240, 255) },
+			{ "##ModeMesh", "Skeletal Mesh Editor", EEditorIcon::ClassCharacter, IM_COL32(235, 170, 230, 255) },
+			{ "##ModeAnimation", "Animation Editor", EEditorIcon::Animation, IM_COL32(120, 210, 90, 255) },
+			{ "##ModeBlueprint", "Animation Blueprint Editor", EEditorIcon::Graph, IM_COL32(245, 200, 60, 255) },
+			{ "##ModePhysics", "Physics Asset Editor", EEditorIcon::Shapes, IM_COL32(245, 175, 80, 255) },
+		};
+		return Infos[static_cast<int32>(Mode)];
+	}
+
+	float GetModeButtonWidth() { return 46.0f * EditorIcons::GetScale(); }
+	float GetModeButtonHeight() { return 28.0f * EditorIcons::GetScale(); }
+	float GetModeButtonGap() { return 6.0f * EditorIcons::GetScale(); }
+
+	// 메시 파일이 있는 폴더 (애셋 경로를 실제 파일 경로로 바꾼다)
+	std::filesystem::path GetMeshDirectory(const FString& MeshPath)
+	{
+		FString FilePath = FAssetUtils::ResolveAssetFilePath(MeshPath);
+		if (FilePath.empty())
+		{
+			FilePath = MeshPath;
+		}
+		return FPaths::FromUtf8(FilePath).parent_path();
+	}
+
+	// 메시 폴더의 첫 애니메이션 시퀀스 (이름 순)
+	FString FindAnimationForMesh(const FString& MeshPath)
+	{
+		const std::filesystem::path Directory = GetMeshDirectory(MeshPath);
+		if (Directory.empty())
+		{
+			return FString();
+		}
+
+		TArray<FString> Found;
+		std::error_code Error;
+		for (std::filesystem::directory_iterator It(Directory, Error), End; !Error && It != End; It.increment(Error))
+		{
+			const FString Path = FPaths::ToUtf8(It->path());
+			if (It->is_regular_file(Error) && AnimSequenceFile::IsAnimSequencePath(Path))
+			{
+				Found.Add(FAssetUtils::GetAssetKey(Path));
+			}
+		}
+
+		FString Best;
+		for (const FString& Path : Found)
+		{
+			if (!Path.empty() && (Best.empty() || Path < Best))
+			{
+				Best = Path;
+			}
+		}
+		return Best;
+	}
+
+	// 이 메시를 프리뷰 메시로 쓰는 .animblueprint. 메시 위쪽의 Content 폴더(없으면 메시 폴더) 아래를 찾는다
+	FString FindAnimBlueprintForMesh(const FString& MeshPath)
+	{
+		const std::filesystem::path MeshDirectory = GetMeshDirectory(MeshPath);
+		if (MeshDirectory.empty())
+		{
+			return FString();
+		}
+
+		std::filesystem::path Root = MeshDirectory;
+		for (std::filesystem::path Dir = MeshDirectory; !Dir.empty() && Dir.has_relative_path(); Dir = Dir.parent_path())
+		{
+			if (_wcsicmp(Dir.filename().c_str(), L"Content") == 0)
+			{
+				Root = Dir;
+				break;
+			}
+			if (Dir == Dir.parent_path())
+			{
+				break;
+			}
+		}
+
+		const FString MeshKey = FAssetUtils::GetAssetKey(MeshPath);
+		FString Best;
+		std::error_code Error;
+		for (std::filesystem::recursive_directory_iterator It(Root, std::filesystem::directory_options::skip_permission_denied, Error), End;
+			!Error && It != End; It.increment(Error))
+		{
+			const FString Path = FPaths::ToUtf8(It->path());
+			if (!It->is_regular_file(Error) || !AnimBlueprintFile::IsAnimBlueprintPath(Path))
+			{
+				continue;
+			}
+
+			FAnimBlueprintData Data;
+			FString ReadError;
+			if (!AnimBlueprintFile::Read(It->path(), Data, ReadError) || FAssetUtils::GetAssetKey(Data.PreviewMeshPath) != MeshKey)
+			{
+				continue;
+			}
+
+			const FString Key = FAssetUtils::GetAssetKey(Path);
+			if (!Key.empty() && (Best.empty() || Key < Best))
+			{
+				Best = Key;
+			}
+		}
+		return Best;
+	}
+}
+
+float FSkeletalPreviewEditor::CalcEditorModeBarWidth()
+{
+	const int32 Count = static_cast<int32>(ESkeletalEditorMode::Count);
+	return GetModeButtonWidth() * Count + GetModeButtonGap() * (Count - 1);
+}
+
+bool FSkeletalPreviewEditor::CanOpenEditorMode(ESkeletalEditorMode Mode) const
+{
+	switch (Mode)
+	{
+	case ESkeletalEditorMode::Skeleton:
+		// 별도 스켈레톤 에디터는 없다. 본 계층은 Skeletal Mesh 에디터의 Skeleton Tree에서 본다
+		return false;
+	case ESkeletalEditorMode::Physics:
+		return Mesh && !GetPreviewMeshAssetPath().empty();
+	default:
+		return !GetPreviewMeshAssetPath().empty();
+	}
+}
+
+void FSkeletalPreviewEditor::OpenEditorMode(ESkeletalEditorMode Mode)
+{
+	if (!CanOpenEditorMode(Mode))
+	{
+		return;
+	}
+
+	const FString MeshPath = FAssetUtils::GetAssetKey(GetPreviewMeshAssetPath());
+
+	switch (Mode)
+	{
+	case ESkeletalEditorMode::Mesh:
+		EditorManager.OpenEditor(MeshPath);
+		break;
+
+	case ESkeletalEditorMode::Animation:
+	{
+		FString AnimationPath = GetPreferredAnimationPath();
+		if (AnimationPath.empty())
+		{
+			AnimationPath = FindAnimationForMesh(MeshPath);
+		}
+		if (AnimationPath.empty())
+		{
+			HTR_LOG(Warning, "No animation sequence next to {}", MeshPath);
+			break;
+		}
+		EditorManager.OpenEditor(AnimationPath);
+		break;
+	}
+
+	case ESkeletalEditorMode::Blueprint:
+	{
+		// 이 메시를 쓰는 AnimBP가 있으면 열고, 없으면 저장 전 새 AnimBP를 연다
+		const FString BlueprintPath = FindAnimBlueprintForMesh(MeshPath);
+		if (BlueprintPath.empty())
+		{
+			EditorManager.OpenAnimBlueprintPreview(MeshPath);
+		}
+		else
+		{
+			EditorManager.OpenEditor(BlueprintPath);
+		}
+		break;
+	}
+
+	case ESkeletalEditorMode::Physics:
+		EditorManager.OpenPhysicsAssetEditor(MeshPath, Mesh);
+		break;
+
+	default:
+		break;
+	}
+}
+
+void FSkeletalPreviewEditor::DrawEditorModeBar(ESkeletalEditorMode ActiveMode, bool bActiveDirty)
+{
+	const float S = EditorIcons::GetScale();
+	const float Width = GetModeButtonWidth();
+	const float Height = GetModeButtonHeight();
+	const float Gap = GetModeButtonGap();
+	const float Rounding = 4.0f * S;
+
+	// 같은 줄 오른쪽 끝에 붙인다. 자리가 모자라면 앞 버튼 바로 뒤에 그린다
+	ImGui::SameLine();
+	const float RightX = ImGui::GetWindowContentRegionMax().x - CalcEditorModeBarWidth() - 4.0f * S;
+	if (ImGui::GetCursorPosX() < RightX)
+	{
+		ImGui::SetCursorPosX(RightX);
+	}
+
+	ImDrawList* DrawList = ImGui::GetWindowDrawList();
+	ImGui::PushID("SkeletalEditorModeBar");
+	for (int32 Index = 0; Index < static_cast<int32>(ESkeletalEditorMode::Count); ++Index)
+	{
+		const ESkeletalEditorMode Mode = static_cast<ESkeletalEditorMode>(Index);
+		const FEditorModeInfo& Info = GetEditorModeInfo(Mode);
+		const bool bActive = Mode == ActiveMode;
+		const bool bEnabled = bActive || CanOpenEditorMode(Mode);
+
+		if (Index > 0)
+		{
+			ImGui::SameLine(0.0f, Gap);
+		}
+
+		const ImVec2 Min = ImGui::GetCursorScreenPos();
+		const ImVec2 Max(Min.x + Width, Min.y + Height);
+		const bool bPressed = ImGui::InvisibleButton(Info.Id, ImVec2(Width, Height));
+		const bool bHovered = ImGui::IsItemHovered();
+
+		ImU32 Background = IM_COL32(56, 56, 56, 255);
+		if (bActive)
+		{
+			Background = EditorColor::Accent;
+		}
+		else if (bEnabled && bHovered)
+		{
+			Background = IM_COL32(78, 78, 78, 255);
+		}
+		DrawList->AddRectFilled(Min, Max, Background, Rounding);
+
+		ImU32 IconColor = bActive ? IM_COL32(255, 255, 255, 255) : Info.Color;
+		if (!bEnabled)
+		{
+			IconColor = (IconColor & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90);
+		}
+		EditorIcons::Draw(DrawList, Info.Icon, ImVec2((Min.x + Max.x) * 0.5f, (Min.y + Max.y) * 0.5f), 18.0f * S, IconColor);
+
+		// 저장하지 않은 변경이 있으면 UE처럼 오른쪽 아래에 * 를 붙인다
+		if (bActive && bActiveDirty)
+		{
+			const ImVec2 StarSize = ImGui::CalcTextSize("*");
+			DrawList->AddText(ImVec2(Max.x - StarSize.x - 3.0f * S, Max.y - StarSize.y + 2.0f * S), IM_COL32(255, 255, 255, 255), "*");
+		}
+
+		if (bHovered)
+		{
+			if (bActive)
+			{
+				ImGui::SetTooltip("%s (current)", Info.Name);
+			}
+			else if (!bEnabled)
+			{
+				ImGui::SetTooltip(Mode == ESkeletalEditorMode::Skeleton
+					? "%s is not available. Use the Skeleton Tree in the Skeletal Mesh Editor."
+					: "%s is not available for this asset.", Info.Name);
+			}
+			else
+			{
+				ImGui::SetTooltip("Open %s", Info.Name);
+			}
+		}
+
+		if (bPressed && bEnabled && !bActive)
+		{
+			OpenEditorMode(Mode);
+		}
+	}
+	ImGui::PopID();
 }

@@ -33,6 +33,8 @@
 #include "Asset/AssetLoadProfiler.h"
 #include "Core/Misc/Paths.h"
 #include <cctype>
+#include "Render/MaterialInstanceDynamic.h"
+#include "Render/MaterialInstanceConstant.h"
 
 
 namespace
@@ -629,11 +631,14 @@ void UAssetManager::CreateParticleMaterial()
 }
 
 void UAssetManager::CreateEditorArrowMaterial() {
-	UMaterial* BaseMaterial{ GetAssetByPath<UMaterial>("DefaultMaterial") };
-	UMaterial* ArrowMaterial{ UMaterial::CreateInstance(BaseMaterial) };
-	ArrowMaterial->BaseColor = FVector4{ 1.0f, 1.0f, 1.0f, 1.0f };
+	UMaterialInterface* BaseMaterial{ GetAssetByPath<UMaterialInterface>("DefaultMaterial") };
+	UMaterialInstanceDynamic* ArrowMaterial{ UMaterialInstanceDynamic::Create(BaseMaterial) };
+	ArrowMaterial->SetVectorParameterValue("BaseColor", FVector4{ 1.0f, 1.0f, 1.0f, 1.0f });
 	// UE 라이트 방향 화살표처럼 조명을 받지 않는다 (빛 반대쪽에서 봐도 검게 되지 않게)
-	ArrowMaterial->ShadingModel = EMaterialShadingModel::Unlit;
+	FMaterialInstanceBasePropertyOverrides ArrowOverrides;
+	ArrowOverrides.bOverride_ShadingModel = true;
+	ArrowOverrides.ShadingModel = EMaterialShadingModel::Unlit;
+	ArrowMaterial->SetBasePropertyOverrides(ArrowOverrides);
 	RegisterAsset("EditorArrowMaterial", ArrowMaterial);
 }
 
@@ -906,10 +911,10 @@ FLODGenerateResult UAssetManager::GenerateStaticMeshLODs(UStaticMesh& Mesh, cons
 namespace
 {
 	template<typename TSlot>
-	bool BuildMaterialsFromSlotsImpl(const TArray<TSlot>& Slots, TArray<UMaterial*>& OutMaterials)
+	bool BuildMaterialsFromSlotsImpl(const TArray<TSlot>& Slots, TArray<UMaterialInterface*>& OutMaterials)
 	{
 		// MaterialSlots를 실제 UMaterial로 변환
-		UMaterial* DefaultMaterial = UAssetManager::GetAssetByPath<UMaterial>("DefaultMaterial");
+		UMaterialInterface* DefaultMaterial = UAssetManager::GetAssetByPath<UMaterialInterface>("DefaultMaterial");
 		if (!DefaultMaterial)
 		{
 			return false;
@@ -917,12 +922,14 @@ namespace
 
 		for (const TSlot& Slot : Slots)
 		{
-			UMaterial* Material = UMaterial::CreateInstance(DefaultMaterial);
+			// 메시 슬롯마다 DefaultMaterial의 인스턴스를 만들고 임포트한 색·텍스처를 파라미터로 덮어쓴다
+			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(DefaultMaterial);
 			if (!Material)
 			{
 				return false;
 			}
-			Material->BaseColor = Slot.BaseColor;
+			Material->SetVectorParameterValue("BaseColor", Slot.BaseColor);
+			// 예전 동작 그대로: 알파가 있으면 블렌드 상태만 바꾼다 (PSO는 불투명 유지, 렌더 상태 직접 수정)
 			if (Material->BaseColor.W < 1.0f)
 			{
 				Material->BlendState = EBlendState::AlphaBlend;
@@ -935,7 +942,7 @@ namespace
 
 				if (Texture)
 				{
-					Material->Textures[0] = Texture;
+					Material->SetTextureParameterValue("BaseColorTexture", Texture);
 				}
 			}
 
@@ -943,7 +950,7 @@ namespace
 			{
 				if (UTexture2D* NormalTexture = UAssetManager::Get().LoadTexture(Slot.NormalTexturePath))
 				{
-					Material->Textures[1] = NormalTexture;
+					Material->SetTextureParameterValue("NormalTexture", NormalTexture);
 				}
 			}
 
@@ -954,12 +961,12 @@ namespace
 
 }
 
-bool UAssetManager::BuildMaterialsFromSlots(const TArray<FStaticMaterialSlot>& Slots, TArray<UMaterial*>& OutMaterials)
+bool UAssetManager::BuildMaterialsFromSlots(const TArray<FStaticMaterialSlot>& Slots, TArray<UMaterialInterface*>& OutMaterials)
 {
 	return BuildMaterialsFromSlotsImpl(Slots, OutMaterials);
 }
 
-bool UAssetManager::BuildMaterialsFromSlots(const TArray<FSkeletalMaterialSlot>& Slots, TArray<UMaterial*>& OutMaterials)
+bool UAssetManager::BuildMaterialsFromSlots(const TArray<FSkeletalMaterialSlot>& Slots, TArray<UMaterialInterface*>& OutMaterials)
 {
 	return BuildMaterialsFromSlotsImpl(Slots, OutMaterials);
 }
@@ -1044,42 +1051,79 @@ FString UAssetManager::FindParticleSystemPath(const UParticleSystem* System)
 	return FString();
 }
 
-UMaterial* UAssetManager::LoadMaterial(const FString& Path)
+UMaterialInterface* UAssetManager::LoadMaterial(const FString& Path)
 {
 	const FString Key = MakeLookupKey(Path);
 	if (URenderAsset** Found = AssetMap.Find(Key))
 	{
-		return Cast<UMaterial>(*Found);
+		return Cast<UMaterialInterface>(*Found);
+	}
+
+	// 인스턴스의 부모를 읽다가 같은 파일로 돌아오는 고리를 막는다
+	static TArray<FString> LoadingKeys;
+	if (LoadingKeys.Find(Key) != INDEX_NONE)
+	{
+		HTR_LOG(Warning, "Failed to load material: {} (circular parent reference)", Path);
+		return nullptr;
 	}
 
 	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
-
-	// DefaultMaterial과 같은 기본값으로 만든 뒤 파일 값으로 덮는다
-	UMaterial* Material = NewObject<UMaterial>();
-	Material->Shader = FRenderResourceManager::GetShaderProgram(HITORI_ENGINE_SHADER("UberLit.hlsl"));
-	Material->ParamLayout = EMaterialParamLayout::StaticMesh;
-	Material->ParamBuffer = RenderCommand::CreateConstantBuffer(sizeof(FStaticMeshMaterialParams));
+	const std::filesystem::path DiskPath(FPaths::FromUtf8(FilePath.empty() ? Path : FilePath));
 
 	FString Error;
-	if (!MaterialFile::Read(std::filesystem::path(FPaths::FromUtf8(FilePath.empty() ? Path : FilePath)), *Material, Error))
+	TArray<uint8> Bytes;
+	if (!MaterialFile::ReadBytes(DiskPath, Bytes, Error))
 	{
 		HTR_LOG(Warning, "Failed to load material: {} ({})", Path, Error);
 		return nullptr;
 	}
 
-	// 비어 있는 색/노멀 칸은 DefaultMaterial처럼 흰색/평평한 노멀로 채운다
-	if (!Material->GetTexture(0))
-		Material->SetTexture(0, GetAssetByPath<UTexture2D>("WhiteTexture"));
-	if (!Material->GetTexture(1))
-		Material->SetTexture(1, GetAssetByPath<UTexture2D>("FlatNormalTexture"));
+	LoadingKeys.Add(Key);
+	UMaterialInterface* Result = nullptr;
+	if (MaterialFile::PeekClass(Bytes) == MaterialFile::EFileClass::MaterialInstanceConstant)
+	{
+		// 부모 + 덮어쓴 값만 들어 있다. Serialize가 부모를 찾아 렌더 상태를 만든다
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>();
+		if (MaterialFile::LoadFromBytes(Bytes, *Instance, Error))
+			Result = Instance;
+		else
+			delete Instance;
+	}
+	else
+	{
+		// DefaultMaterial과 같은 기본값으로 만든 뒤 파일 값으로 덮는다
+		UMaterial* Material = NewObject<UMaterial>();
+		Material->Shader = FRenderResourceManager::GetShaderProgram(HITORI_ENGINE_SHADER("UberLit.hlsl"));
+		Material->ParamLayout = EMaterialParamLayout::StaticMesh;
+		Material->ParamBuffer = RenderCommand::CreateConstantBuffer(sizeof(FStaticMeshMaterialParams));
 
-	Material->bIsInstance = false;
-	Material->Parent = nullptr;
-	RegisterAsset(Path, Material);
-	return Material;
+		if (MaterialFile::LoadFromBytes(Bytes, *Material, Error))
+		{
+			// 비어 있는 색/노멀 칸은 DefaultMaterial처럼 흰색/평평한 노멀로 채운다
+			if (!Material->GetTexture(0))
+				Material->SetTexture(0, GetAssetByPath<UTexture2D>("WhiteTexture"));
+			if (!Material->GetTexture(1))
+				Material->SetTexture(1, GetAssetByPath<UTexture2D>("FlatNormalTexture"));
+			Result = Material;
+		}
+		else
+		{
+			delete Material;
+		}
+	}
+	LoadingKeys.RemoveLast();   // 재귀라 마지막에 넣은 것이 이 키다
+
+	if (!Result)
+	{
+		HTR_LOG(Warning, "Failed to load material: {} ({})", Path, Error);
+		return nullptr;
+	}
+
+	RegisterAsset(Path, Result);
+	return Result;
 }
 
-bool UAssetManager::SaveMaterial(UMaterial& Material, const FString& Path, FString& OutError)
+bool UAssetManager::SaveMaterial(UMaterialInterface& Material, const FString& Path, FString& OutError)
 {
 	const FString FilePath = FAssetUtils::ResolveAssetFilePath(Path);
 	return MaterialFile::Write(std::filesystem::path(FPaths::FromUtf8(FilePath.empty() ? Path : FilePath)), Material, OutError);

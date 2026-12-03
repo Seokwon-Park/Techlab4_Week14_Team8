@@ -10,7 +10,7 @@
 #include "Render/Texture2D.h"
 #include "ParticleModuleRequired.generated.h"
 
-class UMaterial;
+class UMaterialInterface;
 
 enum EParticleSortMode : int
 {
@@ -82,5 +82,5 @@ public:
 	int32 EmitterLoops = 0;
 
 private:
-	UMaterial* CachedMaterial = nullptr;
+	UMaterialInterface* CachedMaterial = nullptr;
 };

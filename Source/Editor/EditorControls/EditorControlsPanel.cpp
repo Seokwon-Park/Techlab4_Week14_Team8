@@ -28,6 +28,7 @@
 #include "Input/InputSystem.h"
 
 #include <cmath>
+#include "Editor/EditorUI/EditorStyle.h"
 
 // 패널 초기화 성공을 반환한다.
 bool FEditorControlsPanel::Init()
@@ -217,7 +218,7 @@ void FEditorControlsPanel::DrawSkeletalMeshSection()
 		World->SpawnActor(ASkeletalMeshActor::StaticClass());
 
 	bool bGPU = USkinnedMeshComponent::bUseGPUSkinning;    // 지역 복사본에 체크
-	if (ImGui::Checkbox("GPU Skinning", &bGPU))
+	if (EditorStyle::Checkbox("GPU Skinning", &bGPU))
 		USkinnedMeshComponent::SetGPUSkinningEnabled(bGPU);
 
 	static float Bone1Pitch = 0.0f;

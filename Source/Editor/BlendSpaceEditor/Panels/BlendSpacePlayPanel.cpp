@@ -19,6 +19,7 @@
 
 #include "Asset/AssetManager.h"
 #include "Render/SkeletalMesh.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 void FBlendSpacePlayPanel::DrawContent()
 {
@@ -53,7 +54,7 @@ void FBlendSpacePlayPanel::DrawPlayback()
         return;
     }
 
-    if (ImGui::Checkbox("Loop", &bLoop))
+    if (EditorStyle::Checkbox("Loop", &bLoop))
         Instance->SetLooping(bLoop);
 
    /* if (ImGui::Button("Play / Resume"))

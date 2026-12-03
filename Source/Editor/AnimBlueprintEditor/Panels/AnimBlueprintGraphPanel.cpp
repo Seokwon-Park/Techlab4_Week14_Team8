@@ -202,20 +202,10 @@ void FAnimBlueprintGraphPanel::DrawContent()
         return;
     }
 
-    if (ImGui::Button("Save"))
-    {
-        Editor.RequestSave();
-    }
-
+    // Save / Compile(Apply Preview)는 탭 툴바에 있다. 여기에는 경로 옆 Fit Graph만 둔다
     ImGui::SameLine();
-
-    if (ImGui::Button("Apply Preview"))
-    {
-        Editor.RequestApplyPreview();
-    }
-
-    ImGui::SameLine();
-    const bool bFitGraph = ImGui::Button("Fit Graph");
+    ImGui::SetCursorPosX(ImMax(ImGui::GetCursorPosX(), ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize("Fit Graph").x - ImGui::GetStyle().FramePadding.x * 2.0f));
+    const bool bFitGraph = ImGui::SmallButton("Fit Graph");
 
     const FString& PreviewMessage = Editor.GetPreviewMessage();
     const FString& SaveMessage = Editor.GetSaveMessage();
@@ -289,6 +279,11 @@ void FAnimBlueprintGraphPanel::DrawContent()
     if (Graph)
     {
         UpdateNodePositions(*Graph);
+        // My Blueprint에서 변수를 고르거나 툴바 Class Defaults를 누르면 노드 선택을 푼다
+        if (Editor.ConsumeClearGraphSelection())
+        {
+            NodeEditor::ClearSelection();
+        }
         UpdateSelection();
     }
 

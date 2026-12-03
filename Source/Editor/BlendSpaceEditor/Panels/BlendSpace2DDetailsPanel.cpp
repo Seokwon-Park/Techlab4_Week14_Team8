@@ -8,6 +8,7 @@
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/BlendSpace2D.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Editor/EditorUI/EditorStyle.h"
 
 namespace
 {
@@ -66,7 +67,7 @@ void FBlendSpace2DDetailsPanel::DrawAxis(int32 Axis)
 	bChanged |= ImGui::DragFloat("Minimum", &P.Min, 1.0f, -100000.0f, P.Max - 0.01f);
 	bChanged |= ImGui::DragFloat("Maximum", &P.Max, 1.0f, P.Min + 0.01f, 100000.0f);
 	bChanged |= ImGui::SliderInt("Grid Divisions", &P.GridNum, 1, 16);
-	bChanged |= ImGui::Checkbox("Snap to Grid", &P.bSnapToGrid);
+	bChanged |= EditorStyle::Checkbox("Snap to Grid", &P.bSnapToGrid);
 	ImGui::SetItemTooltip("Samples dragged on the grid snap to grid points");
 	if (bChanged)
 	{
@@ -178,7 +179,7 @@ void FBlendSpace2DDetailsPanel::DrawPreview()
 	if (!Instance)
 		return;
 	ImGui::SeparatorText("Playback");
-	if (ImGui::Checkbox("Loop", &bLoop))
+	if (EditorStyle::Checkbox("Loop", &bLoop))
 		Instance->SetLooping(bLoop);
 	ImGui::SameLine();
 	if (ImGui::Button(Component->IsPlaying() ? "Pause" : "Play"))
