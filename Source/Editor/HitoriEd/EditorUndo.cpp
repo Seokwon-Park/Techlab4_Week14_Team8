@@ -5,6 +5,75 @@
 #include "Engine/Level.h"
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/Pawn.h"
+#include "AI/Navigation/NavigationSubsystem.h"
+
+std::optional<FBox> EditorUndoUtils::GetNavigationBounds(USceneComponent& Root)
+{
+	std::optional<FBox> Bounds;
+	TArray<USceneComponent*> Pending;
+	Pending.Add(&Root);
+	for (int32 Index = 0; Index < Pending.Num(); ++Index)
+	{
+		USceneComponent* Component = Pending[Index];
+		for (USceneComponent* Child : Component->GetAttachChildren())
+		{
+			if (Child)
+			{
+				Pending.Add(Child);
+			}
+		}
+
+		const auto* Mesh = Cast<UStaticMeshComponent>(Component);
+		if (!Mesh || !Mesh->GetStaticMesh() || Mesh->IsEditorIcon() ||
+			Mesh->bSimulatePhysics || !Mesh->bBlockComponent || Cast<APawn>(Mesh->GetOwner()))
+		{
+			continue;
+		}
+
+		const FBox MeshBounds = Mesh->CalcBounds();
+		if (Bounds)
+		{
+			Bounds->Expand(MeshBounds);
+		}
+		else
+		{
+			Bounds = MeshBounds;
+		}
+	}
+	return Bounds;
+}
+
+void EditorUndoUtils::RebuildNavigationAfterTransform(UWorld& World,
+	const std::optional<FBox>& Before, USceneComponent& Root)
+{
+	auto* Navigation = World.GetSubsystem<FNavigationSubsystem>();
+	if (!Navigation || !Navigation->GetDebugGeometry())
+	{
+		return;
+	}
+
+	const std::optional<FBox> After = GetNavigationBounds(Root);
+	if (Before && After &&
+		Before->Min.X <= After->Max.X && Before->Max.X >= After->Min.X &&
+		Before->Min.Y <= After->Max.Y && Before->Max.Y >= After->Min.Y)
+	{
+		FBox ChangedBounds = *Before;
+		ChangedBounds.Expand(*After);
+		Navigation->RebuildTilesInBounds(ChangedBounds);
+		return;
+	}
+
+	if (Before)
+	{
+		Navigation->RebuildTilesInBounds(*Before);
+	}
+	if (After)
+	{
+		Navigation->RebuildTilesInBounds(*After);
+	}
+}
 
 namespace
 {
@@ -33,7 +102,9 @@ namespace
 			UActorComponent* Comp = EditorUndoUtils::FindComponentByNames(World, ActorName, ComponentName);
 			if (USceneComponent* SceneComp = Cast<USceneComponent>(Comp))
 			{
+				const auto Before = EditorUndoUtils::GetNavigationBounds(*SceneComp);
 				SceneComp->SetTransform(Transform);
+				EditorUndoUtils::RebuildNavigationAfterTransform(*World, Before, *SceneComp);
 			}
 		}
 

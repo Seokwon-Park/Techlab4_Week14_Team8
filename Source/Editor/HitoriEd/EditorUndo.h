@@ -4,6 +4,9 @@
 #include "Core/NameTypes.h"
 #include "Core/Types.h"
 #include "Math/Transform.h"
+#include "Math/Box.h"
+
+#include <optional>
 
 class UEditorEngine;
 class UWorld;
@@ -82,6 +85,8 @@ private:
 
 namespace EditorUndoUtils
 {
+	std::optional<FBox> GetNavigationBounds(USceneComponent& Root);
+	void RebuildNavigationAfterTransform(UWorld& World, const std::optional<FBox>& Before, USceneComponent& Root);
 	AActor* FindActorByName(UWorld* World, FName ActorName);
 	UActorComponent* FindComponentByNames(UWorld* World, FName ActorName, FName ComponentName);
 
