@@ -165,12 +165,12 @@ namespace
 		}
 	}
 
-	// RGBA8 한 픽셀 → 합이 1인 가중치 4개. 전부 0이면 같은 비율 (셰이더도 그렇게 보인다)
+	// RGBA8 한 픽셀 → 합이 1인 가중치 4개. 전부 0이면 레이어 0(풀) 100% (LandscapeSplat_Weights와 같은 규칙)
 	void PixelToWeights(const uint8* Pixel, float* OutWeights)
 	{
 		const float Sum = static_cast<float>(Pixel[0]) + Pixel[1] + Pixel[2] + Pixel[3];
 		for (int32 C = 0; C < 4; ++C)
-			OutWeights[C] = Sum > 0.0f ? Pixel[C] / Sum : 0.25f;
+			OutWeights[C] = Sum > 0.0f ? Pixel[C] / Sum : (C == 0 ? 1.0f : 0.0f);
 	}
 
 	void WeightsToPixel(const float* Weights, uint8* OutPixel)
