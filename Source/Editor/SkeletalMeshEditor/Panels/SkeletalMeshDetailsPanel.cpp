@@ -1,8 +1,10 @@
 #include "EnginePCH.h"
 #include "SkeletalMeshDetailsPanel.h"
+#include "Animation/Skeleton.h"
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Editor/EditorUI/EditorStyle.h"
 #include "Editor/SkeletalMeshEditor/SkeletalMeshEditor.h"
+#include "Editor/SkeletonEditor/TranslationRetargetingUI.h"
 #include "Math/Transform.h"
 #include "Render/SkeletalMesh.h"
 
@@ -57,6 +59,30 @@ void FSkeletalMeshDetailsPanel::DrawContent()
 			PropertyLabel("Parent");
 			ImGui::TextUnformatted(ParentIndex >= 0 ? Bones[ParentIndex].Name.c_str() : "(root)");
 			ImGui::EndTable();
+		}
+	}
+
+	// 본 이동값을 애니메이션과 메시 중 어디서 가져올지. 스켈레톤에 저장되어 그 스켈레톤의 모든 메시에 적용된다
+	USkeleton* Skeleton = Mesh->GetSkeleton();
+	const int32 SkeletonBone = Skeleton ? Skeleton->FindBoneIndex(Bones[BoneIndex].Name) : -1;
+	ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+	if (ImGui::CollapsingHeader("Retargeting"))
+	{
+		if (SkeletonBone < 0)
+		{
+			ImGui::TextDisabled("This mesh has no skeleton. Create or assign one in Asset Details.");
+		}
+		else
+		{
+			EBoneTranslationRetargetingMode Mode = Skeleton->GetBones()[SkeletonBone].TranslationRetargetingMode;
+			if (TranslationRetargetingUI::Combo("##TranslationRetargeting", Mode))
+			{
+				Skeleton->SetBoneTranslationRetargetingMode(SkeletonBone, Mode, false);
+			}
+			if (ImGui::Button("Apply to Children", ImVec2(-FLT_MIN, 0.0f)))
+			{
+				Skeleton->SetBoneTranslationRetargetingMode(SkeletonBone, Mode, true);
+			}
 		}
 	}
 

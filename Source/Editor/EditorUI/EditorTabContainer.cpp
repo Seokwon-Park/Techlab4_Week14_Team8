@@ -411,14 +411,6 @@ void FEditorTabContainer::DrawTabs()
 	bRendering = false;
 }
 
-bool FEditorTabContainer::ConfirmCloseAllTabs()
-{
-	for (IEditorTab* Tab : Tabs)
-		if (Tab && Tab->CanClose() && !Tab->ConfirmClose())
-			return false;
-	return true;
-}
-
 bool FEditorTabContainer::IsInDockSpace(const ImGuiWindow* Window, ImGuiID DockSpaceId)
 {
 	return Window->DockNode && ImGui::DockNodeGetRootNode(Window->DockNode)->ID == DockSpaceId;

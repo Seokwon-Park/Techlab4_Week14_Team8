@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "Editor/InputEditor/InputAssetEditor.h"
+#include "Editor/EditorUI/EditorDialogs.h"
 #include "Editor/InputEditor/InputAssetEditorTab.h"
 
 #include <algorithm>
@@ -82,8 +83,7 @@ bool FInputAssetEditor::Save()
 
 	if (!bSaved)
 	{
-		const std::wstring Message = FPaths::FromUtf8("Failed to save " + GetAssetPath() + ". See Output Log.").wstring();
-		MessageBoxW(GetActiveWindow(), Message.c_str(), L"Save Input Asset", MB_OK | MB_ICONERROR);
+		EditorDialogs::ShowMessage(EEditorDialogType::Error, "Save Input Asset", "Failed to save " + GetAssetPath() + ". See Output Log.");
 		return false;
 	}
 
@@ -98,18 +98,6 @@ void FInputAssetEditor::Revert()
 	FInputAssetLibrary::ReloadFromDisk(GetAssetPath());
 	SavedText = Serialize();
 	bDirty = false;
-}
-
-bool FInputAssetEditor::ConfirmClose()
-{
-	if (!bDirty) return true;
-
-	const FString Name = std::filesystem::path(GetAssetPath()).filename().string();
-	const std::wstring Message = FPaths::FromUtf8("Save changes to " + Name + " before closing?").wstring();
-	const int Result = MessageBoxW(GetActiveWindow(), Message.c_str(), L"Input Asset", MB_YESNOCANCEL | MB_ICONQUESTION);
-	if (Result == IDCANCEL) return false;
-	if (Result == IDYES) return Save();
-	return true;	// 저장하지 않고 닫는다. ShutdownResources가 되돌린다
 }
 
 const std::vector<FString>& FInputAssetEditor::GetActionAssetPaths(bool bRefresh)

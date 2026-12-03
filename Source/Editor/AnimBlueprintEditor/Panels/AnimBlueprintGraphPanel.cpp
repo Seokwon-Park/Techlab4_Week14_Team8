@@ -402,7 +402,8 @@ void FAnimBlueprintGraphPanel::DrawNodes(FAnimBlueprintGraph& Graph)
         const int32 Output = Node.OutputPosePinId;
         if (Input != INDEX_NONE)
         {
-            const char* Label = Node.Type == EAnimBlueprintNodeType::TwoWayBlend ? "Pose A" : "Pose";
+            const char* Label = Node.Type == EAnimBlueprintNodeType::TwoWayBlend ? "Pose A"
+                : Node.Type == EAnimBlueprintNodeType::AimOffset ? "Base Pose" : "Pose";
             DrawPort(Input, false, Label, IsLinked(Input));
         }
 
@@ -417,7 +418,8 @@ void FAnimBlueprintGraphPanel::DrawNodes(FAnimBlueprintGraph& Graph)
         if (Node.SecondInputPosePinId != INDEX_NONE)
             DrawPort(Node.SecondInputPosePinId, false, "Pose B", IsLinked(Node.SecondInputPosePinId));
 
-        if (Node.Type == EAnimBlueprintNodeType::SequencePlayer || Node.Type == EAnimBlueprintNodeType::BlendSpacePlayer)
+        if (Node.Type == EAnimBlueprintNodeType::SequencePlayer || Node.Type == EAnimBlueprintNodeType::BlendSpacePlayer
+            || Node.Type == EAnimBlueprintNodeType::AimOffset)
         {
             const FString& Path = Node.Type == EAnimBlueprintNodeType::SequencePlayer ? Node.SequencePath : Node.BlendSpacePath;
             const FString AssetName = Path.empty() ? "No asset assigned" : FPaths::ToUtf8(FPaths::FromUtf8(Path).filename());
@@ -596,6 +598,11 @@ void FAnimBlueprintGraphPanel::DrawCreationMenu()
             if (ImGui::MenuItem("BlendSpace Player"))
             {
                 Editor.AddPoseNode(EAnimBlueprintNodeType::BlendSpacePlayer, CreationPosition);
+            }
+
+            if (ImGui::MenuItem("Aim Offset"))
+            {
+                Editor.AddPoseNode(EAnimBlueprintNodeType::AimOffset, CreationPosition);
             }
 
             if (ImGui::MenuItem("Two Way Blend"))

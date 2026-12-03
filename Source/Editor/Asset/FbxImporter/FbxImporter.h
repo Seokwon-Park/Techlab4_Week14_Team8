@@ -70,7 +70,9 @@ public:
 	// ReadSkeletonData 성공 후 호출한다. SDK 수명과 독립적인 Geometry/Weight/Bone 출력을 만든다.
 	bool BuildSkeletalMesh(FSkeletalMeshData& OutData, TArray<FString>& OutWarnings, FString& OutError) const;
 	// Content/FBX에 저장한 뒤 미로드 Asset을 등록한다. 이미 로드된 객체는 유지한다.
-	static bool ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbxImportResult& OutResult, FString& OutError);
+	// SkeletonPath를 주면 그 스켈레톤에 본을 합쳐 공유한다. 비어 있으면 이전 임포트의 연결을 잇고, 처음이면 메시 옆에 새로 만든다.
+	static bool ImportToAssets(const FString& Path, EFbxImportMode Mode, FFbxImportResult& OutResult, FString& OutError,
+		const FString& SkeletonPath = {});
 
 private:
 	int32 GetMaxSampleRate() const;

@@ -125,7 +125,8 @@ void FBlendSpacePlayPanel::DrawSamples()
     }
     if (RemoveIndex >= 0)
     {
-        BlendSpace->RemoveSample(RemoveIndex);
+        if (BlendSpace->RemoveSample(RemoveIndex))
+            Editor.MarkDirty();
         Component->RefreshAnimationPose();
     }
 }
@@ -229,7 +230,12 @@ void FBlendSpace1DGraphPanel::DrawContent()
             if (!BlendSpace->SetSampleValue(DraggingSample, DragX))
                 GraphMessage = "A sample already exists at that position.";
             else
+            {
+                // 클릭만 하고 옮기지 않았으면 변경이 아니다
+                if (DragX != DragStartX)
+                    Editor.MarkDirty();
                 Component->RefreshAnimationPose();
+            }
             DraggingSample = INDEX_NONE;
             HoveredSample = INDEX_NONE;
         }
@@ -271,7 +277,10 @@ void FBlendSpace1DGraphPanel::DrawContent()
                     if (GraphMessage.empty())
                     {
                         if (BlendSpace->AddSample(Sequence, FVector(MouseX, 0.0f, 0.0f)))
+                        {
+                            Editor.MarkDirty();
                             Component->RefreshAnimationPose();
+                        }
                         else
                             GraphMessage = "A sample already exists at that position.";
                     }

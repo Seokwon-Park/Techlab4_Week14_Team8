@@ -13,6 +13,7 @@
 #include "SkeletalMesh.generated.h"
 
 class UPhysicsAsset;
+class USkeleton;
 
 struct FSkeletalMeshLODRenderData
 {
@@ -44,6 +45,12 @@ public:
 	const TArray<FBoneInfo>& GetRefSkeleton() const { return RefSkeleton; }
 	int32 GetNumBones() const { return RefSkeleton.Num(); }
 	int32 FindBoneIndex(const FString& Name) const;
+	// 애니메이션을 함께 쓰는 공용 본 계층. 연결된 .skeleton 파일이 없으면 nullptr
+	USkeleton* GetSkeleton() const { return Skeleton; }
+	const FString& GetSkeletonPath() const { return SkeletonPath; }
+	void SetSkeletonPath(const FString& InPath) { SkeletonPath = InPath; }
+	// SkeletonPath가 가리키는 파일을 찾아 연결한다
+	void ResolveSkeleton();
 	const FSkeletalMeshRenderData& GetRenderData() const { return RenderData; }
 	const TArray<FClothSectionBinding>& GetClothSectionBindings() const { return ClothSectionBindings; }
 	bool SetClothSectionBindings(TArray<FClothSectionBinding> Bindings);
@@ -68,6 +75,8 @@ private:
 	};
 
 	TArray<FBoneInfo> RefSkeleton;
+	FString SkeletonPath;
+	USkeleton* Skeleton = nullptr;
 	TArray<FSkeletalMaterialSlot> MaterialSlots;
 	TArray<UMaterialInterface*> Materials;
 	FSkeletalMeshRenderData RenderData;

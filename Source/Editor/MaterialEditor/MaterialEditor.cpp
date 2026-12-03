@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "Math/BoxSphereBounds.h"
 #include "Render/Material.h"
+#include "Render/MaterialFile.h"
+#include "Render/MaterialInstance.h"
 #include "Render/Mesh.h"
 
 FMaterialEditor::FMaterialEditor(
@@ -47,6 +49,7 @@ bool FMaterialEditor::InitializeResources()
 
 	SetPreviewShape(EMaterialPreviewShape::Sphere);
 	FocusPreviewMesh();
+	CaptureSavedState();
 	return true;
 }
 
@@ -127,30 +130,32 @@ bool FMaterialEditor::Save()
 	}
 
 	bDirty = false;
+	CaptureSavedState();
 	HTR_LOG(Info, "Saved material: {}", GetAssetPath());
 	return true;
 }
 
-bool FMaterialEditor::ConfirmClose()
+void FMaterialEditor::CaptureSavedState()
 {
-	if (!IsDirty() || bCloseConfirmed)
-		return true;
-
-	bUnsavedPromptRequested = true;
-	return false;
+	FString Error;
+	if (!Material || !MaterialFile::SaveToBytes(*Material, SavedBytes, Error))
+		SavedBytes.Empty();
 }
 
-void FMaterialEditor::CloseWithoutPrompt()
+void FMaterialEditor::DiscardChanges()
 {
-	bCloseConfirmed = true;
-	Close();
-}
-
-bool FMaterialEditor::ConsumeUnsavedPromptRequest()
-{
-	const bool bRequested = bUnsavedPromptRequested;
-	bUnsavedPromptRequested = false;
-	return bRequested;
+	// 레벨과 같은 머티리얼 객체를 고치므로, 되돌리지 않으면 저장하지 않은 값이 레벨에 그대로 남는다
+	FString Error;
+	if (!Material || SavedBytes.IsEmpty() || !MaterialFile::LoadFromBytes(SavedBytes, *Material, Error))
+	{
+		HTR_LOG(Warning, "Failed to revert material '{}': {}", GetAssetPath(), Error);
+		return;
+	}
+	// 이 머티리얼을 부모로 둔 인스턴스들도 되돌린 값을 따르게 한다
+	MarkDirty();
+	if (UMaterialInstance* Instance = Cast<UMaterialInstance>(Material))
+		Instance->UpdateRenderState(true);
+	bDirty = false;
 }
 
 void FMaterialEditor::Tick(float DeltaTime)

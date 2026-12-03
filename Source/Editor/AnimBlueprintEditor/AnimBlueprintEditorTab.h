@@ -11,7 +11,6 @@ public:
     const char* GetTabName() const override;
     void DrawMenuBar() override;
     void OnRender(bool bActive) override;
-    void OnCloseRequested() override;
 
 private:
     void BeforeRender() override;

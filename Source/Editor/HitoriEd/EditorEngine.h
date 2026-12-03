@@ -160,7 +160,14 @@ public:
 	// 커맨드 기반 Undo/Redo 히스토리 및 씬 Dirty 추적
 	FEditorUndoHistory& GetUndoHistory() { return UndoHistory; }
 	const FEditorUndoHistory& GetUndoHistory() const { return UndoHistory; }
-	bool IsSceneDirty() const { return UndoHistory.IsDirty(); }
+	// 저장하지 않은 레벨 편집이 있는가. 지형 높이와 Paint는 별도 파일이라 따로 본다.
+	bool IsSceneDirty() const;
+
+	// 에디터를 닫아도 되는지 확인한다 (창 닫기, Alt+F4, 프로젝트 전환). PIE 중이면 먼저 끝낸다.
+	// 저장하지 않은 것이 있으면 저장 확인 창을 띄우고, 취소하지 않았을 때만 OnProceed를 부른다.
+	void RequestCloseEditor(std::function<void()> OnProceed);
+	// 저장하지 않은 레벨과 시퀀스를 저장 확인 목록에 넣는다.
+	void CollectUnsavedLevelItems(TArray<FUnsavedAssetItem>& OutItems);
 	// Foliage 패널의 All·Deselect·Invalid·Remove 버튼이 인스턴스 선택을 고칠 때
 	FFoliageEdMode& GetFoliageEdMode() { return FoliageEdMode; }
 	// Landscape 패널의 Ramp(Add Ramp·Reset) 버튼이 클릭한 점을 쓸 때
@@ -309,6 +316,10 @@ private:
 	FEditorCommand Eject;
 	FEditorCommand Possess;
 
+	// 닫기 요청을 받은 뒤 확인이 끝났을 때 할 일. 비어 있으면 요청이 없다.
+	std::function<void()> PendingEditorClose;
+	int32 PendingEditorCloseFrames = 0;
+
 	bool bPlaySessionRequested = false;
 	bool bSimulateSessionRequested = false;
 	// 툴바 Eject/Possess 버튼. 다음 PIE 입력 처리(TickPIEInput)에서 ToggleBetweenPIEandSIE를 부른다.
@@ -328,7 +339,11 @@ private:
 	// 씬을 연 뒤 선택·실행 취소 기록을 초기화하고 알린다
 	void OnSceneOpened();
 	void SaveCurrentScene();
+	// 현재 레벨을 저장한다. 처음 저장하는 레벨이면 저장할 위치를 묻는다. 저장했으면 true.
+	bool SaveLevel();
 	void SaveSceneAs();
+	// 닫기 요청이 있으면 편집이 모두 확정된 프레임에 저장 확인으로 넘긴다.
+	void TickCloseRequest();
 	// 지금 레벨 뷰포트 화면을 프로젝트 썸네일(<프로젝트>/Saved/AutoScreenshot.png)로 저장한다.
 	// 레벨을 저장할 때 자동으로 부르고, File > Capture Project Thumbnail에서도 부른다. bReport면 결과를 로그에 남긴다.
 	void CaptureProjectThumbnail(bool bReport);

@@ -18,8 +18,9 @@ protected:
     void DrawContent() override;
 
 private:
-    void DrawAssetSelector(FString& AssetPath, bool bBlendSpace);
-    void RefreshAssetList(bool bBlendSpace);
+    enum class EAssetKind : uint8 { Sequence, BlendSpace, AimOffset };
+    void DrawAssetSelector(FString& AssetPath, EAssetKind Kind);
+    void RefreshAssetList(EAssetKind Kind);
     void DrawFloatInput(const char* Label, FAnimBlueprintFloatInput& Input, bool bAlpha);
     void DrawSelection();
     void DrawClassDefaults();

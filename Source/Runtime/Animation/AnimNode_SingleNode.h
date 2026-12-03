@@ -4,6 +4,7 @@
 #include "AnimNode_SequencePlayer.h"
 #include "AnimNode_BlendSpacePlayer.h"
 #include "AnimNode_BlendSpace2DPlayer.h"
+#include "AnimNode_AimOffset.h"
 #include "UObject/Casts.h"
 
 struct FAnimNode_SingleNode : public FAnimNode_Base
@@ -19,6 +20,8 @@ public:
         SequencePlayer.Sequence = nullptr;
         BlendSpacePlayer.BlendSpace = nullptr;
         BlendSpace2DPlayer.BlendSpace = nullptr;
+        AimOffsetPlayer.BlendSpace = nullptr;
+        PreviewBasePlayer.Sequence = nullptr;
 
         if (auto* Sequence = Cast<UAnimSequence>(Asset))
         {
@@ -37,6 +40,18 @@ public:
 
             ActivePlayer = &BlendSpacePlayer;
         }
+        else if (auto* AimOffset = Cast<UAimOffsetBlendSpace>(Asset))
+        {
+            // Aim Offset만 재생하면 얹을 포즈가 없으므로 Preview Base Pose 위에 보인다 (UE의 Aim Offset 에디터와 같다)
+            AimOffsetPlayer.BlendSpace = AimOffset;
+            AimOffsetPlayer.Phase = 0.0f;
+            AimOffsetPlayer.PlayRate = PlayRate;
+            AimOffsetPlayer.BasePose.SetLinkNode(&PreviewBasePlayer);
+            PreviewBasePlayer.CurrentTime = 0.0f;
+            PreviewBasePlayer.bLooping = true;
+
+            ActivePlayer = &AimOffsetPlayer;
+        }
         else if (auto* BlendSpace2D = Cast<UBlendSpace2D>(Asset))
         {
             BlendSpace2DPlayer.BlendSpace = BlendSpace2D;
@@ -51,12 +66,14 @@ public:
     {
         BlendSpacePlayer.X = Value;
         BlendSpace2DPlayer.X = Value;
+        AimOffsetPlayer.X = Value;
     }
 
     // BlendSpace 2D의 세로축 입력. 1D는 쓰지 않는다.
     void SetBlendSpaceInputY(float Value)
     {
         BlendSpace2DPlayer.Y = Value;
+        AimOffsetPlayer.Y = Value;
     }
 
     void SetLooping(bool bLoop)
@@ -64,6 +81,7 @@ public:
         SequencePlayer.bLooping = bLoop;
         BlendSpacePlayer.bLooping = bLoop;
         BlendSpace2DPlayer.bLooping = bLoop;
+        AimOffsetPlayer.bLooping = bLoop;
     }
 
     void SetPlayRate(float Rate)
@@ -71,6 +89,7 @@ public:
         SequencePlayer.PlayRate = Rate;
         BlendSpacePlayer.PlayRate = Rate;
         BlendSpace2DPlayer.PlayRate = Rate;
+        AimOffsetPlayer.PlayRate = Rate;
     }
 
     float GetLength() const
@@ -80,9 +99,9 @@ public:
             return SequencePlayer.Sequence->GetDataModel()->GetPlayLength();
         }
 
-        if (BlendSpace2DPlayer.BlendSpace)
+        if (const FAnimNode_BlendSpace2DPlayer* Player2D = GetActive2DPlayer())
         {
-            return BlendSpace2DPlayer.GetLength();
+            return Player2D->GetLength();
         }
 
         FBlendSample A;
@@ -101,9 +120,10 @@ public:
 
     float GetCurrentTime() const
     {
-        return SequencePlayer.Sequence 
-            ? SequencePlayer.CurrentTime 
-            : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.Phase : BlendSpacePlayer.Phase) * GetLength();
+        const FAnimNode_BlendSpace2DPlayer* Player2D = GetActive2DPlayer();
+        return SequencePlayer.Sequence
+            ? SequencePlayer.CurrentTime
+            : (Player2D ? Player2D->Phase : BlendSpacePlayer.Phase) * GetLength();
     }
 
     void SetPosition(float Time)
@@ -114,6 +134,7 @@ public:
             ? FMath::Clamp(Time / Length, 0.0f, 1.0f) 
             : 0.0f;
         BlendSpace2DPlayer.Phase = BlendSpacePlayer.Phase;
+        AimOffsetPlayer.Phase = BlendSpacePlayer.Phase;
     }
 
     void Initialize(const FAnimationInitializeContext& Context) override
@@ -128,11 +149,13 @@ public:
     {
         if (ActivePlayer && bPlaying)
         {
+            SyncPreviewBasePose();
             ActivePlayer->Update(Context);
+            const FAnimNode_BlendSpace2DPlayer* Player2D = GetActive2DPlayer();
             const bool bLoop = SequencePlayer.Sequence ? SequencePlayer.bLooping
-                : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.bLooping : BlendSpacePlayer.bLooping);
+                : (Player2D ? Player2D->bLooping : BlendSpacePlayer.bLooping);
             const float Rate = SequencePlayer.Sequence ? SequencePlayer.PlayRate
-                : (BlendSpace2DPlayer.BlendSpace ? BlendSpace2DPlayer.PlayRate : BlendSpacePlayer.PlayRate);
+                : (Player2D ? Player2D->PlayRate : BlendSpacePlayer.PlayRate);
             if (!bLoop && ((Rate > 0.0f && GetCurrentTime() >= GetLength()) || (Rate < 0.0f && GetCurrentTime() <= 0.0f)))
             {
                 bPlaying = false;
@@ -144,6 +167,7 @@ public:
     {
         if (ActivePlayer)
         {
+            SyncPreviewBasePose();
             ActivePlayer->Evaluate(Output);
         }
         else
@@ -153,9 +177,29 @@ public:
     }
 
 private:
+    const FAnimNode_BlendSpace2DPlayer* GetActive2DPlayer() const
+    {
+        if (AimOffsetPlayer.BlendSpace)
+        {
+            return &AimOffsetPlayer;
+        }
+        return BlendSpace2DPlayer.BlendSpace ? &BlendSpace2DPlayer : nullptr;
+    }
+
+    // 에디터에서 기준 포즈나 샘플을 바꾸면 다음 평가에 바로 반영한다
+    void SyncPreviewBasePose()
+    {
+        if (const auto* AimOffset = static_cast<const UAimOffsetBlendSpace*>(AimOffsetPlayer.BlendSpace))
+        {
+            PreviewBasePlayer.Sequence = AimOffset->GetPreviewBasePose();
+        }
+    }
+
     FAnimNode_SequencePlayer SequencePlayer;
     FAnimNode_BlendSpacePlayer BlendSpacePlayer;
     FAnimNode_BlendSpace2DPlayer BlendSpace2DPlayer;
+    FAnimNode_AimOffset AimOffsetPlayer;
+    FAnimNode_SequencePlayer PreviewBasePlayer;
 
     FAnimNode_Base* ActivePlayer = nullptr;
 };

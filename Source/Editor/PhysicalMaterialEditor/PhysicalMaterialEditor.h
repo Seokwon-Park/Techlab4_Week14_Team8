@@ -18,16 +18,19 @@ public:
 
 	UPhysicalMaterial* GetMaterial() const { return Material; }
 	void MarkDirty() { bDirty = true; }
-	bool Save();
+	bool Save() override;
+	void DiscardChanges() override;
 
 protected:
 	TUniquePtr<IEditorTab> CreateTab() override;
-	bool InitializeResources() override { return true; }
+	bool InitializeResources() override;
 	void ShutdownResources() override {}
 
 private:
 	UPhysicalMaterial* Material = nullptr;
 	bool bDirty = false;
+	// 마지막으로 저장한(또는 연) 상태. 저장하지 않고 닫으면 이 값으로 되돌린다
+	TArray<uint8> SavedBytes;
 };
 
 class FPhysicalMaterialEditorTab : public FAssetEditorTab

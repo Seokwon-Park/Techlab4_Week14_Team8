@@ -199,6 +199,7 @@ void FSequencerPanel::NewSequence()
 	delete Sequence;
 	Sequence = NewObject<ULevelSequence>();
 	Sequence->Initialize();
+	SavedText = Sequence->ToJsonText();
 	ClearSelection();
 	ResetPlayer();
 	bFitPending = true;
@@ -306,10 +307,20 @@ int32 FSequencerPanel::SecondsToDisplayFrame(float Seconds) const
 // 명령
 // ---------------------------------------------------------------------------
 
-void FSequencerPanel::SaveSequence()
+bool FSequencerPanel::HasUnsavedChanges() const
 {
-	if (Sequence && !Sequence->SaveToFile(AssetPath))
+	return Sequence && Sequence->ToJsonText() != SavedText;
+}
+
+bool FSequencerPanel::SaveSequence()
+{
+	if (!Sequence || !Sequence->SaveToFile(AssetPath))
+	{
 		HTR_LOG(Warning, "Sequence save failed: {}", AssetPath);
+		return false;
+	}
+	SavedText = Sequence->ToJsonText();
+	return true;
 }
 
 void FSequencerPanel::LoadSequence()
@@ -319,6 +330,7 @@ void FSequencerPanel::LoadSequence()
 	if (!Loaded) return;
 	delete Sequence;
 	Sequence = Loaded;
+	SavedText = Sequence->ToJsonText();
 	ClearSelection();
 	ResetPlayer();
 	bFitPending = true;
@@ -328,7 +340,7 @@ void FSequencerPanel::LoadSequence()
 void FSequencerPanel::PlaceSequenceActor()
 {
 	if (!bWorldIsEditor || !World) return;
-	Sequence->SaveToFile(AssetPath);
+	SaveSequence();
 	if (ALevelSequenceActor* Actor = World->SpawnActor<ALevelSequenceActor>())
 		Actor->LevelSequenceAsset = AssetPath;
 	FLevelUndoHistory::MarkDirty();

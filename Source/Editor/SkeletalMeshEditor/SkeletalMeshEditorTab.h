@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Editor/AssetEditor/AssetEditorTab.h"
+#include "Editor/EditorUI/EditorCommand.h"
 #include "Panels/SkeletalMeshEditorPanel.h"
 
 class FSkeletalMeshEditor;
@@ -36,6 +37,7 @@ private:
 
 	FSkeletalMeshEditor& MeshEditor;
 	TArray<TUniquePtr<FSkeletalMeshEditorPanel>> Panels;
+	FEditorCommand SaveCommand;
 	ImGuiID DockSpaceId = 0;
 	ImGuiID PanelClassId = 0;
 	bool bLayoutInitialized = false;

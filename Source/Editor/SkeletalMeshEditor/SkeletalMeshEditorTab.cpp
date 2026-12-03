@@ -74,6 +74,13 @@ FSkeletalMeshEditorTab::FSkeletalMeshEditorTab(FSkeletalMeshEditor& InEditor)
 		Panel->SetDockClass(PanelClassId);
 		Panel->Init();
 	}
+
+	SaveCommand.Label = "Save";
+	SaveCommand.Tooltip = "Save the skeleton used by this mesh";
+	SaveCommand.IconId = EEditorIcon::Save;
+	SaveCommand.Shortcut = { EKeyCode::S, true, false, false };
+	SaveCommand.Execute = [this] { MeshEditor.Save(); };
+	SaveCommand.CanExecute = [this] { return MeshEditor.IsDirty(); };
 }
 
 void FSkeletalMeshEditorTab::DrawMenuBar()
@@ -150,6 +157,9 @@ void FSkeletalMeshEditorTab::DrawToolbar()
 	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + EditorStyle::Scale(4.0f));
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + EditorStyle::Scale(2.0f));
 
+	EditorCommandUI::ToolbarButton("SkeletalMeshSave", SaveCommand);
+	ToolbarSeparator();
+
 	// 프리뷰 포즈
 	if (EditorIcons::Button("SKMResetPose", EEditorIcon::Reset, IconColor, "Reset Pose"))
 	{
@@ -224,6 +234,12 @@ void FSkeletalMeshEditorTab::DrawToolbar()
 
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + EditorStyle::Scale(2.0f));
 	ImGui::Separator();
+
+	const ImGuiFocusedFlags FocusFlags = ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_DockHierarchy;
+	if (ImGui::IsWindowFocused(FocusFlags) && !ImGui::GetIO().WantTextInput && SaveCommand.Shortcut.IsPressedThisFrame())
+	{
+		SaveCommand.TryExecute();
+	}
 }
 
 void FSkeletalMeshEditorTab::OnRender(bool bActive)

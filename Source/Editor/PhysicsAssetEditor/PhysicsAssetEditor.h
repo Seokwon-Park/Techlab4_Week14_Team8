@@ -52,9 +52,12 @@ public:
 	UPhysicsAsset* GetPhysicsAsset() const { return PhysicsAsset; }
 
 	bool IsDirty() const override { return bDirty; }
-	bool ConfirmClose() override;
+	// 시뮬레이션 중에는 저장할 수 없다. RevertFromDisk가 바디 배열을 바꾸기 전에 인스턴스와 짝이 끊기지 않게 하는 뜻도 있다
+	void OnPromptSave() override { StopSimulation(); }
+	// 메시와 공유하는 객체라 저장 안 한 편집이 남으면 레벨 시뮬레이션에 그대로 쓰인다
+	void DiscardChanges() override { RevertFromDisk(); }
 	void MarkDirty() { bDirty = true; }
-	bool Save();
+	bool Save() override;
 
 	// 시작할 때 에셋으로 바디를 다시 만들고, 멈추면 컴포넌트 위치와 포즈를 되돌린다
 	void ToggleSimulation();

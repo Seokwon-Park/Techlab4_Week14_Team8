@@ -23,7 +23,8 @@ public:
 	void OnRenderPreview() override;
 	const char* GetEditorTypeName()const override { return "ParticleSystem"; }
 	bool IsDirty() const override { return bDirty; }
-	bool ConfirmClose() override;
+	// 캐시 객체를 레벨과 공유하므로 저장 안 한 편집을 남기지 않는다
+	void DiscardChanges() override { RevertFromDisk(); }
 
 	// ── 미리보기 ──
 	void SetViewportState(uint32 Width, uint32 Height, const FViewportCameraInput& Input);
@@ -55,7 +56,7 @@ public:
 	void RequestDeleteSelected();
 	void NotifyPropertyChanged();                // 값만 바뀜
 
-	bool Save();
+	bool Save() override;
 	void HandleShortcuts();                      // 패널의 DrawContent 안에서 부른다
 
 	// ── 커브 에디터 트랙 (Cascade: 모듈의 커브 버튼으로 올린 Distribution) ──

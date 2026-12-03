@@ -1,6 +1,7 @@
 #include "EnginePCH.h"
 #include "Editor/Details/DetailsPanel.h"
 #include "Editor/Details/PropertyEditor.h"
+#include "Editor/Asset/SkeletonAssetUtils.h"
 #include "Core/Misc/Paths.h"
 
 #include <filesystem>
@@ -554,40 +555,23 @@ namespace
 		USkeletalMesh* Mesh = Component->GetSkeletalMesh();
 		if (Mesh)
 		{
-			FString FilePath = FAssetUtils::ResolveAssetFilePath(Mesh->GetPath());
-
-			if (FilePath.empty())
+			static TArray<FString> Paths;   // 콤보를 열 때마다 다시 훑는다
+			if (ImGui::IsWindowAppearing())
 			{
-				FilePath = Mesh->GetPath();
+				Paths = SkeletonAssetUtils::FindAnimationsForMesh(*Mesh);
 			}
-
-			const std::filesystem::path Directory = std::filesystem::path(FilePath).parent_path();
-			if (!Directory.empty() && std::filesystem::is_directory(Directory))
+			for (const FString& Path : Paths)
 			{
-				for (const auto& Entry : std::filesystem::directory_iterator(Directory))
+				ImGui::PushID(Path.c_str());
+				if (ImGui::Selectable(GetAssetDisplayName(Path).c_str()))
 				{
-					if (!Entry.is_regular_file())
+					if (UAnimSequence* Sequence = UAssetManager::LoadAnimSequence(Path))
 					{
-						continue;
+						Component->PlayAnimation(Sequence, true);
 					}
-
-					const FString Path = Entry.path().generic_string();
-					if (!AnimSequenceFile::IsAnimSequencePath(Path))
-					{
-						continue;
-					}
-
-					ImGui::PushID(Path.c_str());
-
-					if (ImGui::Selectable(GetAssetDisplayName(Path).c_str()))
-					{
-						if (UAnimSequence* Sequence = UAssetManager::LoadAnimSequence(Path))
-						{
-							Component->PlayAnimation(Sequence, true);
-						}
-					}
-					ImGui::PopID();
 				}
+				ImGui::SetItemTooltip("%s", Path.c_str());
+				ImGui::PopID();
 			}
 		}
 		ImGui::EndCombo();

@@ -8,6 +8,7 @@
 #include "Editor/HitoriEd/EditorDragDrop.h"
 #include "Editor/EditorUI/EditorIcons.h"
 #include "Animation/AnimSequenceFile.h"
+#include "Animation/Skeleton.h"
 #include "Animation/BlendSpaceFile.h"
 #include "Input/InputAssetLibrary.h"
 #include <cstring>
@@ -43,6 +44,7 @@ namespace
 		Texture,
 		StaticMesh,
 		SkeletalMesh,
+		Skeleton,
 		Animation,
 		BlendSpace,
 		AnimBlueprint,
@@ -74,6 +76,7 @@ namespace
 		{ "Texture",            EEditorIcon::Texture,      IM_COL32(214, 82, 82, 255) },
 		{ "Static Mesh",        EEditorIcon::Local,        IM_COL32(63, 196, 214, 255) },
 		{ "Skeletal Mesh",      EEditorIcon::SkeletalMesh, IM_COL32(236, 92, 178, 255) },
+		{ "Skeleton",           EEditorIcon::SkeletalMesh, IM_COL32(105, 181, 205, 255) },
 		{ "Animation Sequence", EEditorIcon::Animation,    IM_COL32(86, 170, 232, 255) },
 		{ "Blend Space",        EEditorIcon::Animation,    IM_COL32(232, 176, 64, 255) },
 		{ "Anim Blueprint",     EEditorIcon::Animation,    IM_COL32(230, 120, 50, 255) },
@@ -109,7 +112,9 @@ namespace
 			return EAssetCategory::Folder;
 		// 같은 확장자를 쓰는 에셋이 있어 전용 판별 함수를 먼저 본다.
 		if (AnimSequenceFile::IsAnimSequencePath(PathString)) return EAssetCategory::Animation;
-		if (BlendSpaceFile::IsBlendSpacePath(PathString) || BlendSpaceFile::IsBlendSpace2DPath(PathString)) return EAssetCategory::BlendSpace;
+		if (SkeletonFile::IsSkeletonPath(PathString)) return EAssetCategory::Skeleton;
+		if (BlendSpaceFile::IsBlendSpacePath(PathString) || BlendSpaceFile::IsBlendSpace2DPath(PathString)
+			|| BlendSpaceFile::IsAimOffsetPath(PathString)) return EAssetCategory::BlendSpace;
 		if (AnimBlueprintFile::IsAnimBlueprintPath(PathString)) return EAssetCategory::AnimBlueprint;
 		if (ParticleSystemFile::IsParticleSystemPath(PathString)) return EAssetCategory::Particle;
 		if (FBlueprint::IsBlueprintPath(PathString)) return EAssetCategory::Blueprint;
@@ -456,7 +461,7 @@ namespace
 	{
 		static const char* const Extensions[] = {
 			".scene", ".widget", ".bp", ".mat", ".pmat", ".particle", ".inputaction", ".inputcontext",
-			".blendspace", ".animblueprint", ".physicsasset", ".lua", ".ini",
+			".blendspace", ".blendspace2d", ".aimoffset", ".animblueprint", ".physicsasset", ".lua", ".ini",
 		};
 		const FString Ext = ToLower(Path.extension().string());
 		for (const char* E : Extensions)
@@ -1757,7 +1762,7 @@ void FContentDrawerPanel::DrawAssetGrid()
 			}
 			else if ((Entry.Path.extension() == ".obj" || FFbxMeshBake::IsBakedPath(Entry.PathString)
 				|| MaterialFile::IsMaterialPath(Entry.PathString) || PhysicalMaterialFile::IsPhysicalMaterialPath(Entry.PathString)
-				|| Entry.Category == EAssetCategory::Animation || Entry.Category == EAssetCategory::BlendSpace
+				|| Entry.Category == EAssetCategory::Animation || Entry.Category == EAssetCategory::BlendSpace || Entry.Category == EAssetCategory::Skeleton
 				|| Entry.Category == EAssetCategory::AnimBlueprint || Entry.Category == EAssetCategory::Particle
 				|| Entry.Category == EAssetCategory::Blueprint || Entry.Category == EAssetCategory::PhysicsAsset
 				|| Entry.Category == EAssetCategory::InputAction || Entry.Category == EAssetCategory::InputMappingContext) && OnOpenMesh)
@@ -1803,6 +1808,7 @@ namespace
 
 	// 같은 Submenu끼리 붙여 두고, 하위 메뉴가 UE처럼 이름순으로 보이게 Submenu 이름순으로 둔다
 	const FCreateItem CreateItems[] = {
+		{ "Aim Offset",            ECreateAction::BlendSpace,          EAssetCategory::BlendSpace,          "Animation",      false, "Right-click a Skeletal Mesh and choose Create Aim Offset." },
 		{ "Animation Blueprint",   ECreateAction::AnimBlueprint,       EAssetCategory::AnimBlueprint,       "Animation",      false, "Right-click a Skeletal Mesh to create an Animation Blueprint for it." },
 		{ "Blend Space",           ECreateAction::BlendSpace,          EAssetCategory::BlendSpace,          "Animation",      false, "Right-click a Skeletal Mesh and choose Create BlendSpace 2D." },
 		{ "Blend Space 1D",        ECreateAction::BlendSpace,          EAssetCategory::BlendSpace,          "Animation",      false, "Right-click a Skeletal Mesh to create a Blend Space for it." },

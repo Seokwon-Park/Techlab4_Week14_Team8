@@ -23,6 +23,7 @@ enum class EAssetType
 class UStaticMesh;
 class USoundWave;
 class UAnimSequence;
+class USkeleton;
 class UBlendSpace1D;
 class UBlendSpace2D;
 class UParticleSystem;
@@ -94,7 +95,11 @@ public:
 	static UStaticMesh* LoadObjStaticMesh(const FString& Path);
 	static URenderAsset* LoadFbxMesh(const FString& Path, FString& OutError);
 	static UAnimSequence* LoadAnimSequence(const FString& Path);
+	static USkeleton* LoadSkeleton(const FString& Path);
+	// .skeleton 파일이 새로 생겼을 때, 이미 로드된 메시와 애니메이션의 스켈레톤 연결을 다시 찾는다
+	static void RelinkSkeletons();
 	static UBlendSpace1D* LoadBlendSpace(const FString& Path);
+	// .blendspace2d와 .aimoffset. 확장자가 .aimoffset이면 UAimOffsetBlendSpace를 만든다
 	static UBlendSpace2D* LoadBlendSpace2D(const FString& Path);
 	static UParticleSystem* LoadParticleSystem(const FString& Path);
 	// .mat 머티리얼 에셋. 한 번 읽으면 경로 키로 등록되어 씬의 머티리얼 참조(Asset)로 찾을 수 있다
@@ -123,6 +128,7 @@ private:
 	TMap<FString, URenderAsset*> AssetMap;
 	TMap<FString, USoundWave*> SoundMap;
 	TMap<FString, UAnimSequence*> AnimSequenceMap;
+	TMap<FString, USkeleton*> SkeletonMap;
 	TMap<FString, UBlendSpace1D*> BlendSpaceMap;
 	TMap<FString, UBlendSpace2D*> BlendSpace2DMap;
 	TMap<FString, UParticleSystem*> ParticleSystemMap;

@@ -1,5 +1,6 @@
 #include "EnginePCH.h"
 #include "SkeletalMesh.h"
+#include "Animation/Skeleton.h"
 #include "Core/Misc/Paths.h"
 #include "Render/RenderCommand.h"
 #include "Asset/AssetManager.h"
@@ -132,6 +133,7 @@ bool USkeletalMesh::Build(FSkeletalMeshData&& ImportData, FString& OutError)
 	LOD.BoneBounds = BuildBoneBounds(LOD, ImportData.Bones.Num());
 
 	RefSkeleton = std::move(ImportData.Bones);
+	SkeletonPath = std::move(ImportData.SkeletonPath);
 	MaterialSlots = std::move(ImportData.MaterialSlots);
 	Materials = std::move(NewMaterials);
 	RenderData.LODRenderData.Empty();
@@ -159,6 +161,16 @@ bool USkeletalMesh::SetClothSectionBindings(TArray<FClothSectionBinding> Binding
 	}
 	ClothSectionBindings = std::move(Bindings);
 	return true;
+}
+
+void USkeletalMesh::ResolveSkeleton()
+{
+	const FString Path = SkeletonFile::Resolve(SkeletonPath, GetPath(), GetPath());
+	Skeleton = Path.empty() ? nullptr : UAssetManager::LoadSkeleton(Path);
+	if (Path.empty() && !SkeletonPath.empty())
+	{
+		HTR_LOG(Warning, "Skeleton not found for mesh {}: {}", GetPath(), SkeletonPath);
+	}
 }
 
 int32 USkeletalMesh::FindBoneIndex(const FString& Name) const
